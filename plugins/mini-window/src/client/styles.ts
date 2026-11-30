@@ -62,6 +62,9 @@ html[data-dsh-bg] .dshmini-panel { background:color-mix(in srgb,#101112 82%,tran
    (running turns, attachments) expands the window first. */
 .dshmini-root[data-expanded="false"] [data-slot="conversation.input.dock"] { display:none!important; }
 .dshmini-root [data-gitgraph-chip-anchor] { display:none!important; }
+/* dsh-better-sidebar's bottom-workbench toggle. Blank sessions portal it onto
+   body; the mini window has no workbench to open. */
+html[data-dsh-mini] [data-dsh-dock-fallback],html[data-dsh-mini] [data-dsh-bottom-toggle] { display:none!important; }
 /* Keep the complete toolbar in a single row even at the minimum expanded width.
    Let long model/access names truncate before actions wrap or the composer grows. */
 .dshmini-root [data-composer-card] .uV2eYG_row { flex-wrap:nowrap!important; gap:6px!important; }
