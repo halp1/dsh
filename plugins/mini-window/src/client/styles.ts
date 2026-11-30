@@ -105,7 +105,8 @@ html[data-dsh-mini] [data-dsh-dock-fallback],html[data-dsh-mini] [data-dsh-botto
 .dshmini-root[data-expanded="true"] .dshmini-content { height:100%; }
 .dshmini-root[data-expanded="true"] [data-conversation-scroll] { padding-top:76px!important; scroll-padding-top:76px; }
 .dshmini-drag-strip { display:none; }
-.dshmini-root[data-expanded="false"] .dshmini-drag-strip { display:block; position:absolute; z-index:2; top:0; left:56px; right:56px; height:12px; }
+/* Above the active composer seat, which core ranks at z-index 9. */
+.dshmini-root[data-expanded="false"] .dshmini-drag-strip { display:block; position:absolute; z-index:10; top:0; left:56px; right:56px; height:12px; }
 .dshmini-notice { display:flex; gap:8px; align-items:flex-start; color:#f6ccd0; background:#3b2328; border-radius:10px; padding:8px 10px; font-size:12px; line-height:1.5; flex:none; max-height:90px; overflow:auto; margin-bottom:6px; }
 .dshmini-notice span { flex:1; }
 .dshmini-notice button { border:0; padding:0; background:none; color:inherit; cursor:pointer; }
