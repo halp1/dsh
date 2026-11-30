@@ -56,10 +56,12 @@ html[data-dsh-bg] .dshmini-panel { background:color-mix(in srgb,#101112 82%,tran
 .dshmini-root [data-composer-card] { background:var(--mini-input); border:0; box-shadow:none; border-radius:28px; padding-top:12px; }
 .dshmini-root [data-slot="conversation.composer.bar"] > div { padding-bottom:0; }
 .dshmini-root [data-slot="conversation.composer.bar"] > div > div:has(> [data-slot="conversation.composer.dock"]) { display:none; }
-/* git-graph's branch chip sits above the composer and pushes the compact card
-   out of its fixed 112px window; the mini window has no room for it. */
-.dshmini-root [data-gitgraph-chip-anchor],
-.dshmini-root [data-slot="conversation.input.dock"]:has(> [data-gitgraph-chip-anchor]:only-child) { display:none!important; }
+/* Input docks sit above the card in the composer stack. Any one of them, even an
+   empty placeholder from another plugin, adds the stack gap and pushes the
+   compact card out of its fixed 112px window. Activity that needs a dock
+   (running turns, attachments) expands the window first. */
+.dshmini-root[data-expanded="false"] [data-slot="conversation.input.dock"] { display:none!important; }
+.dshmini-root [data-gitgraph-chip-anchor] { display:none!important; }
 /* Keep the complete toolbar in a single row even at the minimum expanded width.
    Let long model/access names truncate before actions wrap or the composer grows. */
 .dshmini-root [data-composer-card] .uV2eYG_row { flex-wrap:nowrap!important; gap:6px!important; }
