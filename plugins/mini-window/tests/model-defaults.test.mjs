@@ -14,7 +14,7 @@ const availableCatalog = () => ({
   }] }],
 })
 function fixture(defaultModel = configured(), failAt) {
-  const calls = [], records = new Map()
+  const calls = [], records = new Map(), members = new Set()
   const snapshot = { state: { defaultModel } }
   const catalog = availableCatalog()
   const globalDefault = structuredClone(catalog.default)
@@ -24,6 +24,8 @@ function fixture(defaultModel = configured(), failAt) {
       async modelCatalog() { calls.push(['catalog']); fail('catalog'); return catalog },
       async create(request) {
         calls.push(['core-create', { ...request }]); fail('core-create')
+        // Real core reuses a named Session only when the requested Workspace lists it.
+        if (request.sessionId && request.workspaceId && !members.has(request.sessionId)) return { sessionId: 'core-minted-session' }
         if (request.sessionId) {
           const record = records.get(request.sessionId)
           assert.ok(record.durable, 'ordinary core creation must start after durability')
@@ -37,7 +39,15 @@ function fixture(defaultModel = configured(), failAt) {
       },
       selectModel() { assert.fail('selectModel also changes global defaults') },
     },
-    workspaceRegistry: { get(id) { calls.push(['workspace', id]); return id === 'workspace-1' ? { id, path: '/work/project' } : undefined } },
+    workspaceRegistry: { get(id) {
+      calls.push(['workspace', id])
+      if (id !== 'workspace-1') return undefined
+      return { id, path: '/work/project', async attachSession(sessionId) {
+        calls.push(['workspace-attach', sessionId])
+        assert.ok(records.get(sessionId)?.durable, 'attach validates the stored header, so it must follow the flush')
+        members.add(sessionId)
+      } }
+    } },
     sessions: {
       prepare(id, options) {
         calls.push(['prepare', id, structuredClone(options)]); fail('prepare')
@@ -82,7 +92,7 @@ test('mini default seeds a canonical pending selection before ordinary core crea
   const record = f.records.get(result.sessionId)
   assert.deepEqual(record.pendingSelection, configured())
   assert.deepEqual(record.header, { id: result.sessionId, version: 4, createdAt: 1234, isSeeded: false, cwd: '/work/project' })
-  assert.deepEqual(f.calls.map(call => call[0]), ['settings', 'catalog', 'workspace', 'prepare', 'storage-create', 'storage-append', 'storage-flush', 'storage-close', 'core-create'])
+  assert.deepEqual(f.calls.map(call => call[0]), ['settings', 'catalog', 'workspace', 'prepare', 'storage-create', 'storage-append', 'storage-flush', 'storage-close', 'workspace-attach', 'core-create'])
   assert.deepEqual(f.calls.at(-1)[1], { sessionId: result.sessionId, workspaceId: 'workspace-1' })
   assert.deepEqual(f.catalog.default, f.globalDefault)
   assert.deepEqual(f.snapshot.state.defaultModel, configured())

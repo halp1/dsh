@@ -72,6 +72,9 @@ export class MiniModels {
     const handle = await persistence.create(prepared.header)
     try { await handle.append([event]); await handle.flush() }
     finally { await handle.close() }
+    // Core reuses a named Session only when the requested Workspace already
+    // lists it. Otherwise it mints a fresh one and the seeded model is lost.
+    if (workspace) await workspace.attachSession(sessionId)
     // The write lease MUST be released before core resumes this stored prefix.
     // Never enter/announce the detached builder, instantiate an Agent ourselves,
     // or call selectModel (which also changes DSH's global default). On failure
