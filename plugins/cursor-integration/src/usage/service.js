@@ -4,7 +4,7 @@ import {loadLocalUsageCache,saveLocalUsageCache} from '../route-storage.js';
 import {compactionSettings} from '../compaction-settings.js';
 import {proxySettings} from '../proxy-settings.js';
 export function mountUsage(ctx,accounts,pool,checks,paths,modelCatalog,namespace) {
-  const local = createLocalReader(ctx.sessionQuery,Date.now,{loadCache:loadLocalUsageCache,saveCache:saveLocalUsageCache});
+  const local = createLocalReader(ctx.sessionQuery,Date.now,{loadCache:loadLocalUsageCache,saveCache:saveLocalUsageCache,persistence:()=>ctx.get('sessionPersistence')});
   function displayState(){
     const {accounts:rows}=pool.view();
     return {keys:rows,defaults:pool.defaults(),fallback:pool.plannedRef('')??null,manual:pool.info().manual};

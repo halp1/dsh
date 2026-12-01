@@ -86,7 +86,34 @@ export function aggregateCalls(calls, {now = Date.now(), periodStart, periodEnd}
     cycleStart: new Date(start).toISOString(), cycleSource: periodStart ? 'account' : 'calendar', cost: null};
 }
 
-export function createLocalReader(query, clock = Date.now, {loadCache = () => null, saveCache = () => {}} = {}) {
+/**
+ * Where session records and their events come from. DSH's session persistence gives a storage
+ * revision per session from one listing, so unchanged sessions are never read again. Without it,
+ * fall back to the session query, whose headers carry no change marker.
+ */
+function sessionSource(query, persistence) {
+  const store = persistence?.();
+  if (typeof store?.list !== 'function' || typeof store?.open !== 'function') {
+    return {
+      list: async () => (await query.listSessions()).map(record => ({id: record?.header?.id, fp: sessionFingerprint(record)})),
+      read: id => query.readSession(id),
+    };
+  }
+  return {
+    list: async () => (await store.list()).map(entry => ({id: entry?.header?.id, fp: entry?.revision == null ? null : 'rev:' + String(entry.revision)})),
+    async read(id) {
+      const handle = await store.open(id, 'read');
+      try {
+        const slice = await handle.read(0);
+        return {events: Array.isArray(slice) ? slice : slice.events, inheritedEventCount: handle.inheritedEventCount};
+      } finally {
+        await handle[Symbol.asyncDispose]?.();
+      }
+    },
+  };
+}
+
+export function createLocalReader(query, clock = Date.now, {loadCache = () => null, saveCache = () => {}, persistence} = {}) {
   const hydrated = sanitizeLocalUsageCache(loadCache());
   const sessionCache = new Map(Object.entries(hydrated?.sessions ?? {}));
   let diskUpdatedAt = hydrated?.updatedAt ?? null;
@@ -98,11 +125,10 @@ export function createLocalReader(query, clock = Date.now, {loadCache = () => nu
       if (pending) return pending;
       pending = (async () => {
         const calls = []; let skippedSessions = 0;
-        const records = await query.listSessions();
+        const source = sessionSource(query, persistence);
+        const records = await source.list();
         const nextSessions = new Map();
-        for (const record of records) {
-          const id = record?.header?.id;
-          const fp = sessionFingerprint(record);
+        for (const {id, fp} of records) {
           const hit = id && fp && sessionCache.get(id)?.fp === fp;
           if (hit) {
             const sessionCalls = sessionCache.get(id).calls;
@@ -111,7 +137,7 @@ export function createLocalReader(query, clock = Date.now, {loadCache = () => nu
             continue;
           }
           try {
-            const sessionCalls = extractCalls(await query.readSession(id));
+            const sessionCalls = extractCalls(await source.read(id));
             if (id) nextSessions.set(id, {fp, calls: sessionCalls});
             calls.push(...sessionCalls);
           } catch {

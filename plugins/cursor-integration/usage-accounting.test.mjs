@@ -107,6 +107,32 @@ test('createLocalReader peek returns disk-cached stats immediately while scannin
  assert.equal(savedCache.sessions.s3, undefined);
 });
 
+test('createLocalReader with session persistence reads only sessions whose storage revision changed', async () => {
+ let now = 1_700_000_000_000;
+ const makeEvents = tokens => [header, event({usageFormat}, {inputTokens: tokens, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0})];
+ const store = {s1: {revision: 'a', events: makeEvents(1000)}, s2: {revision: 'b', events: makeEvents(2000)}};
+ const opened = [];
+ const persistence = {
+  list: async () => Object.entries(store).map(([id, s]) => ({header: {id}, revision: s.revision})),
+  open: async id => { opened.push(id); return {inheritedEventCount: 0, read: async () => ({events: store[id].events}), [Symbol.asyncDispose]: async () => {}}; },
+ };
+ const query = {listSessions: async () => { throw new Error('query listing must not be used'); }, readSession: async () => { throw new Error('query reads must not be used'); }};
+ const reader = createLocalReader(query, () => now, {persistence: () => persistence});
+
+ assert.equal((await reader.get()).all.totalTokens, 3000);
+ assert.deepEqual(opened, ['s1', 's2']);
+
+ now += 61_000; opened.length = 0;
+ assert.equal((await reader.get()).all.totalTokens, 3000);
+ assert.deepEqual(opened, [], 'unchanged revisions are not read');
+
+ now += 61_000; opened.length = 0;
+ store.s2 = {revision: 'c', events: makeEvents(5000)};
+ delete store.s1;
+ assert.equal((await reader.get()).all.totalTokens, 5000);
+ assert.deepEqual(opened, ['s2'], 'a changed revision is read once and a removed session drops out');
+});
+
 test('sanitizeLocalUsageCache rejects invalid structures and strips unknown fields', () => {
  assert.equal(sanitizeLocalUsageCache(null), null);
  assert.equal(sanitizeLocalUsageCache({version: 2, updatedAt: 10, sessions: {}}), null);
