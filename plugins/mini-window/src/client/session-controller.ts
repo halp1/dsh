@@ -93,7 +93,8 @@ export class MiniSessions {
       // distinct canonical session before the normal DSH agent is opened.
       const configured = this.host.getSnapshot().state.defaultModel != null
       const id = configured ? await this.host.createChat(workspaceId) as SessionId : reuseBlank && workspaceId ? await this.uiWorkspace.connectWorkspace(workspaceId) : await this.sessions.create(workspaceId ? { workspaceId } : {})
-      if (configured) await this.sessions.refresh()
+      // The server pushes new sessions over the live socket, so the full list refetch is only a fallback.
+      if (configured && !await waitForSession(this.sessions.list, id, this.lifetime.signal)) await this.sessions.refresh()
       if (this.disposed || generation !== this.generation) return false
       return await this.open(id, workspaceId)
     } catch (error) { if (generation === this.generation) this.publish({ busy: false, error: message(error) }); return false }
@@ -113,6 +114,16 @@ export function waitForReady(source: { getSnapshot(): { phase: string }; subscri
     off = source.subscribe(check)
     signal.addEventListener('abort', abort, { once: true })
     check()
+  })
+}
+export function waitForSession(list: { getSnapshot(): { byId: Readonly<Record<string, unknown>> }; subscribe(listener: () => void): () => void }, id: SessionId, signal: AbortSignal, timeoutMs = 250): Promise<boolean> {
+  if (list.getSnapshot().byId[id]) return Promise.resolve(true)
+  return new Promise(resolve => {
+    const finish = (found: boolean) => { clearTimeout(timer); off(); signal.removeEventListener('abort', abort); resolve(found) }
+    const abort = () => finish(false)
+    const timer = setTimeout(() => finish(false), timeoutMs)
+    const off = list.subscribe(() => { if (list.getSnapshot().byId[id]) finish(true) })
+    signal.addEventListener('abort', abort, { once: true })
   })
 }
 export function message(error: unknown): string { return error instanceof Error ? error.message : String(error) }

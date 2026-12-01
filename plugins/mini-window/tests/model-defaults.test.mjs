@@ -149,6 +149,28 @@ test('catalog returns the live raw catalog and unwraps a public RemoteResult fac
   assert.ok((await f.models.create({ workspaceId: 'workspace-1' })).sessionId)
 })
 
+test('with an llm registry only the saved provider is checked, never the full catalog', async () => {
+  const cases = [
+    [configured(), 200],
+    [{ ...configured(), model: 'missing' }, 422],
+    [{ ...configured(), reasoningEffort: 'unsupported' }, 422],
+    [{ ...configured(), provider: 'broken' }, 422],
+  ]
+  for (const [selection, status] of cases) {
+    const f = fixture(selection)
+    const listed = []
+    f.services.llm = {
+      async listModels(provider) { listed.push(provider); if (provider === 'broken') throw new Error('offline'); return [{ provider, id: 'runtime-tier-key', name: 'Tiered' }] },
+      async resolveModelInfo(provider, id) { return { provider, id, name: 'Tiered', reasoning: { efforts: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }] } } },
+    }
+    const creation = f.models.create({ workspaceId: 'workspace-1' })
+    if (status === 200) assert.ok((await creation).sessionId)
+    else { await assert.rejects(creation, error => error.status === status); assert.equal(f.records.size, 0) }
+    assert.deepEqual(listed, [selection.provider])
+    assert.equal(f.calls.some(call => call[0] === 'catalog'), false)
+  }
+})
+
 test('invalid body cannot select existing Sessions, override chosen preferences, or supply cwd', async () => {
   for (const body of [null, [], {}, { workspaceId: '' }, { workspaceId: 1 }, { workspaceId: 'workspace-1', sessionId: 'existing' }, { workspaceId: 'workspace-1', cwd: '/elsewhere' }, { workspaceId: 'workspace-1', defaultModel: configured() }]) {
     const f = fixture()

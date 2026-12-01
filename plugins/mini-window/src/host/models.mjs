@@ -38,6 +38,23 @@ export class MiniModels {
     if (!validCatalog(catalog)) throw new RequestError(503, 'The model service returned an invalid catalog.')
     return catalog
   }
+  /** Check one saved selection against its own provider rather than the whole catalog. */
+  async assertAvailable(selection) {
+    const llm = this.ctx.get('llm')
+    let models, reasoning
+    if (llm) {
+      try {
+        models = (await llm.listModels(selection.provider)).filter(model => model.id === selection.model)
+        if (models.length === 1) reasoning = (await llm.resolveModelInfo(selection.provider, selection.model)).reasoning
+      } catch { models = [] }
+    } else {
+      const catalog = await this.catalog()
+      models = catalog.routableProviders.includes(selection.provider) ? catalog.groups.flatMap(group => group.id === selection.provider ? group.models.filter(model => model.id === selection.model) : []) : []
+      reasoning = models[0]?.reasoning
+    }
+    if (models.length !== 1) throw new RequestError(422, 'The mini-window default model is no longer available. Choose an available model in Settings.')
+    if (selection.reasoningEffort !== undefined && !reasoning?.efforts.some(effort => effort.id === selection.reasoningEffort)) throw new RequestError(422, 'The selected reasoning setting is no longer available for this model.')
+  }
   async coreCreate(request) {
     const created = unwrap(await this.service('sessionController').create(request))
     if (!object(created) || !text(created.sessionId)) throw new RequestError(503, 'The session service returned an invalid session.')
@@ -52,10 +69,7 @@ export class MiniModels {
     // Capture detached values before catalog discovery or any other asynchronous
     // work, so changing the settings cannot change this in-flight creation.
     const selection = selectionCopy(saved)
-    const catalog = await this.catalog()
-    const matches = catalog.groups.flatMap(group => group.id === selection.provider ? group.models.filter(model => model.id === selection.model) : [])
-    if (matches.length !== 1 || !catalog.routableProviders.includes(selection.provider)) throw new RequestError(422, 'The mini-window default model is no longer available. Choose an available model in Settings.')
-    if (selection.reasoningEffort !== undefined && !matches[0].reasoning?.efforts.some(effort => effort.id === selection.reasoningEffort)) throw new RequestError(422, 'The selected reasoning setting is no longer available for this model.')
+    await this.assertAvailable(selection)
     const workspace = workspaceId === null ? null : this.service('workspaceRegistry').get(workspaceId)
     if (workspaceId !== null && !workspace) throw new RequestError(404, 'The workspace is no longer available.')
     if (workspace && (!text(workspace.path) || !isAbsolute(workspace.path))) throw new RequestError(503, 'The workspace service returned an invalid directory.')
