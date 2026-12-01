@@ -14,13 +14,13 @@ export function ContextPill({ route, breakdown }) {
   const known = Number.isFinite(used) && Number.isFinite(capacity) && capacity > 0;
   const ratio = known ? used / capacity * 100 : undefined;
   const percent = known ? Math.round(ratio) : 0;
-  const label = known ? `${percent}% · ${compactNumber(used)} / ${compactNumber(capacity)}` : '用量未知';
+  const label = known ? `${percent}%, ${compactNumber(used)} / ${compactNumber(capacity)}` : 'Usage unknown';
   const parts = [
-    { name: '系统提示词', tokens: breakdown?.systemTokens, color: '#8b5cf6' },
-    { name: '工具定义', tokens: breakdown?.toolsTokens, color: '#0d9488' },
-    { name: '对话消息', tokens: breakdown?.messageTokens, color: '#3b82f6' },
+    { name: 'System prompt', tokens: breakdown?.systemTokens, color: '#8b5cf6' },
+    { name: 'Tool definitions', tokens: breakdown?.toolsTokens, color: '#0d9488' },
+    { name: 'Messages', tokens: breakdown?.messageTokens, color: '#3b82f6' },
   ];
-  const percentage = n => known ? (n / capacity * 100).toLocaleString(undefined, { maximumFractionDigits: 2 }) + '%' : '—';
+  const percentage = n => known ? (n / capacity * 100).toLocaleString(undefined, { maximumFractionDigits: 2 }) + '%' : '-';
   let offset = 0;
   const segments = parts.map(part => {
     const length = known ? Math.min(Math.max(0, part.tokens / capacity), Math.max(0, 1 - offset)) * 43.9823 : 0;
@@ -35,23 +35,23 @@ export function ContextPill({ route, breakdown }) {
 
   return h('span', { className: 'dcp-cursor-context' },
     h(Popup, {
-      label: '展开本地上下文明细：' + label,
+      label: 'Context usage details: ' + label,
       trigger: [
         h('svg', { key: 'ring', width: 16, height: 16, viewBox: '0 0 20 20', 'aria-hidden': true },
           h('circle', { cx: 10, cy: 10, r: 7, fill: 'none', stroke: 'currentColor', opacity: .16, strokeWidth: 2.8 }),
           ...segments),
-        h('span', { key: 'percent', className: 'dcp-context-label' }, known ? `${percent}%` : '未知'),
+        h('span', { key: 'percent', className: 'dcp-context-label' }, known ? `${percent}%` : 'Unknown'),
         known ? h('span', { key: 'cap', className: 'cu-context-cap' }, `${compactNumber(used)}/${compactNumber(capacity)}`) : null,
       ],
     },
     h('div', null,
-      h('strong', { className: 'dcp-context-heading' }, h(Icon, { name: 'chart' }), '上下文占用明细'),
-      h('div', { className: 'dcp-context-row' }, h('span', null, '总上下文'), h('span', null, known ? used.toLocaleString() + ' Token' : '未知'), h('span', null, percentage(used))),
+      h('strong', { className: 'dcp-context-heading' }, h(Icon, { name: 'chart' }), 'Context usage'),
+      h('div', { className: 'dcp-context-row' }, h('span', null, 'Total context'), h('span', null, known ? used.toLocaleString() + ' tokens' : 'Unknown'), h('span', null, percentage(used))),
       ...parts.map(part => h('div', { key: part.name, className: 'dcp-context-row' },
         h('span', null, h('i', { className: 'dcp-context-dot', style: { background: part.color }, 'aria-hidden': true }), part.name),
-        h('span', null, Number.isFinite(part.tokens) ? part.tokens.toLocaleString() + ' Token' : '未知'),
+        h('span', null, Number.isFinite(part.tokens) ? part.tokens.toLocaleString() + ' tokens' : 'Unknown'),
         h('span', null, percentage(part.tokens)))),
-      h('div', { className: 'dcp-context-note' }, '容量：' + (Number.isFinite(capacity) ? capacity.toLocaleString() + ' Token' : '未知') + ' · 本地估算，不含 SDK 内部提示和隐藏历史。'))));
+      h('div', { className: 'dcp-context-note' }, 'Capacity ' + (Number.isFinite(capacity) ? capacity.toLocaleString() + ' tokens' : 'unknown') + '. Local estimate that excludes SDK internal prompts and hidden history.'))));
 }
 
 export function mountContext() {}

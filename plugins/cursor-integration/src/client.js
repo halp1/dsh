@@ -66,103 +66,6 @@ function Icon({ name, size = 16, ...props }) {
   );
 }
 
-// client/popup.js
-var import_react2 = __toESM(require("react"), 1);
-
-// client/dismiss.js
-function attachContextDismiss(root) {
-  const document = root.ownerDocument;
-  function close(event) {
-    if (event.type === "keydown") {
-      if (event.key !== "Escape") return;
-      root.open = false;
-      event.preventDefault();
-      root.querySelector("summary")?.focus({ preventScroll: true });
-    } else if (!root.contains(event.target)) root.open = false;
-    if (!root.open) listen(false);
-  }
-  function listen(enabled) {
-    const method = enabled ? "addEventListener" : "removeEventListener";
-    for (const type of ["pointerdown", "focusin", "keydown"]) document[method](type, close, true);
-  }
-  const toggle = () => listen(root.open);
-  root.addEventListener("toggle", toggle);
-  toggle();
-  return () => {
-    root.removeEventListener("toggle", toggle);
-    listen(false);
-  };
-}
-
-// client/popup-position.js
-function positionPopup(panel, anchor2, view) {
-  const edge = 12, gap = 8;
-  const above = Math.max(0, anchor2.top - gap - edge);
-  const below = Math.max(0, view.innerHeight - anchor2.bottom - gap - edge);
-  const useAbove = above >= 100 || above >= below;
-  panel.style.maxHeight = Math.max(1, useAbove ? above : below) + "px";
-  panel.style.left = Math.max(edge, Math.min(
-    view.innerWidth - panel.offsetWidth - edge,
-    (anchor2.left + anchor2.right - panel.offsetWidth) / 2
-  )) + "px";
-  panel.style.top = (useAbove ? Math.max(edge, anchor2.top - gap - panel.offsetHeight) : anchor2.bottom + gap) + "px";
-}
-
-// client/popup.js
-var h = import_react2.default.createElement;
-var styles = `
-.ci-popup{display:inline-flex;min-width:0;max-width:100%;font:inherit;color:inherit}
-.ci-popup>summary{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:26px;box-sizing:border-box;padding:3px 6px;border:0;border-radius:var(--dsw-radius-sm,4px);background:transparent;color:inherit;font:inherit;font-variant-numeric:tabular-nums;cursor:pointer;list-style:none}
-.ci-popup>summary::-webkit-details-marker{display:none}.ci-popup>summary:hover,.ci-popup[open]>summary{background:var(--dsw-alias-interactive-bg-hover)}.ci-popup>summary:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}.ci-popup>summary svg{flex:none;width:16px;height:16px}
-.ci-popup-panel{position:fixed;inset:auto;margin:0;z-index:1000;width:340px;max-width:calc(100vw - 24px);max-height:calc(100vh - 24px);overflow:auto;box-sizing:border-box;padding:14px;border:1px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-xl,12px);background:var(--dsw-alias-bg-layer-1,Canvas);color:var(--dsw-alias-label-primary,CanvasText);box-shadow:0 6px 24px #0002;font-size:12px;line-height:20px;text-align:left}
-.ci-popup-heading{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:500;margin-bottom:8px}.ci-popup-heading svg{flex:none;color:var(--dsw-alias-label-secondary)}
-.ci-popup-options{display:grid;gap:4px;margin-top:8px}.ci-popup-option{display:flex;align-items:center;gap:8px;width:100%;min-height:32px;padding:6px 8px;border:0;border-radius:var(--dsw-radius-sm,4px);background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}.ci-popup-option:hover,.ci-popup-option[aria-pressed=true]{background:var(--dsw-alias-interactive-bg-hover)}.ci-popup-option:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:1px}.ci-popup-option:disabled{opacity:.5;cursor:default}.ci-popup-option>svg{flex:none}.ci-popup-option>span{flex:1;min-width:0;overflow-wrap:anywhere}
-.ci-popup-row{display:flex;align-items:baseline;justify-content:space-between;gap:16px;padding:5px 0}.ci-popup-row>span:first-child{color:var(--dsw-alias-label-secondary)}.ci-popup-row>span:last-child{font-variant-numeric:tabular-nums;overflow-wrap:anywhere;text-align:right}.ci-popup-note{margin-top:8px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}.ci-popup-action{display:inline-flex;align-items:center;gap:6px;border:0;border-radius:var(--dsw-radius-sm,4px);padding:4px 6px;margin-top:8px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;cursor:pointer}.ci-popup-action:hover{background:var(--dsw-alias-interactive-bg-hover)}
-`;
-function Popup({ label, trigger, children, className }) {
-  const root = import_react2.default.useRef(null);
-  import_react2.default.useEffect(() => {
-    const element = root.current;
-    if (!element) return;
-    const cleanup = attachContextDismiss(element);
-    const document = element.ownerDocument, view = document.defaultView;
-    const panel = element.querySelector(".ci-popup-panel");
-    const position = () => {
-      if (!element.open) return;
-      positionPopup(panel, element.querySelector("summary").getBoundingClientRect(), view);
-    };
-    const toggle = () => {
-      if (element.open) {
-        if (!panel.matches(":popover-open")) panel.showPopover();
-      } else if (panel.matches(":popover-open")) panel.hidePopover();
-      const method = element.open ? "addEventListener" : "removeEventListener";
-      view[method]("resize", position);
-      document[method]("scroll", position, true);
-      position();
-    };
-    element.addEventListener("toggle", toggle);
-    return () => {
-      cleanup();
-      if (panel.matches(":popover-open")) panel.hidePopover();
-      element.removeEventListener("toggle", toggle);
-      view.removeEventListener("resize", position);
-      document.removeEventListener("scroll", position, true);
-    };
-  }, []);
-  return h(
-    "details",
-    { ref: root, className: className ? "ci-popup " + className : "ci-popup", name: "cursor-integration-popup" },
-    h("style", null, styles),
-    h("summary", { "aria-label": label }, trigger),
-    h("div", { className: "ci-popup-panel", popover: "manual" }, typeof children === "function" ? children(() => {
-      if (root.current) {
-        root.current.open = false;
-        root.current.querySelector("summary")?.focus({ preventScroll: true });
-      }
-    }) : children)
-  );
-}
-
 // usage-entry.js
 var import_dsh_client_ui_primitives = require("@deepseek-ai/dsh-client-ui-primitives");
 
@@ -20226,7 +20129,7 @@ function createUsageStore(api, {
 }
 
 // src/usage/styles.js
-var styles2 = `
+var styles = `
 body:has(.dcp-cursor-context) [data-dsh-claude-context-meter],body:has(.dcp-cursor-context) [data-dsh-claude-context-panel]{display:none!important}
 [data-composer-dock]:has(.dcp-cursor-context)>span:has(button[aria-haspopup="dialog"]:is([aria-label^="\u4E0A\u4E0B\u6587\u5DF2\u7528 "],[aria-label$=" of context used"])){display:none!important}
 .dcp-cursor-context{display:inline-flex;align-items:center}
@@ -20235,33 +20138,6 @@ body:has(.dcp-cursor-context) [data-dsh-claude-context-meter],body:has(.dcp-curs
 .dcp-context-row{display:grid;grid-template-columns:minmax(100px,1fr) auto 62px;gap:8px;padding:6px 0;align-items:center}.dcp-context-row>span:last-child{text-align:right}
 .dcp-context-dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
 .dcp-context-note{font-size:12px;line-height:18px;margin-top:8px;color:var(--dsw-alias-label-tertiary)}
-.cu-bar{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:2px 6px;flex-basis:100%;width:100%;min-height:26px;padding:1px 4px;box-sizing:border-box;color:var(--dsw-alias-label-secondary)}
-.cu-pill-busy,.cu-pill-icon-busy{color:var(--dsw-alias-state-business-primary)}
-.cu-pill-error,.cu-pill-icon-error{color:var(--dsw-alias-state-error-primary,#c44942)}
-.cu-quota-group{padding-top:8px;border-top:.5px solid var(--dsw-alias-border-l2);margin-top:6px}
-.cu-quota-group:first-of-type{border-top:0;padding-top:0;margin-top:0}
-.cu-status-row,.cu-quota-row{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:4px 8px;flex-basis:100%;width:100%;min-height:26px;padding:3px 8px;box-sizing:border-box;color:var(--dsw-alias-label-secondary);font:inherit;line-height:inherit}
-.cu-status-label{font-weight:500;flex:none;color:var(--dsw-alias-label-secondary)}
-.cu-status-icon{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;flex:none;font-size:16px;line-height:1;color:var(--dsw-alias-label-secondary)}
-.cu-status-text{overflow-wrap:anywhere}
-.cu-status-detail{color:var(--dsw-alias-label-tertiary);border-left:1px solid var(--dsw-alias-border-l3);padding-left:8px}
-.cu-retry-wrap{display:inline-flex;align-items:center;gap:6px;flex:none}
-.cu-retry-btn{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px;border:.5px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-sm,6px);background:transparent;color:var(--dsw-alias-state-business-primary,var(--dsw-alias-label-primary));font:inherit;font-size:12px;font-weight:500;line-height:1;cursor:pointer}
-.cu-retry-btn svg{width:12px;height:12px;flex:none}
-.cu-retry-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}
-.cu-retry-btn:disabled{opacity:.5;cursor:default}
-.cu-retry-btn:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}
-.cu-retry-error{color:var(--dsw-alias-state-error-primary,#c44942);font-size:12px}
-.cu-status-error .cu-status-icon{color:var(--dsw-alias-state-error-primary,#c44942)}
-.cu-status-busy .cu-status-icon{color:var(--dsw-alias-state-business-primary)}
-.cu-quota-row{gap:4px 8px;padding:0 2px}
-.cu-quota-row .cu-pill{padding:3px 6px;line-height:inherit;color:var(--dsw-alias-label-secondary)}
-.cu-route{display:inline-flex;align-items:center;gap:5px;color:var(--dsw-alias-label-tertiary)}.cu-route svg{flex:none}
-.cu-quota-row .cu-key-label{font-weight:500}
-.cu-quota-row .cu-ring{width:16px;height:16px}
-
-.cu-key-label{align-self:center;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:1px 6px;color:var(--dsw-alias-label-secondary)}
-.cu-active-badge{flex:none;font-size:12px;color:var(--dsw-alias-button-info-fill)}.cu-account-row{padding-top:12px;border-top:.5px solid var(--dsw-alias-border-l2)}.cu-account-row h3{overflow-wrap:anywhere}
 .cu-root{display:flex;flex-direction:column;gap:16px;padding:8px 0;color:var(--dsw-alias-label-primary);font-family:var(--dsw-font-family,inherit);font-size:13px;line-height:22px}
 .cu-root *{box-sizing:border-box}.cu-root h2,.cu-root h3{margin:0;font-size:14px;font-weight:500;line-height:22px}.cu-root p{margin:0}.cu-root header p{margin-top:2px}
 .cu-root h2{font-size:16px;font-weight:600}.cu-root h3{display:flex;align-items:center;gap:8px}.cu-root h3 svg{flex:none;color:var(--dsw-alias-label-secondary)}.cu-root button{display:inline-flex;align-items:center;justify-content:center;gap:6px}.cu-root button svg{flex:none}.cu-root .cu-line{flex-wrap:wrap}.cu-root .cu-notice{display:flex;gap:8px;align-items:flex-start}.cu-root .cu-notice svg{flex:none;margin-top:2px}
@@ -20273,54 +20149,113 @@ body:has(.dcp-cursor-context) [data-dsh-claude-context-meter],body:has(.dcp-curs
 .cu-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:8px 0}.cu-stat{display:flex;flex-direction:column;gap:2px;min-width:0}.cu-stat>span,.cu-stat small{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}.cu-stat strong{font-size:14px;font-weight:500;line-height:22px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .cu-root button,.cu-root select{font:inherit;color:var(--dsw-alias-label-primary);background:transparent;border:.5px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-md);height:32px;padding:0 12px;cursor:pointer}.cu-root button:hover,.cu-root select:hover{background:var(--dsw-alias-interactive-bg-hover)}.cu-root select{font-size:12px;max-width:130px}.cu-root select option{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary)}.cu-root button:disabled{opacity:.5;cursor:default}.cu-root button:focus-visible,.cu-root select:focus-visible,.cu-pill:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}
 .cu-notice{color:var(--dsw-alias-state-error-primary);font-size:12px}.cu-models{border-top:.5px solid var(--dsw-alias-border-l2);padding-top:8px}.cu-models>div{padding:4px 0;flex-wrap:wrap}.cu-root a{color:inherit;text-decoration:none}.cu-root a:hover{color:var(--dsw-alias-label-primary)}
-[data-composer-dock]:has(.cu-dock){flex-wrap:wrap;row-gap:0}.cu-dock{display:flex;justify-content:center;flex-wrap:wrap;column-gap:2px;min-width:0;max-width:100%;flex-basis:100%;order:10;font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px);line-height:calc(20px + var(--dsh-content-font-delta-secondary,0px))}.cu-pill{display:inline-flex;align-items:center;gap:5px;min-width:0;max-width:100%;padding:1px 6px;border:0;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-variant-numeric:tabular-nums;line-height:inherit;cursor:pointer}.cu-pill svg{flex:none}.cu-pill:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary)}.cu-pill-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cu-pill:disabled{cursor:default}.cu-stale{flex:none;font-size:11px;color:var(--dsw-alias-label-tertiary)}
+.cu-credit,.dcp-cursor-context .ci-popup>summary{display:inline-flex;align-items:center;gap:6px;min-width:0;padding:1px 8px;border-radius:var(--dsw-radius-sm);color:var(--dsw-alias-label-tertiary);font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px);line-height:calc(20px + var(--dsh-content-font-delta-secondary,0px));font-variant-numeric:tabular-nums;white-space:nowrap}.cu-credit svg{flex:none;width:14px;height:14px}.cu-credit-text{min-width:0;overflow:hidden;text-overflow:ellipsis}.cu-active-badge{flex:none;font-size:12px;color:var(--dsw-alias-button-info-fill)}.cu-account-row{padding-top:12px;border-top:.5px solid var(--dsw-alias-border-l2)}.cu-account-row h3{overflow-wrap:anywhere}
 .cu-root .cu-range{display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;padding:4px 8px;height:28px;font-size:13px;color:var(--dsw-alias-label-secondary)}.cu-range svg{width:14px;height:14px;color:var(--dsw-alias-label-tertiary)}
 .cu-tone-auto{color:light-dark(#0d9488,#2dd4bf)}.cu-tone-api{color:var(--dsw-alias-button-info-fill)}.cu-tone-onDemand{color:light-dark(#8b5cf6,#a78bfa)}.cu-tone-warn{color:light-dark(#b45309,#fbbf24)}.cu-tone-danger{color:var(--dsw-alias-state-error-primary)}
 .cu-quotas{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;margin:8px 0}.cu-quota{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0;padding:4px 6px;text-align:center}.cu-quota+.cu-quota{border-left:.5px solid var(--dsw-alias-border-l2)}.cu-quota-name{font-size:13px;font-weight:500;white-space:nowrap}.cu-quota-ring{position:relative;width:64px;height:64px;margin:4px 0}.cu-quota-percent{position:absolute;inset:0;display:grid;place-items:center;font-size:14px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-primary)}.cu-quota-remaining{font-size:12px;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}.cu-quota .cu-sub{font-size:11px;overflow-wrap:anywhere}
 `;
 
-// src/usage/switch.js
-function openUsagePage(slots) {
-  const entry = slots.entries("sidebar.settings").find((row) => row.store);
-  const actions = entry?.store.create().actions;
-  if (typeof actions?.openSection !== "function") return false;
-  actions.openSection("cursor-integration-usage");
-  return true;
+// client/context.js
+var import_react3 = __toESM(require("react"), 1);
+
+// client/popup.js
+var import_react2 = __toESM(require("react"), 1);
+
+// client/dismiss.js
+function attachContextDismiss(root) {
+  const document = root.ownerDocument;
+  function close(event) {
+    if (event.type === "keydown") {
+      if (event.key !== "Escape") return;
+      root.open = false;
+      event.preventDefault();
+      root.querySelector("summary")?.focus({ preventScroll: true });
+    } else if (!root.contains(event.target)) root.open = false;
+    if (!root.open) listen(false);
+  }
+  function listen(enabled) {
+    const method = enabled ? "addEventListener" : "removeEventListener";
+    for (const type of ["pointerdown", "focusin", "keydown"]) document[method](type, close, true);
+  }
+  const toggle = () => listen(root.open);
+  root.addEventListener("toggle", toggle);
+  toggle();
+  return () => {
+    root.removeEventListener("toggle", toggle);
+    listen(false);
+  };
 }
 
-// src/usage/retry.js
-function canRetryTurn({
-  cursor,
-  retryableFailure,
-  running,
-  removed,
-  openState,
-  pendingSubmissions,
-  subagent,
-  hasQueued
-}) {
-  return Boolean(
-    cursor && retryableFailure !== null && retryableFailure !== void 0 && !running && !removed && openState === "open" && subagent === null && (pendingSubmissions ?? 0) === 0 && !hasQueued
-  );
+// client/popup-position.js
+function positionPopup(panel, anchor2, view) {
+  const edge = 12, gap = 8;
+  const above = Math.max(0, anchor2.top - gap - edge);
+  const below = Math.max(0, view.innerHeight - anchor2.bottom - gap - edge);
+  const useAbove = above >= 100 || above >= below;
+  panel.style.maxHeight = Math.max(1, useAbove ? above : below) + "px";
+  panel.style.left = Math.max(edge, Math.min(
+    view.innerWidth - panel.offsetWidth - edge,
+    (anchor2.left + anchor2.right - panel.offsetWidth) / 2
+  )) + "px";
+  panel.style.top = (useAbove ? Math.max(edge, anchor2.top - gap - panel.offsetHeight) : anchor2.bottom + gap) + "px";
 }
-async function submitSessionRetry(ctx, sessionId) {
-  const binding = sessionId ? ctx?.get?.("sessions")?.binding?.(sessionId) : void 0;
-  if (!binding?.session?.prompt) {
-    return { ok: false, message: "\u5F53\u524D\u4F1A\u8BDD\u6682\u4E0D\u53EF\u91CD\u8BD5" };
-  }
-  try {
-    const res = await binding.session.prompt([], "queue");
-    if (res && res.ok === false) {
-      return { ok: false, message: "\u91CD\u8BD5\u8BF7\u6C42\u672A\u88AB\u63A5\u53D7\uFF0C\u8BF7\u76F4\u63A5\u53D1\u9001\u6D88\u606F\u7EE7\u7EED\u3002" };
-    }
-    return { ok: true, message: "" };
-  } catch {
-    return { ok: false, message: "\u91CD\u8BD5\u8BF7\u6C42\u53D1\u9001\u5931\u8D25\uFF0C\u8BF7\u76F4\u63A5\u53D1\u9001\u6D88\u606F\u7EE7\u7EED\u3002" };
-  }
+
+// client/popup.js
+var h = import_react2.default.createElement;
+var styles2 = `
+.ci-popup{display:inline-flex;min-width:0;max-width:100%;font:inherit;color:inherit}
+.ci-popup>summary{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:26px;box-sizing:border-box;padding:3px 6px;border:0;border-radius:var(--dsw-radius-sm,4px);background:transparent;color:inherit;font:inherit;font-variant-numeric:tabular-nums;cursor:pointer;list-style:none}
+.ci-popup>summary::-webkit-details-marker{display:none}.ci-popup>summary:hover,.ci-popup[open]>summary{background:var(--dsw-alias-interactive-bg-hover)}.ci-popup>summary:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}.ci-popup>summary svg{flex:none;width:16px;height:16px}
+.ci-popup-panel{position:fixed;inset:auto;margin:0;z-index:1000;width:340px;max-width:calc(100vw - 24px);max-height:calc(100vh - 24px);overflow:auto;box-sizing:border-box;padding:14px;border:1px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-xl,12px);background:var(--dsw-alias-bg-layer-1,Canvas);color:var(--dsw-alias-label-primary,CanvasText);box-shadow:0 6px 24px #0002;font-size:12px;line-height:20px;text-align:left}
+.ci-popup-heading{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:500;margin-bottom:8px}.ci-popup-heading svg{flex:none;color:var(--dsw-alias-label-secondary)}
+.ci-popup-options{display:grid;gap:4px;margin-top:8px}.ci-popup-option{display:flex;align-items:center;gap:8px;width:100%;min-height:32px;padding:6px 8px;border:0;border-radius:var(--dsw-radius-sm,4px);background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}.ci-popup-option:hover,.ci-popup-option[aria-pressed=true]{background:var(--dsw-alias-interactive-bg-hover)}.ci-popup-option:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:1px}.ci-popup-option:disabled{opacity:.5;cursor:default}.ci-popup-option>svg{flex:none}.ci-popup-option>span{flex:1;min-width:0;overflow-wrap:anywhere}
+.ci-popup-row{display:flex;align-items:baseline;justify-content:space-between;gap:16px;padding:5px 0}.ci-popup-row>span:first-child{color:var(--dsw-alias-label-secondary)}.ci-popup-row>span:last-child{font-variant-numeric:tabular-nums;overflow-wrap:anywhere;text-align:right}.ci-popup-note{margin-top:8px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}.ci-popup-action{display:inline-flex;align-items:center;gap:6px;border:0;border-radius:var(--dsw-radius-sm,4px);padding:4px 6px;margin-top:8px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;cursor:pointer}.ci-popup-action:hover{background:var(--dsw-alias-interactive-bg-hover)}
+`;
+function Popup({ label, trigger, children, className }) {
+  const root = import_react2.default.useRef(null);
+  import_react2.default.useEffect(() => {
+    const element = root.current;
+    if (!element) return;
+    const cleanup = attachContextDismiss(element);
+    const document = element.ownerDocument, view = document.defaultView;
+    const panel = element.querySelector(".ci-popup-panel");
+    const position = () => {
+      if (!element.open) return;
+      positionPopup(panel, element.querySelector("summary").getBoundingClientRect(), view);
+    };
+    const toggle = () => {
+      if (element.open) {
+        if (!panel.matches(":popover-open")) panel.showPopover();
+      } else if (panel.matches(":popover-open")) panel.hidePopover();
+      const method = element.open ? "addEventListener" : "removeEventListener";
+      view[method]("resize", position);
+      document[method]("scroll", position, true);
+      position();
+    };
+    element.addEventListener("toggle", toggle);
+    return () => {
+      cleanup();
+      if (panel.matches(":popover-open")) panel.hidePopover();
+      element.removeEventListener("toggle", toggle);
+      view.removeEventListener("resize", position);
+      document.removeEventListener("scroll", position, true);
+    };
+  }, []);
+  return h(
+    "details",
+    { ref: root, className: className ? "ci-popup " + className : "ci-popup", name: "cursor-integration-popup" },
+    h("style", null, styles2),
+    h("summary", { "aria-label": label }, trigger),
+    h("div", { className: "ci-popup-panel", popover: "manual" }, typeof children === "function" ? children(() => {
+      if (root.current) {
+        root.current.open = false;
+        root.current.querySelector("summary")?.focus({ preventScroll: true });
+      }
+    }) : children)
+  );
 }
 
 // client/context.js
-var import_react3 = __toESM(require("react"), 1);
 var h2 = import_react3.default.createElement;
 var compactNumber = (n) => n >= 1e6 ? (n / 1e6).toFixed(n % 1e6 ? 1 : 0) + "M" : n >= 1e3 ? (n / 1e3).toFixed(n < 1e4 ? 1 : 0) + "K" : String(n);
 function ContextPill({ route, breakdown }) {
@@ -20330,13 +20265,13 @@ function ContextPill({ route, breakdown }) {
   const known = Number.isFinite(used) && Number.isFinite(capacity) && capacity > 0;
   const ratio = known ? used / capacity * 100 : void 0;
   const percent2 = known ? Math.round(ratio) : 0;
-  const label = known ? `${percent2}% \xB7 ${compactNumber(used)} / ${compactNumber(capacity)}` : "\u7528\u91CF\u672A\u77E5";
+  const label = known ? `${percent2}%, ${compactNumber(used)} / ${compactNumber(capacity)}` : "Usage unknown";
   const parts = [
-    { name: "\u7CFB\u7EDF\u63D0\u793A\u8BCD", tokens: breakdown?.systemTokens, color: "#8b5cf6" },
-    { name: "\u5DE5\u5177\u5B9A\u4E49", tokens: breakdown?.toolsTokens, color: "#0d9488" },
-    { name: "\u5BF9\u8BDD\u6D88\u606F", tokens: breakdown?.messageTokens, color: "#3b82f6" }
+    { name: "System prompt", tokens: breakdown?.systemTokens, color: "#8b5cf6" },
+    { name: "Tool definitions", tokens: breakdown?.toolsTokens, color: "#0d9488" },
+    { name: "Messages", tokens: breakdown?.messageTokens, color: "#3b82f6" }
   ];
-  const percentage = (n) => known ? (n / capacity * 100).toLocaleString(void 0, { maximumFractionDigits: 2 }) + "%" : "\u2014";
+  const percentage = (n) => known ? (n / capacity * 100).toLocaleString(void 0, { maximumFractionDigits: 2 }) + "%" : "-";
   let offset = 0;
   const segments = parts.map((part) => {
     const length = known ? Math.min(Math.max(0, part.tokens / capacity), Math.max(0, 1 - offset)) * 43.9823 : 0;
@@ -20361,7 +20296,7 @@ function ContextPill({ route, breakdown }) {
     h2(
       Popup,
       {
-        label: "\u5C55\u5F00\u672C\u5730\u4E0A\u4E0B\u6587\u660E\u7EC6\uFF1A" + label,
+        label: "Context usage details: " + label,
         trigger: [
           h2(
             "svg",
@@ -20369,23 +20304,23 @@ function ContextPill({ route, breakdown }) {
             h2("circle", { cx: 10, cy: 10, r: 7, fill: "none", stroke: "currentColor", opacity: 0.16, strokeWidth: 2.8 }),
             ...segments
           ),
-          h2("span", { key: "percent", className: "dcp-context-label" }, known ? `${percent2}%` : "\u672A\u77E5"),
+          h2("span", { key: "percent", className: "dcp-context-label" }, known ? `${percent2}%` : "Unknown"),
           known ? h2("span", { key: "cap", className: "cu-context-cap" }, `${compactNumber(used)}/${compactNumber(capacity)}`) : null
         ]
       },
       h2(
         "div",
         null,
-        h2("strong", { className: "dcp-context-heading" }, h2(Icon, { name: "chart" }), "\u4E0A\u4E0B\u6587\u5360\u7528\u660E\u7EC6"),
-        h2("div", { className: "dcp-context-row" }, h2("span", null, "\u603B\u4E0A\u4E0B\u6587"), h2("span", null, known ? used.toLocaleString() + " Token" : "\u672A\u77E5"), h2("span", null, percentage(used))),
+        h2("strong", { className: "dcp-context-heading" }, h2(Icon, { name: "chart" }), "Context usage"),
+        h2("div", { className: "dcp-context-row" }, h2("span", null, "Total context"), h2("span", null, known ? used.toLocaleString() + " tokens" : "Unknown"), h2("span", null, percentage(used))),
         ...parts.map((part) => h2(
           "div",
           { key: part.name, className: "dcp-context-row" },
           h2("span", null, h2("i", { className: "dcp-context-dot", style: { background: part.color }, "aria-hidden": true }), part.name),
-          h2("span", null, Number.isFinite(part.tokens) ? part.tokens.toLocaleString() + " Token" : "\u672A\u77E5"),
+          h2("span", null, Number.isFinite(part.tokens) ? part.tokens.toLocaleString() + " tokens" : "Unknown"),
           h2("span", null, percentage(part.tokens))
         )),
-        h2("div", { className: "dcp-context-note" }, "\u5BB9\u91CF\uFF1A" + (Number.isFinite(capacity) ? capacity.toLocaleString() + " Token" : "\u672A\u77E5") + " \xB7 \u672C\u5730\u4F30\u7B97\uFF0C\u4E0D\u542B SDK \u5185\u90E8\u63D0\u793A\u548C\u9690\u85CF\u5386\u53F2\u3002")
+        h2("div", { className: "dcp-context-note" }, "Capacity " + (Number.isFinite(capacity) ? capacity.toLocaleString() + " tokens" : "unknown") + ". Local estimate that excludes SDK internal prompts and hidden history.")
       )
     )
   );
@@ -20411,58 +20346,14 @@ function selectDockQuotas(meters, model) {
   const active = primaryExhausted ? onDemand : primary;
   return { primaryKey, primary, onDemand, primaryExhausted, activeKey, active };
 }
-function summarizeCheckpoint(checkpoint) {
-  const text = typeof checkpoint === "string" ? checkpoint.trim() : "";
-  if (!text || text === "\u7B49\u5F85\u672C\u8F6E\u8BF7\u6C42") {
-    return { short: "\u68C0\u67E5\u70B9", detail: "\u7B49\u5F85\u672C\u8F6E\u8BF7\u6C42", tone: "normal", icon: "checkpoint" };
-  }
-  if (/失败|止损/.test(text)) {
-    const short2 = text.includes("\u6B62\u635F") ? "\u68C0\u67E5\u70B9 \xB7 \u6B62\u635F" : text.includes("\u6062\u590D") ? "\u68C0\u67E5\u70B9 \xB7 \u6062\u590D\u5931\u8D25" : text.includes("\u91CD\u5EFA") ? "\u68C0\u67E5\u70B9 \xB7 \u91CD\u5EFA\u5931\u8D25" : "\u68C0\u67E5\u70B9 \xB7 \u5931\u8D25";
-    return { short: short2, detail: text, tone: "error", icon: "warning" };
-  }
-  if (/^(?:正在|连接波动|已重新建立连接)/.test(text)) {
-    const short2 = text.startsWith("\u6B63\u5728\u6062\u590D") ? "\u6062\u590D\u68C0\u67E5\u70B9\u2026" : text.startsWith("\u6B63\u5728\u91CD\u5EFA") ? "\u91CD\u5EFA\u4F1A\u8BDD\u2026" : text.startsWith("\u6B63\u5728\u65B0\u5EFA") ? "\u65B0\u5EFA\u4F1A\u8BDD\u2026" : text.startsWith("\u5DF2\u91CD\u65B0\u5EFA\u7ACB\u8FDE\u63A5") ? "\u5DF2\u91CD\u8FDE\u2026" : "\u81EA\u52A8\u91CD\u8FDE\u2026";
-    return { short: short2, detail: text, tone: "busy", icon: "refresh" };
-  }
-  const short = text === "\u590D\u7528\u5F53\u524D\u4F1A\u8BDD" ? "\u68C0\u67E5\u70B9 \xB7 \u590D\u7528" : text === "\u5DF2\u4ECE\u68C0\u67E5\u70B9\u6062\u590D" ? "\u68C0\u67E5\u70B9 \xB7 \u5DF2\u6062\u590D" : text === "\u672C\u8F6E\u65B0\u5EFA\u4F1A\u8BDD" ? "\u68C0\u67E5\u70B9 \xB7 \u65B0\u5EFA" : text.startsWith("\u672C\u8F6E\u6309\u5386\u53F2\u91CD\u5EFA") || text === "\u6309\u5DF2\u4FDD\u5B58\u7684\u5DE5\u5177\u7ED3\u679C\u91CD\u5EFA" ? "\u68C0\u67E5\u70B9 \xB7 \u91CD\u5EFA" : "\u68C0\u67E5\u70B9";
-  return { short, detail: text, tone: "normal", icon: "checkpoint" };
-}
-function summarizeCompaction(compaction, formatDate = (v) => String(v)) {
-  if (compaction?.status === "running") {
-    return { short: "\u538B\u7F29\u4E2D\u2026", detail: "\u6B63\u5728\u751F\u6210\u6458\u8981\uFF0C\u8BF7\u7A0D\u5019", tone: "busy", icon: "refresh" };
-  }
-  if (compaction?.error === "\u5DF2\u53D6\u6D88\u538B\u7F29") {
-    return { short: "\u538B\u7F29 \xB7 \u5DF2\u53D6\u6D88", detail: "\u5DF2\u53D6\u6D88\u538B\u7F29", tone: "normal", icon: "compress" };
-  }
-  if (compaction?.status === "failed") {
-    return {
-      short: "\u538B\u7F29\u5931\u8D25",
-      detail: "\u538B\u7F29\u5931\u8D25 \xB7 " + (compaction.error || "\u8BF7\u7A0D\u540E\u91CD\u8BD5"),
-      tone: "error",
-      icon: "warning"
-    };
-  }
-  if (compaction?.summarized) {
-    return {
-      short: "\u538B\u7F29 \xB7 \u5DF2\u5B8C\u6210",
-      detail: "\u6458\u8981\u538B\u7F29\u5DF2\u5B8C\u6210 \xB7 " + formatDate(compaction.summarized),
-      tone: "normal",
-      icon: "compress"
-    };
-  }
-  if (compaction?.pruned) {
-    return { short: "\u538B\u7F29 \xB7 \u5DF2\u88C1\u526A", detail: "\u5C1A\u65E0\u6210\u529F\u7684\u6458\u8981\u538B\u7F29\u8BB0\u5F55", tone: "normal", icon: "compress" };
-  }
-  return { short: "\u538B\u7F29", detail: "\u5C1A\u65E0\u6210\u529F\u7684\u6458\u8981\u538B\u7F29\u8BB0\u5F55", tone: "normal", icon: "compress" };
-}
 
 // usage-entry.js
 var h3 = import_react4.default.createElement;
-var money = (n) => n === null || n === void 0 ? "\u672A\u63D0\u4F9B" : "$" + n.toFixed(2);
-var number4 = (n) => typeof n === "number" ? n.toLocaleString("zh-CN") : "\u2014";
-var percent = (n) => typeof n === "number" ? n.toFixed(1).replace(/\.0$/, "") + "%" : "\u2014";
-var date5 = (value) => value ? new Date(value).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "\u2014";
-var quotaNames = { auto: "Cursor \u6A21\u578B", api: "\u5176\u5B83\u6A21\u578B", onDemand: "\u4E2A\u4EBA\u6309\u9700" };
+var money = (n) => n === null || n === void 0 ? "Not provided" : "$" + n.toFixed(2);
+var number4 = (n) => typeof n === "number" ? n.toLocaleString("en-US") : "-";
+var percent = (n) => typeof n === "number" ? n.toFixed(1).replace(/\.0$/, "") + "%" : "-";
+var date5 = (value) => value ? new Date(value).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "-";
+var quotaNames = { auto: "Cursor models", api: "External models", onDemand: "On-demand" };
 var tone = (key, value) => typeof value === "number" && value >= 95 ? "danger" : typeof value === "number" && value >= 80 ? "warn" : key;
 var heading = (name, label) => h3("h3", null, h3(Icon, { name }), label);
 function Ring({ item, size = 14 }) {
@@ -20474,6 +20365,12 @@ function Ring({ item, size = 14 }) {
     value > 0 ? h3("circle", { cx: 8, cy: 8, r: 5.5, fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round", pathLength: 100, strokeDasharray: `${value} 100`, transform: "rotate(-90 8 8)" }) : null
   );
 }
+function creditReading(meters, model) {
+  const view = selectDockQuotas(meters, model);
+  if (typeof view.active?.percent !== "number") return null;
+  const summary = (meters ?? []).filter((m) => typeof m.percent === "number").map((m) => (quotaNames[m.key] ?? m.label) + ": " + percent(m.percent) + " used");
+  return { item: view.active, text: quotaNames[view.activeKey] + " " + percent(view.active.percent), summary };
+}
 var inject = ["slots", "remote", "sessions"];
 async function apply(ctx) {
   await ctx.remote.$mount(remoteInfo);
@@ -20481,35 +20378,17 @@ async function apply(ctx) {
   const useUsage = () => import_react4.default.useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
   function Dock({ useProjection, useSession, useInput, sessionId } = {}) {
     const running = useSession?.((s) => s.running) ?? false;
-    const subagent = useSession?.((s) => s.subagent) ?? null;
-    const removed = useSession?.((s) => s.removed) ?? false;
-    const openState = useSession?.((s) => s.openState) ?? "open";
-    const pendingSubmissions = useSession?.((s) => s.pendingSubmissions?.length ?? 0) ?? 0;
-    const retryableFailure = useProjection?.("conversationContinuation") ?? null;
-    const inbox = useProjection?.("inbox");
-    const hasQueued = (inbox?.["next-turn"]?.length ?? 0) > 0 || Boolean(inbox?.["next-step"]?.some((m) => m?.source?.kind === "user"));
     const inputModel = useInput?.((s) => typeof s.model === "string" ? s.model : s.model?.id ?? s.model?.model);
-    const [display, setDisplay] = import_react4.default.useState(null);
-    const displayRevision = import_react4.default.useRef(0);
     const modelRoute = useProjection?.("cursorContextRoute");
     const breakdown = useProjection?.("contextBreakdown");
-    const compaction = useProjection?.("cursorCompactionStatus");
-    const { data, busy, switching, error: error62 } = useUsage();
-    const [navigationError, setNavigationError] = import_react4.default.useState("");
-    const [retrying, setRetrying] = import_react4.default.useState(false);
-    const [retryError, setRetryError] = import_react4.default.useState("");
-    import_react4.default.useEffect(() => {
-      setRetrying(false);
-      setRetryError("");
-    }, [sessionId, retryableFailure, running]);
+    const [display, setDisplay] = import_react4.default.useState(null);
     const model = (running ? modelRoute?.model : inputModel || modelRoute?.model)?.split("@")[0];
     import_react4.default.useEffect(() => {
       let alive = true, timer;
       async function read() {
-        const revision = displayRevision.current;
         try {
           const r = await api.getDisplayState(sessionId ?? "");
-          if (alive && r.ok && revision === displayRevision.current) setDisplay(r.value);
+          if (alive && r.ok) setDisplay(r.value);
         } finally {
           if (alive) timer = setTimeout(() => {
             read().catch(() => {
@@ -20523,155 +20402,21 @@ async function apply(ctx) {
         alive = false;
         clearTimeout(timer);
       };
-    }, [sessionId, model, running, switching]);
+    }, [sessionId, model, running]);
     const ref = running ? Number.isFinite(modelRoute?.started) && display?.session?.time >= modelRoute.started && display.session.model === model ? display.session.ref : modelRoute?.accountRef : display?.defaults?.[model] ?? display?.fallback;
-    const displayed = display?.keys.find((row) => row.id === ref);
-    const accountChoices = display?.keys ?? [];
-    const manual = Boolean(display?.manual);
-    const account = displayed?.account, info = account?.data;
-    const stale = Boolean(error62 || account?.error);
-    const identity = displayed?.label || (running ? "\u7B49\u5F85\u672C\u8F6E\u8D26\u53F7\u8BB0\u5F55" : "\u8BFB\u53D6\u9ED8\u8BA4\u8D26\u53F7\u2026");
-    const title = [
-      "\u5F53\u524D\u5BC6\u94A5\uFF1A" + identity,
-      stale ? "\u6570\u636E\u53EF\u80FD\u672A\u66F4\u65B0\uFF1A" + (error62 || account?.error) : "",
-      ...(info?.meters ?? []).map((m) => `${m.label}\uFF1A\u5DF2\u7528 ${m.unit === "percent" ? percent(m.percent) : money(m.used)}\uFF0C\u5269\u4F59 ${m.unit === "percent" ? percent(m.remaining) : money(m.remaining)}`),
-      info ? `\u8D26\u671F\u7ED3\u675F\uFF1A${date5(info.periodEnd)}` : "",
-      data?.local?.today ? `DSH \u4ECA\u5929\uFF1A${number4(data.local.today.calls)} \u4E2A\u8C03\u7528\u6B65\u9AA4\uFF0C\u5DF2\u6821\u51C6 ${number4(data.local.today.totalTokens)} Token\uFF08${data.local.today.reportedCalls} \u6761\u7528\u91CF\u8BB0\u5F55\uFF09` : "",
-      account?.fetchedAt ? `\u66F4\u65B0\uFF1A${date5(account.fetchedAt)}` : "",
-      "\u70B9\u51FB\u67E5\u770B\u7528\u91CF\u660E\u7EC6"
+    const account = display?.keys.find((row) => row.id === ref)?.account;
+    const reading = creditReading(account?.data?.meters, model);
+    const title = reading && [
+      ...reading.summary,
+      account.data.periodEnd ? "Billing cycle ends " + date5(account.data.periodEnd) : "",
+      account.error ? "May be out of date: " + account.error : ""
     ].filter(Boolean).join("\n");
-    const cursor = modelRoute?.provider === "cursor";
-    const canRetry = canRetryTurn({ cursor, retryableFailure, running, removed, openState, pendingSubmissions, subagent, hasQueued });
-    const onRetry = async () => {
-      if (!canRetry || retrying) return;
-      setRetrying(true);
-      setRetryError("");
-      try {
-        const result = await submitSessionRetry(ctx, sessionId);
-        if (!result.ok) setRetryError(result.message);
-      } finally {
-        setRetrying(false);
-      }
-    };
-    const checkpoint = display?.sessionId === sessionId ? display.path : null;
-    const checkpointSummary = summarizeCheckpoint(checkpoint);
-    const compactionSummary = summarizeCompaction(compaction, date5);
-    const compressionFailed = compaction?.status === "failed";
-    const compressionCancelled = compaction?.error === "\u5DF2\u53D6\u6D88\u538B\u7F29";
-    const showCompaction = Boolean(cursor || compaction?.status === "running" || compressionFailed || compaction?.summarized || compaction?.pruned);
-    const quotaView = selectDockQuotas(info?.meters, model);
-    const routeLabel = (data?.routes?.[modelRoute?.model?.split("@")[0]] ?? data?.defaultRoute) === "direct" ? "\u4F18\u5148\u76F4\u8FDE" : "\u4F18\u5148\u4EE3\u7406";
-    const retryAction = canRetry ? h3(
-      "span",
-      { className: "cu-retry-wrap" },
-      h3(
-        "button",
-        { type: "button", className: "cu-retry-btn", disabled: retrying, "aria-busy": retrying, onClick: onRetry },
-        h3(Icon, { name: "refresh" }),
-        retrying ? "\u6B63\u5728\u91CD\u8BD5\u2026" : "\u91CD\u8BD5"
-      ),
-      retryError ? h3("span", { className: "cu-retry-error", role: "alert" }, retryError) : null
-    ) : null;
-    const quotaTrigger = [
-      h3(Ring, { key: "ring", item: quotaView.active }),
-      h3("span", { key: "value", className: "cu-pill-text" }, quotaNames[quotaView.activeKey] + " " + percent(quotaView.active?.percent))
-    ];
     return h3(
-      "span",
-      { className: "cu-dock cu-bar", "aria-label": "Cursor \u72B6\u6001\u680F" },
-      h3("style", null, styles2),
-      h3(Popup, { label: "\u67E5\u770B\u548C\u5207\u6362 Cursor \u8D26\u53F7", trigger: [h3(Icon, { key: "icon", name: "account" }), h3("span", { key: "name", className: "cu-key-label" }, switching ? "\u5207\u6362\u4E2D\u2026" : identity)] }, (close) => h3(
-        import_react4.default.Fragment,
-        null,
-        h3("strong", { className: "ci-popup-heading" }, h3(Icon, { name: "account" }), "\u5F53\u524D\u8D26\u53F7"),
-        h3("div", { className: "ci-popup-row" }, h3("span", null, "\u672C\u8F6E\u4F7F\u7528"), h3("span", null, identity)),
-        h3("div", { className: "ci-popup-row" }, h3("span", null, "\u9009\u62E9\u65B9\u5F0F"), h3("span", null, manual ? "\u624B\u52A8\u6307\u5B9A" : "\u81EA\u52A8\u9009\u62E9")),
-        modelRoute?.provider === "cursor" && data ? h3("div", { className: "ci-popup-row" }, h3("span", null, "\u4F18\u5148\u7EBF\u8DEF"), h3("span", null, routeLabel)) : null,
-        h3(
-          "div",
-          { className: "ci-popup-options", "aria-label": "\u9009\u62E9\u4E0B\u4E00\u8F6E\u4F7F\u7528\u7684\u8D26\u53F7" },
-          ...[{ id: "@auto", label: "\u81EA\u52A8\u9009\u8D26\u53F7" }, ...accountChoices].map((row) => {
-            const selected = row.id === "@auto" ? !manual : manual && row.id === display?.fallback;
-            return h3(
-              "button",
-              {
-                key: row.id,
-                type: "button",
-                className: "ci-popup-option",
-                disabled: switching || !accountChoices.length,
-                "aria-pressed": selected,
-                onClick: async () => {
-                  const selection = await store.selectKey(row.id);
-                  if (selection) {
-                    displayRevision.current++;
-                    setDisplay((current) => ({ ...current, ...selection }));
-                    close();
-                  }
-                }
-              },
-              h3(Icon, { name: row.id === "@auto" ? "refresh" : "account" }),
-              h3("span", null, row.label),
-              selected ? h3(Icon, { name: "check" }) : null
-            );
-          })
-        ),
-        error62 ? h3("div", { className: "ci-popup-note", role: "alert" }, error62) : null,
-        h3("div", { className: "ci-popup-note" }, "\u5207\u6362\u5BF9\u65B0\u8BF7\u6C42\u751F\u6548\uFF0C\u6B63\u5728\u8FD0\u884C\u7684\u8BF7\u6C42\u7EE7\u7EED\u4F7F\u7528\u539F\u8D26\u53F7\u3002")
-      )),
-      h3(ContextPill, { route: modelRoute, breakdown }),
-      h3(
-        Popup,
-        { label: "\u67E5\u770B Cursor \u5168\u90E8\u989D\u5EA6\u660E\u7EC6", trigger: quotaTrigger },
-        h3("strong", { className: "ci-popup-heading" }, h3(Icon, { name: "chart" }), "\u8D26\u53F7\u989D\u5EA6 \xB7 ", identity),
-        h3("div", { className: "ci-popup-row" }, h3("span", null, "\u5F53\u524D\u6A21\u578B\u7C7B\u522B"), h3("span", null, quotaNames[quotaView.primaryKey] + (quotaView.primaryExhausted ? "\uFF08\u5DF2\u6EE1\uFF0C\u5207\u6362\u4E2A\u4EBA\u6309\u9700\uFF09" : ""))),
-        ...[["auto", "Cursor \u6A21\u578B"], ["api", "\u5176\u5B83\u6A21\u578B"], ["onDemand", "\u4E2A\u4EBA\u6309\u9700"]].map(([key, label]) => {
-          const item = info?.meters.find((m) => m.key === key), used = item?.percent;
-          const value = (n) => item?.unit === "usd" ? money(n) : percent(n);
-          return h3(
-            "div",
-            { key, className: "cu-quota-group" },
-            h3("div", { className: "ci-popup-row" }, h3("span", null, h3(Ring, { item, size: 13 }), " ", label), h3("span", null, percent(used))),
-            h3("div", { className: "ci-popup-row" }, h3("span", null, "\u5DF2\u7528 / \u5269\u4F59"), h3("span", null, value(item?.used) + " / " + value(item?.remaining))),
-            item?.unit === "usd" ? h3("div", { className: "ci-popup-row" }, h3("span", null, "\u989D\u5EA6\u4E0A\u9650"), h3("span", null, money(item.limit))) : null
-          );
-        }),
-        h3("div", { className: "ci-popup-row" }, h3("span", null, "\u5F53\u524D\u8D26\u671F"), h3("span", null, info ? date5(info.periodStart) + " \u2014 " + date5(info.periodEnd) : "\u2014")),
-        h3("div", { className: "ci-popup-row" }, h3("span", null, "\u6700\u8FD1\u66F4\u65B0"), h3("span", null, date5(account?.fetchedAt))),
-        h3("div", { className: "ci-popup-note" }, stale ? "\u67E5\u8BE2\u6682\u4E0D\u53EF\u7528\uFF0C\u5F53\u524D\u4E3A\u4E0A\u6B21\u4FDD\u5B58\u7684\u6570\u636E\u3002" : info ? "\u663E\u793A\u540E\u53F0\u7F13\u5B58\u6570\u636E\uFF0C\u70B9\u51FB\u4E0D\u4F1A\u91CD\u65B0\u67E5\u8BE2\u3002" : "\u6682\u65E0\u989D\u5EA6\u6570\u636E\uFF0C\u7B49\u5F85\u540E\u53F0\u5237\u65B0\u3002"),
-        h3("button", { type: "button", className: "ci-popup-action", onClick: () => {
-          setNavigationError(openUsagePage(ctx.slots) ? "" : "\u65E0\u6CD5\u6253\u5F00\u7528\u91CF\u9875\uFF0C\u8BF7\u4ECE\u8BBE\u7F6E\u8FDB\u5165\u3002");
-        } }, h3(Icon, { name: "chart" }), "\u6253\u5F00\u5B8C\u6574\u7528\u91CF\u9875")
-      ),
-      cursor && h3(
-        Popup,
-        { label: "\u67E5\u770B\u68C0\u67E5\u70B9\u8BE6\u60C5\uFF1A" + checkpointSummary.detail, trigger: [
-          h3(Icon, { key: "icon", name: checkpointSummary.icon, className: "cu-pill-icon-" + checkpointSummary.tone }),
-          h3("span", { key: "text", className: "cu-pill-text cu-pill-" + checkpointSummary.tone }, checkpointSummary.short)
-        ] },
-        h3("strong", { className: "ci-popup-heading" }, h3(Icon, { name: checkpointSummary.icon }), "\u68C0\u67E5\u70B9\u8BE6\u60C5"),
-        h3("div", { className: "ci-popup-row" }, h3("span", null, "\u5F53\u524D\u72B6\u6001"), h3("span", null, checkpointSummary.detail)),
-        h3("div", { className: "ci-popup-row" }, h3("span", null, "\u5F53\u524D\u6A21\u578B"), h3("span", null, model || "\u2014")),
-        h3("div", { className: "ci-popup-row" }, h3("span", null, "\u5F53\u524D\u8D26\u53F7"), h3("span", null, identity)),
-        data ? h3("div", { className: "ci-popup-row" }, h3("span", null, "\u4F18\u5148\u7EBF\u8DEF"), h3("span", null, routeLabel)) : null,
-        h3("div", { className: "ci-popup-note" }, "\u68C0\u67E5\u70B9\u7528\u4E8E\u590D\u7528\u6216\u6062\u590D Cursor SDK \u4F1A\u8BDD\uFF0C\u4EC5\u5728\u65B0\u8BF7\u6C42\u5F00\u59CB\u6216\u91CD\u8FDE\u65F6\u66F4\u65B0\u3002")
-      ),
-      showCompaction && h3(
-        Popup,
-        { label: "\u67E5\u770B\u4E0A\u4E0B\u6587\u538B\u7F29\u8BE6\u60C5\uFF1A" + compactionSummary.detail, trigger: [
-          h3(Icon, { key: "icon", name: compactionSummary.icon, className: "cu-pill-icon-" + compactionSummary.tone }),
-          h3("span", { key: "text", className: "cu-pill-text cu-pill-" + compactionSummary.tone }, compactionSummary.short)
-        ] },
-        h3("strong", { className: "ci-popup-heading" }, h3(Icon, { name: compactionSummary.icon }), "\u4E0A\u4E0B\u6587\u538B\u7F29\u8BE6\u60C5"),
-        h3("div", { className: "ci-popup-row" }, h3("span", null, "\u6458\u8981\u72B6\u6001"), h3("span", null, compactionSummary.detail)),
-        h3("div", { className: "ci-popup-row" }, h3("span", null, "\u6700\u8FD1\u6458\u8981"), h3("span", null, compaction?.summarized ? date5(compaction.summarized) : "\u2014")),
-        h3("div", { className: "ci-popup-row" }, h3("span", null, "\u5DE5\u5177\u88C1\u526A"), h3("span", null, compaction?.pruned ? date5(compaction.pruned) + (Number.isFinite(compaction.prunedTokens) ? " \xB7 \u8282\u7701 " + number4(compaction.prunedTokens) + " Token" : "") : "\u5C1A\u65E0\u88C1\u526A\u8BB0\u5F55")),
-        compressionFailed && !compressionCancelled ? h3("div", { className: "ci-popup-row" }, h3("span", null, "\u5931\u8D25\u539F\u56E0"), h3("span", null, compaction.error || "\u8BF7\u7A0D\u540E\u91CD\u8BD5")) : null,
-        compaction?.started ? h3("div", { className: "ci-popup-row" }, h3("span", null, "\u6700\u8FD1\u89E6\u53D1"), h3("span", null, date5(compaction.started))) : null,
-        h3("div", { className: "ci-popup-note" }, "\u8FBE\u5230\u9608\u503C\u540E\u81EA\u52A8\u88C1\u526A\u5DE5\u5177\u8F93\u51FA\u6216\u751F\u6210\u4E0A\u4E0B\u6587\u6458\u8981\uFF0C\u4EE5\u5EF6\u7EED\u957F\u5BF9\u8BDD\u3002")
-      ),
-      retryAction,
-      stale ? h3("span", { className: "cu-stale", title }, "\u672A\u66F4\u65B0") : null,
-      navigationError ? h3("span", { className: "cu-stale", role: "status" }, navigationError) : null
+      import_react4.default.Fragment,
+      null,
+      h3("style", null, styles),
+      reading ? h3("span", { className: "cu-credit", title, "aria-label": reading.text + " of credits used" }, h3(Ring, { item: reading.item }), h3("span", { className: "cu-credit-text" }, reading.text)) : null,
+      h3(ContextPill, { route: modelRoute, breakdown })
     );
   }
   function Panel() {
@@ -20695,7 +20440,7 @@ async function apply(ctx) {
             else store.refresh();
           }
         } catch {
-          if (alive) setCheckError("\u65E0\u6CD5\u8BFB\u53D6\u68C0\u6D4B\u8FDB\u5EA6");
+          if (alive) setCheckError("Could not read route check progress");
         }
       };
       void poll();
@@ -20709,9 +20454,9 @@ async function apply(ctx) {
         setCheckError("");
         const reply = checks?.running ? await api.stopRouteChecks() : await api.startRouteChecks();
         if (reply.ok) setChecks(reply.value);
-        else setCheckError("\u7EBF\u8DEF\u68C0\u6D4B\u64CD\u4F5C\u5931\u8D25");
+        else setCheckError("Route check failed");
       } catch {
-        setCheckError("\u7EBF\u8DEF\u68C0\u6D4B\u670D\u52A1\u6682\u4E0D\u53EF\u7528");
+        setCheckError("Route checks are unavailable right now");
       }
     }
     const refreshAll = async () => {
@@ -20723,9 +20468,9 @@ async function apply(ctx) {
         if (result.ok) {
           setAll(result.value);
           void Promise.resolve(store.refresh()).finally(() => setAll(null));
-        } else setAllError("\u5168\u90E8\u5BC6\u94A5\u67E5\u8BE2\u5931\u8D25\uFF0C\u8BF7\u91CD\u8BD5\u3002");
+        } else setAllError("Could not refresh every key. Try again.");
       } catch {
-        setAllError("DSH \u8FDE\u63A5\u6682\u65F6\u4E0D\u53EF\u7528\uFF0C\u8BF7\u91CD\u8BD5\u3002");
+        setAllError("DSH connection is unavailable. Try again.");
       } finally {
         setAllBusy(false);
       }
@@ -20733,36 +20478,38 @@ async function apply(ctx) {
     const refresh = store.refresh;
     const account = data?.account, local = data?.local, usage = local?.[range];
     const allAccounts = all?.accounts ?? data?.keys ?? [];
+    const rangeLabel = (id) => id === "today" ? "Today" : id === "all" ? "All time" : local?.cycleSource === "calendar" ? "This month" : "This billing cycle";
+    const pending = /* @__PURE__ */ new Set(["Pending", "Checking", "Stopped"]);
     const stat = (label, value, hint) => h3("div", { className: "cu-stat" }, h3("span", null, label), h3("strong", null, value), hint ? h3("small", null, hint) : null);
     const meter = (item) => h3(
       "div",
-      { key: item.key, className: "cu-quota", title: item.key === "api" ? "Claude\u3001GPT\u3001Gemini \u7B49\u5176\u5B83\u6A21\u578B\u7684\u989D\u5EA6\u6C60" : item.key === "auto" ? "Auto\u3001Composer \u7B49 Cursor \u6A21\u578B\u7684\u989D\u5EA6\u6C60" : "\u4E2A\u4EBA\u6309\u9700\u5DF2\u7528\u91D1\u989D\u5360\u4E0A\u9650\u7684\u6BD4\u4F8B" },
+      { key: item.key, className: "cu-quota", title: item.key === "api" ? "Quota pool for Claude, GPT, Gemini and other external models" : item.key === "auto" ? "Quota pool for Auto, Composer and other Cursor models" : "On-demand spend as a share of its limit" },
       h3("span", { className: "cu-quota-name" }, quotaNames[item.key] ?? item.label),
       h3(
         "div",
-        { className: "cu-quota-ring", role: "img", "aria-label": `${quotaNames[item.key] ?? item.label} \u5DF2\u7528 ${percent(item.percent)}` },
+        { className: "cu-quota-ring", role: "img", "aria-label": (quotaNames[item.key] ?? item.label) + " " + percent(item.percent) + " used" },
         h3(Ring, { item, size: 64 }),
         h3("span", { className: "cu-quota-percent" }, percent(item.percent))
       ),
-      h3("span", { className: "cu-sub" }, "\u5DF2\u7528\u6BD4\u4F8B"),
-      h3("span", { className: "cu-quota-remaining" }, "\u5269\u4F59 " + (item.unit === "percent" ? percent(item.remaining) : money(item.remaining))),
+      h3("span", { className: "cu-quota-remaining" }, (item.unit === "percent" ? percent(item.remaining) : money(item.remaining)) + " left"),
       item.unit === "usd" ? h3("span", { className: "cu-sub" }, money(item.used) + " / " + money(item.limit)) : null
     );
+    const staleNote = " Showing the last successful data.";
     return h3(
       "section",
       { className: "cu-root" },
-      h3("style", null, styles2),
+      h3("style", null, styles),
       h3(
         "header",
         { className: "cu-line" },
-        h3("div", null, h3("h2", null, "Cursor \u7528\u91CF"), h3("p", { className: "cu-sub" }, "\u8D26\u53F7\u989D\u5EA6 \xB7 \u6A21\u578B\u7EBF\u8DEF \xB7 DSH \u8C03\u7528\u7EDF\u8BA1")),
-        h3("button", { type: "button", onClick: refresh, disabled: busy }, h3(Icon, { name: "refresh" }), busy ? "\u67E5\u8BE2\u4E2D\u2026" : "\u5237\u65B0")
+        h3("h2", null, "Cursor usage"),
+        h3("button", { type: "button", onClick: refresh, disabled: busy }, h3(Icon, { name: "refresh" }), busy ? "Refreshing\u2026" : "Refresh")
       ),
       error62 ? h3("p", { role: "alert", className: "cu-notice" }, h3(Icon, { name: "warning" }), error62) : null,
       h3(
         "article",
         { className: "cu-card" },
-        heading("chart", "\u8D26\u53F7\u6C60\u603B\u4F53\u7528\u91CF"),
+        heading("chart", "Account pool"),
         h3("div", { className: "cu-quotas" }, ...(data?.totals ?? []).map((item) => h3(
           "div",
           { key: item.key, className: "cu-quota" },
@@ -20771,26 +20518,26 @@ async function apply(ctx) {
           item.money ? h3(
             import_react4.default.Fragment,
             null,
-            h3("span", { className: "cu-quota-remaining" }, "\u5DF2\u7528 " + money(item.money.used)),
-            h3("span", { className: "cu-sub" }, "\u4E0A\u9650 " + money(item.money.limit) + " \xB7 \u5269\u4F59 " + money(item.money.remaining)),
-            item.money.count < item.money.total ? h3("span", { className: "cu-sub" }, "\u91D1\u989D\u8986\u76D6 " + item.money.count + "/" + item.money.total + " \u4E2A\u8D26\u53F7") : null
-          ) : h3("span", { className: "cu-sub" }, "\u91D1\u989D\u672A\u63D0\u4F9B"),
-          h3("small", { className: "cu-sub" }, (item.weighted ? "\u6309\u989D\u5EA6\u52A0\u6743" : "\u8D26\u53F7\u5E73\u5747") + " \xB7 " + item.count + "/" + item.total + " \u4E2A\u8D26\u53F7")
+            h3("span", { className: "cu-quota-remaining" }, money(item.money.used) + " used"),
+            h3("span", { className: "cu-sub" }, money(item.money.remaining) + " of " + money(item.money.limit) + " left"),
+            item.money.count < item.money.total ? h3("span", { className: "cu-sub" }, "Amounts from " + item.money.count + " of " + item.money.total + " accounts") : null
+          ) : h3("span", { className: "cu-sub" }, "No amount reported"),
+          h3("small", { className: "cu-sub" }, (item.weighted ? "Quota-weighted" : "Account average") + ", " + item.count + " of " + item.total + " accounts")
         ))),
-        data?.pool && h3("p", { className: "cu-sub" }, (data.pool.manual ? "\u624B\u52A8\u6307\u5B9A" : "\u81EA\u52A8\u9009\u8D26\u53F7") + " \xB7 \u672C\u671F\u5DF2\u8FC7 " + data.pool.cycle.elapsed + " / " + data.pool.cycle.days + " \u5929 \xB7 \u4E2A\u4EBA\u6309\u9700\u8F6F\u4E0A\u9650 " + percent(data.pool.cycle.percent)),
+        data?.pool && h3("p", { className: "cu-sub" }, (data.pool.manual ? "Manual" : "Auto-select account") + ", day " + data.pool.cycle.elapsed + " of " + data.pool.cycle.days + ", on-demand soft limit " + percent(data.pool.cycle.percent)),
         data?.pool?.warning && h3("p", { className: "cu-notice", role: "status" }, data.pool.warning)
       ),
       h3(
         "article",
         { className: "cu-card" },
-        h3("div", { className: "cu-line" }, heading("network", "\u6A21\u578B\u7EBF\u8DEF"), h3("button", { type: "button", className: "cu-button", onClick: toggleChecks }, h3(Icon, { name: "network" }), checks?.running ? "\u505C\u6B62\u68C0\u6D4B" : "\u4E00\u952E\u68C0\u6D4B\u6A21\u578B\u7EBF\u8DEF")),
-        h3("p", { className: "cu-sub" }, "\u6BCF\u4E2A\u5DF2\u914D\u7F6E\u6A21\u578B\u5206\u522B\u76F4\u8FDE\u548C\u8D70\u4EE3\u7406\u53D1\u9001\u4E00\u6B21\u77ED\u8BF7\u6C42\uFF0C\u4F1A\u6D88\u8017\u8D26\u53F7\u989D\u5EA6\u3002\u76F4\u8FDE\u6210\u529F\u540E\uFF0C\u65B0\u4E00\u8F6E\u4F18\u5148\u76F4\u8FDE\u3002"),
+        h3("div", { className: "cu-line" }, heading("network", "Model routes"), h3("button", { type: "button", className: "cu-button", onClick: toggleChecks }, h3(Icon, { name: "network" }), checks?.running ? "Stop" : "Check all routes")),
+        h3("p", { className: "cu-sub" }, "Sends one short request per configured model, direct and through the proxy. This uses account quota. Models that succeed directly prefer direct on the next turn."),
         (checkError || checks?.error) && h3("p", { role: "status" }, checkError || checks.error),
         checks?.rows?.length > 0 && h3(
           "details",
           { open: true },
-          h3("summary", null, "\u5DF2\u5B8C\u6210 " + checks.rows.filter((row) => ![row.direct, row.proxy].some((value) => ["\u5F85\u68C0\u6D4B", "\u68C0\u6D4B\u4E2D", "\u5DF2\u505C\u6B62"].includes(value))).length + " / " + checks.rows.length),
-          h3("div", { style: { maxHeight: 280, overflow: "auto" } }, h3("table", null, h3("thead", null, h3("tr", null, ...["\u6A21\u578B", "\u76F4\u8FDE", "\u4EE3\u7406", "\u4F18\u5148\u7EBF\u8DEF"].map((name) => h3("th", { key: name }, name)))), h3("tbody", null, ...checks.rows.map((row) => h3("tr", { key: row.id, title: row.label }, h3("td", null, row.id), h3("td", null, row.direct), h3("td", null, row.proxy), h3("td", null, row.preferred === "direct" ? "\u76F4\u8FDE" : "\u4EE3\u7406"))))))
+          h3("summary", null, checks.rows.filter((row) => ![row.direct, row.proxy].some((value) => pending.has(value))).length + " of " + checks.rows.length + " done"),
+          h3("div", { style: { maxHeight: 280, overflow: "auto" } }, h3("table", null, h3("thead", null, h3("tr", null, ...["Model", "Direct", "Proxy", "Preferred"].map((name) => h3("th", { key: name }, name)))), h3("tbody", null, ...checks.rows.map((row) => h3("tr", { key: row.id, title: row.label }, h3("td", null, row.id), h3("td", null, row.direct), h3("td", null, row.proxy), h3("td", null, row.preferred === "direct" ? "Direct" : "Proxy"))))))
         )
       ),
       h3(
@@ -20802,12 +20549,12 @@ async function apply(ctx) {
           h3(
             "div",
             null,
-            heading("key", "\u5F53\u524D\u4F7F\u7528\u7684\u5BC6\u94A5"),
-            h3("p", { className: "cu-sub" }, data?.active ? data.active.label + " \xB7 " + data.active.keyHint : "\u8BFB\u53D6\u4E2D\u2026")
+            heading("key", "Active key"),
+            h3("p", { className: "cu-sub" }, data?.active ? data.active.label + " (" + data.active.keyHint + ")" : "Loading\u2026")
           ),
-          h3("span", { className: "cu-active-badge" }, "\u4F7F\u7528\u4E2D")
+          h3("span", { className: "cu-active-badge" }, "In use")
         ),
-        h3("p", { className: "cu-sub" }, "\u5207\u6362\u6216\u6DFB\u52A0\u5BC6\u94A5\uFF1A\u8BBE\u7F6E \u2192 Cursor \u96C6\u6210\u3002\u4EC5\u663E\u793A\u672B\u56DB\u4F4D\uFF0C\u5B8C\u6574\u5BC6\u94A5\u4FDD\u7559\u5728\u51ED\u636E\u914D\u7F6E\u4E2D\u3002")
+        h3("p", { className: "cu-sub" }, "Switch or add keys in Settings > Cursor integration. Only the last four characters are shown here.")
       ),
       h3(
         "article",
@@ -20815,38 +20562,38 @@ async function apply(ctx) {
         h3(
           "div",
           { className: "cu-line" },
-          heading("account", "\u5168\u90E8\u5BC6\u94A5\u7528\u91CF"),
-          h3("button", { type: "button", onClick: refreshAll, disabled: allBusy, "aria-busy": allBusy }, h3(Icon, { name: "refresh" }), allBusy ? "\u6B63\u5728\u67E5\u8BE2\u5168\u90E8\u2026" : "\u4E00\u952E\u67E5\u8BE2\u5168\u90E8\u5BC6\u94A5")
+          heading("account", "All keys"),
+          h3("button", { type: "button", onClick: refreshAll, disabled: allBusy, "aria-busy": allBusy }, h3(Icon, { name: "refresh" }), allBusy ? "Refreshing all\u2026" : "Refresh all keys")
         ),
-        h3("p", { className: "cu-sub" }, "\u9ED8\u8BA4\u5C55\u793A\u6700\u8FD1\u7F13\u5B58\u7684\u5404\u5BC6\u94A5\u5F53\u524D\u8D26\u671F\u989D\u5EA6\uFF1B\u70B9\u51FB\u53F3\u4FA7\u6309\u94AE\u7ACB\u5373\u5237\u65B0\uFF0C\u4E0D\u4F1A\u5207\u6362\u5F53\u524D\u5BC6\u94A5\u3002\u540C\u4E00 Cursor \u8D26\u53F7\u7684\u591A\u4E2A\u5BC6\u94A5\u53EF\u80FD\u663E\u793A\u76F8\u540C\u989D\u5EA6\uFF0C\u4E0D\u53E0\u52A0\u3002"),
+        h3("p", { className: "cu-sub" }, "Shows each key's cached quota for the current billing cycle. Refreshing does not switch keys. Keys on the same Cursor account share one quota."),
         allError ? h3("p", { className: "cu-notice", role: "alert" }, allError) : null,
-        !allAccounts.length ? h3("p", { className: "cu-sub" }, busy ? "\u6B63\u5728\u8BFB\u53D6\u5BC6\u94A5\u7528\u91CF\u2026" : "\u6682\u65E0\u5DF2\u7F13\u5B58\u7684\u5BC6\u94A5\u7528\u91CF\uFF0C\u70B9\u51FB\u4E0A\u65B9\u6309\u94AE\u7ACB\u5373\u67E5\u8BE2\u3002") : allAccounts.map((row) => h3(
+        !allAccounts.length ? h3("p", { className: "cu-sub" }, busy ? "Loading key usage\u2026" : "No cached key usage yet.") : allAccounts.map((row) => h3(
           "section",
           { key: row.id, className: "cu-account-row" },
           h3(
             "div",
             { className: "cu-line" },
             h3("h3", null, row.label, " ", h3("span", { className: "cu-sub" }, row.keyHint)),
-            row.id === data?.active?.id ? h3("span", { className: "cu-active-badge" }, "\u4F7F\u7528\u4E2D") : null
+            row.id === data?.active?.id ? h3("span", { className: "cu-active-badge" }, "In use") : null
           ),
-          row.account?.error ? h3("p", { className: "cu-notice", role: "status" }, row.account.error, row.account?.data ? " \u4EE5\u4E0B\u4E3A\u4E0A\u6B21\u6210\u529F\u7684\u6570\u636E\u3002" : "") : null,
+          row.account?.error ? h3("p", { className: "cu-notice", role: "status" }, row.account.error, row.account?.data ? staleNote : "") : null,
           h3("div", { className: "cu-quotas" }, ...["auto", "api", "onDemand"].map((key) => meter(row.account?.data?.meters.find((item) => item.key === key) ?? { key, label: quotaNames[key], percent: null, remaining: null, unit: "percent" }))),
-          row.account?.data ? h3("p", { className: "cu-sub" }, "\u8D26\u671F ", date5(row.account.data.periodStart), " \u2014 ", date5(row.account.data.periodEnd)) : null,
-          h3("p", { className: "cu-sub" }, "\u6570\u636E\u66F4\u65B0 ", date5(row.account?.fetchedAt))
+          row.account?.data ? h3("p", { className: "cu-sub" }, "Billing cycle ", date5(row.account.data.periodStart), " to ", date5(row.account.data.periodEnd)) : null,
+          h3("p", { className: "cu-sub" }, "Updated ", date5(row.account?.fetchedAt))
         ))
       ),
       h3(
         "article",
         { className: "cu-card" },
-        h3("div", { className: "cu-line" }, heading("account", "\u8D26\u53F7\u5957\u9910"), h3("span", { className: "cu-tag" }, { enterprise: "\u56E2\u961F\u5957\u9910", pro: "Pro", pro_plus: "Pro+", ultra: "Ultra", free: "\u514D\u8D39\u5957\u9910" }[account?.data?.membership] ?? account?.data?.membership ?? "\u8BFB\u53D6\u4E2D")),
-        account?.error ? h3("p", { className: "cu-notice", role: "status" }, account.error, account.data ? " \u4EE5\u4E0B\u4E3A\u4E0A\u6B21\u6210\u529F\u7684\u6570\u636E\u3002" : "") : null,
+        h3("div", { className: "cu-line" }, heading("account", "Plan"), h3("span", { className: "cu-tag" }, { enterprise: "Team", pro: "Pro", pro_plus: "Pro+", ultra: "Ultra", free: "Free" }[account?.data?.membership] ?? account?.data?.membership ?? "Loading")),
+        account?.error ? h3("p", { className: "cu-notice", role: "status" }, account.error, account.data ? staleNote : "") : null,
         account?.data ? h3(
           import_react4.default.Fragment,
           null,
-          h3("p", { className: "cu-sub" }, "\u8D26\u671F ", date5(account.data.periodStart), " \u2014 ", date5(account.data.periodEnd)),
+          h3("p", { className: "cu-sub" }, "Billing cycle ", date5(account.data.periodStart), " to ", date5(account.data.periodEnd)),
           h3("div", { className: "cu-quotas" }, ...account.data.meters.map(meter)),
-          h3("p", { className: "cu-sub" }, "\u6570\u636E\u66F4\u65B0 ", date5(account.fetchedAt), " \xB7 \u8D26\u53F7\u7528\u91CF\u5305\u542B\u5176\u4ED6 Cursor \u5BA2\u6237\u7AEF")
-        ) : h3("p", { className: "cu-sub" }, busy ? "\u6B63\u5728\u8BFB\u53D6\u5B98\u65B9\u7528\u91CF\u2026" : "\u6682\u65E0\u8D26\u53F7\u7528\u91CF")
+          h3("p", { className: "cu-sub" }, "Updated ", date5(account.fetchedAt), ". Includes usage from other Cursor clients.")
+        ) : h3("p", { className: "cu-sub" }, busy ? "Loading usage from Cursor\u2026" : "No account usage")
       ),
       h3(
         "article",
@@ -20854,11 +20601,11 @@ async function apply(ctx) {
         h3(
           "div",
           { className: "cu-line" },
-          heading("chart", "DSH \u8C03\u7528\u7EDF\u8BA1"),
+          heading("chart", "DSH calls"),
           h3(import_dsh_client_ui_primitives.Menu, {
             open: menuOpen,
             onClose: () => setMenuOpen(false),
-            items: [{ id: "today", label: "\u4ECA\u5929" }, { id: "cycle", label: local?.cycleSource === "calendar" ? "\u672C\u6708" : "\u5F53\u524D\u8D26\u671F" }, { id: "all", label: "\u5168\u90E8\u5386\u53F2" }],
+            items: ["today", "cycle", "all"].map((id) => ({ id, label: rangeLabel(id) })),
             selectedId: range,
             onSelect: (id) => {
               selectorRef.current?.focus({ preventScroll: true });
@@ -20869,50 +20616,49 @@ async function apply(ctx) {
             portal: true,
             anchor: h3(
               "button",
-              { ref: selectorRef, type: "button", className: "cu-range", "aria-label": "\u7EDF\u8BA1\u8303\u56F4", "aria-haspopup": "menu", "aria-expanded": menuOpen, onClick: () => setMenuOpen(!menuOpen) },
-              range === "today" ? "\u4ECA\u5929" : range === "all" ? "\u5168\u90E8\u5386\u53F2" : local?.cycleSource === "calendar" ? "\u672C\u6708" : "\u5F53\u524D\u8D26\u671F",
+              { ref: selectorRef, type: "button", className: "cu-range", "aria-label": "Range", "aria-haspopup": "menu", "aria-expanded": menuOpen, onClick: () => setMenuOpen(!menuOpen) },
+              rangeLabel(range),
               h3(import_dsh_client_ui_primitives.IconChevronDownOutlineRegular, { "aria-hidden": true })
             )
           })
         ),
-        local?.scanning ? h3("p", { className: "cu-sub" }, usage ? "\u6B63\u5728\u540E\u53F0\u66F4\u65B0\u672C\u5730\u4F1A\u8BDD\u7EDF\u8BA1\uFF0C\u4EE5\u4E0B\u4E3A\u4E0A\u6B21\u7F13\u5B58\u7ED3\u679C\u2026" : "\u6B63\u5728\u540E\u53F0\u626B\u63CF\u672C\u5730\u4F1A\u8BDD\u7EDF\u8BA1\u2026") : null,
+        local?.scanning ? h3("p", { className: "cu-sub" }, usage ? "Updating local session stats. Showing cached results\u2026" : "Scanning local sessions\u2026") : null,
         local?.error ? h3("p", { className: "cu-notice" }, local.error) : null,
         h3(
           "div",
           { className: "cu-grid" },
-          stat("DSH \u8C03\u7528\u6B65\u9AA4", number4(usage?.calls), usage ? `\u5931\u8D25 / \u4E2D\u65AD ${number4(usage.failed)}` : null),
-          stat("Token \u5408\u8BA1", number4(usage?.totalTokens), usage ? `${usage.reportedCalls} \u6B21\u6709\u7528\u91CF\u8BB0\u5F55` : null),
-          stat("\u8F93\u5165 / \u8F93\u51FA", usage ? number4(usage.inputTokens) + " / " + number4(usage.outputTokens) : "\u2014"),
-          stat("\u7F13\u5B58\u8BFB / \u5199", usage ? number4(usage.cacheReadTokens) + " / " + number4(usage.cacheWriteTokens) : "\u2014")
+          stat("DSH steps", number4(usage?.calls), usage ? number4(usage.failed) + " failed or interrupted" : null),
+          stat("Total tokens", number4(usage?.totalTokens), usage ? usage.reportedCalls + " with usage records" : null),
+          stat("Input / output", usage ? number4(usage.inputTokens) + " / " + number4(usage.outputTokens) : "-"),
+          stat("Cache read / write", usage ? number4(usage.cacheReadTokens) + " / " + number4(usage.cacheWriteTokens) : "-")
         ),
         h3(
           "div",
           { className: "cu-grid" },
-          stat("SDK \u53D1\u9001", number4(usage?.sdkSends)),
-          stat("SDK \u65B0\u5EFA / \u91CD\u5EFA", number4(usage?.sdkCreates)),
-          stat("\u68C0\u67E5\u70B9\u6062\u590D", number4(usage?.sdkResumes)),
-          stat("DSH \u81EA\u52A8\u91CD\u8BD5", number4(usage?.hostRetries)),
-          stat("SDK \u5185\u90E8\u91CD\u8BD5", "\u672A\u7EDF\u8BA1")
+          stat("SDK sends", number4(usage?.sdkSends)),
+          stat("SDK creates / rebuilds", number4(usage?.sdkCreates)),
+          stat("Checkpoint resumes", number4(usage?.sdkResumes)),
+          stat("DSH retries", number4(usage?.hostRetries)),
+          stat("SDK internal retries", "Not tracked")
         ),
-        usage?.uncalibratedRecords ? h3("p", { className: "cu-sub" }, number4(usage.uncalibratedRecords) + " \u6761\u5386\u53F2\u7528\u91CF\u53E3\u5F84\u65E0\u6CD5\u786E\u8BA4\uFF0C\u5DF2\u5355\u5217\u4E14\u4E0D\u8BA1\u5165 Token \u5408\u8BA1\u3002\u539F\u4F1A\u8BDD\u8BB0\u5F55\u4FDD\u7559\u3002") : null,
+        usage?.uncalibratedRecords ? h3("p", { className: "cu-sub" }, number4(usage.uncalibratedRecords) + " older usage records have an unknown format and are excluded from the token total.") : null,
         range === "cycle" && local?.models?.length ? h3("div", { className: "cu-models" }, ...local.models.map((item) => h3(
           "div",
           { key: item.model, className: "cu-line" },
           h3("span", null, item.model),
-          h3("span", { className: "cu-sub" }, `${number4(item.calls)} \u6B65 \xB7 ${number4(item.totalTokens)} Token`)
+          h3("span", { className: "cu-sub" }, number4(item.calls) + " steps, " + number4(item.totalTokens) + " tokens")
         ))) : null,
-        h3("p", { className: "cu-sub", title: "\u5386\u53F2\u4EC5\u4FDD\u5B58 Token\uFF0C\u4E0D\u6309\u6A21\u578B\u6807\u4EF7\u63A8\u7B97\u5B9E\u6536\u8D39\u7528\u3002" }, "DSH \u5355\u72EC\u8D39\u7528\u672A\u63D0\u4F9B \xB7 \u672C\u5730\u5386\u53F2\u7EDF\u8BA1\u5305\u542B\u6240\u6709\u5BC6\u94A5"),
-        h3("p", { className: "cu-sub" }, "SDK \u6B21\u6570\u6309\u5DF2\u8BB0\u5F55\u8BCA\u65AD\u7EDF\u8BA1\uFF0C\u65E7\u8BB0\u5F55\u53EF\u80FD\u4E0D\u5B8C\u6574\uFF1BDSH \u6B65\u9AA4\u4E0E\u5B98\u65B9\u8BA1\u8D39\u4E8B\u4EF6\u4E0D\u662F\u540C\u4E00\u53E3\u5F84\u3002"),
-        local?.skippedSessions ? h3("p", { className: "cu-sub" }, `${local.skippedSessions} \u4E2A\u4F1A\u8BDD\u672A\u80FD\u8BFB\u53D6\uFF0C\u7EDF\u8BA1\u53EF\u80FD\u4E0D\u5B8C\u6574\u3002`) : null
+        h3("p", { className: "cu-sub" }, "Counted from local sessions across every key. DSH steps are not the same as Cursor billing events."),
+        local?.skippedSessions ? h3("p", { className: "cu-sub" }, local.skippedSessions + " sessions could not be read, so stats may be incomplete.") : null
       ),
-      h3("footer", { className: "cu-sub cu-line" }, h3("span", null, "\u7528\u91CF\u540E\u53F0\u5237\u65B0\u95F4\u9694 " + (data?.pool?.refreshMinutes ?? 5) + " \u5206\u949F"), h3("a", { href: "https://cursor.com/dashboard?tab=usage", target: "_blank", rel: "noopener noreferrer" }, "\u5B98\u7F51\u7528\u91CF \u2197"))
+      h3("footer", { className: "cu-sub cu-line" }, h3("span", null, "Refreshes every " + (data?.pool?.refreshMinutes ?? 5) + " min"), h3("a", { href: "https://cursor.com/dashboard?tab=usage", target: "_blank", rel: "noopener noreferrer" }, "Cursor dashboard \u2197"))
     );
   }
   ctx.inject(["remote.cursorIntegrationUsage"], (child) => {
     api = child.remote.cursorIntegrationUsage;
     store = createUsageStore(api);
     child.effect(() => () => store.dispose());
-    child.slots.inject("settings.section", () => child.slots.register({ name: "settings.section", id: "cursor-integration-usage", order: 25, label: () => "Cursor \u7528\u91CF" }, Panel));
+    child.slots.inject("settings.section", () => child.slots.register({ name: "settings.section", id: "cursor-integration-usage", order: 25, label: () => "Cursor usage" }, Panel));
     child.slots.inject("settings.section.icon", () => child.slots.register({ name: "settings.section.icon", id: "cursor-integration-usage" }, ({ size }) => h3(Icon, { name: "chart", size })));
     child.slots.inject("conversation.composer.dock", () => child.slots.register({ name: "conversation.composer.dock", id: "cursor-integration-usage", order: 10 }, Dock));
   });

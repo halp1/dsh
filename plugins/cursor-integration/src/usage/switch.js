@@ -13,12 +13,3 @@ export async function selectSavedKey({settings,credentials}, id, fallbackRef) {
   }
   return {ok:true};
 }
-
-// StoredEntry lifts store out of options; options only retain nav metadata.
-export function openUsagePage(slots) {
-  const entry = slots.entries('sidebar.settings').find(row=>row.store);
-  const actions = entry?.store.create().actions;
-  if (typeof actions?.openSection !== 'function') return false;
-  actions.openSection('cursor-integration-usage');
-  return true;
-}

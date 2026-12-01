@@ -2,61 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
-import { canRetryTurn, submitSessionRetry } from './src/usage/retry.js';
-import { selectDockQuotas, summarizeCheckpoint, summarizeCompaction } from './src/usage/dock-model.js';
+import { selectDockQuotas } from './src/usage/dock-model.js';
 
-test('canRetryTurn only enables Retry for idle, open, primary Cursor sessions with a continuable failure', () => {
-  const base = {
-    cursor: true,
-    retryableFailure: 42,
-    running: false,
-    removed: false,
-    openState: 'open',
-    pendingSubmissions: 0,
-    subagent: null,
-    hasQueued: false,
-  };
-  assert.equal(canRetryTurn(base), true);
-  assert.equal(canRetryTurn({ ...base, cursor: false }), false);
-  assert.equal(canRetryTurn({ ...base, retryableFailure: null }), false);
-  assert.equal(canRetryTurn({ ...base, running: true }), false);
-  assert.equal(canRetryTurn({ ...base, removed: true }), false);
-  assert.equal(canRetryTurn({ ...base, openState: 'loading' }), false);
-  assert.equal(canRetryTurn({ ...base, pendingSubmissions: 1 }), false);
-  assert.equal(canRetryTurn({ ...base, subagent: { id: 'child' } }), false);
-  assert.equal(canRetryTurn({ ...base, hasQueued: true }), false);
-});
-
-test('submitSessionRetry invokes session.prompt([], "queue") and handles unavailable/rejected cases', async () => {
-  const calls = [];
-  const ctx = {
-    get(key) {
-      if (key !== 'sessions') return undefined;
-      return {
-        binding(id) {
-          if (id === 'ok') {
-            return { session: { prompt: async (content, mode) => { calls.push({ content, mode }); return { ok: true }; } } };
-          }
-          if (id === 'reject') {
-            return { session: { prompt: async () => ({ ok: false }) } };
-          }
-          if (id === 'throw') {
-            return { session: { prompt: async () => { throw new Error('boom'); } } };
-          }
-          return undefined;
-        },
-      };
-    },
-  };
-
-  assert.deepEqual(await submitSessionRetry(ctx, 'ok'), { ok: true, message: '' });
-  assert.deepEqual(calls, [{ content: [], mode: 'queue' }]);
-  assert.equal((await submitSessionRetry(ctx, 'missing')).ok, false);
-  assert.equal((await submitSessionRetry(ctx, 'reject')).ok, false);
-  assert.equal((await submitSessionRetry(ctx, 'throw')).ok, false);
-});
-
-test('built client Dock renders single-category quota with 100% on-demand fallback and clickable Checkpoint/Compaction popups', async t => {
+test('built client Dock shows one credit percent for the model category, falls back to on-demand at 100%, and sits left of context', async t => {
   const code = await readFile(new URL('./src/client.js', import.meta.url), 'utf8');
   let loaded;
   const h = (type, props, ...rawChildren) => {
@@ -115,37 +63,19 @@ test('built client Dock renders single-category quota with 100% on-demand fallba
   const exportsObj = loaded.factory(id => (id === 'react' ? fakeReact : fakePrimitives));
 
   let dockComponent;
-  let displayPath = '等待本轮请求';
   let meters = [
     { key: 'auto', percent: 6.3, remaining: 93.7, unit: 'percent' },
     { key: 'api', percent: 83, remaining: 17, unit: 'percent' },
     { key: 'onDemand', percent: 12.5, used: 2.5, limit: 20, remaining: 17.5, unit: 'usd' },
   ];
-  const promptCalls = [];
   const ctx = {
     effect: () => () => {},
-    get: key => key === 'sessions'
-      ? { binding: id => id === 'sess-1' ? { session: { prompt: async (c, m) => { promptCalls.push({ c: Array.from(c), m }); return { ok: true }; } } } : undefined }
-      : undefined,
+    get: () => undefined,
     remote: {
       $mount: async () => {},
       cursorIntegrationUsage: {
-        getSnapshot: async () => ({ ok: true, value: { active: { id: 'k1', label: 'WYA' }, keys: [], totals: [], local: {}, defaultRoute: 'proxy', routes: {}, pool: { cycle: { elapsed: 1, days: 30, percent: 3 } } } }),
-        getDisplayState: async () => ({
-          ok: true,
-          value: {
-            sessionId: 'sess-1',
-            path: displayPath,
-            fallback: 'k1',
-            keys: [{
-              id: 'k1',
-              label: 'WYA',
-              account: {
-                data: { meters },
-              },
-            }],
-          },
-        }),
+        getSnapshot: async () => ({ ok: true, value: { active: { id: 'k1', label: 'WYA' }, keys: [], totals: [], local: {}, pool: { cycle: { elapsed: 1, days: 30, percent: 3 } } } }),
+        getDisplayState: async () => ({ ok: true, value: { sessionId: 'sess-1', fallback: 'k1', keys: [{ id: 'k1', label: 'WYA', account: { data: { meters, periodEnd: '2026-12-23T00:00:00.000Z' } } }] } }),
       },
     },
     slots: {
@@ -155,150 +85,69 @@ test('built client Dock renders single-category quota with 100% on-demand fallba
         return () => {};
       },
     },
-    inject: (_deps, fn) => {
-      fn({
-        ...ctx,
-        remote: { cursorIntegrationUsage: ctx.remote.cursorIntegrationUsage },
-      });
-    },
+    inject: (_deps, fn) => { fn({ ...ctx, remote: { cursorIntegrationUsage: ctx.remote.cursorIntegrationUsage } }); },
   };
 
   await exportsObj.apply(ctx);
   assert.equal(typeof dockComponent, 'function');
 
-  function expand(node) {
+  const expand = node => {
     if (node == null || typeof node === 'boolean' || typeof node !== 'object') return node;
     if (Array.isArray(node)) return node.map(expand);
-    if (typeof node.type === 'function') {
-      return expand(node.type(node.props));
-    }
+    if (typeof node.type === 'function') return expand(node.type(node.props));
     return { ...node, children: Array.isArray(node.children) ? node.children.map(expand) : node.children };
-  }
-
-  function collectBarText(node, out = []) {
+  };
+  const barText = (node, out = []) => {
     if (node == null || typeof node === 'boolean') return out;
     if (typeof node === 'string' || typeof node === 'number') { out.push(String(node)); return out; }
-    if (Array.isArray(node)) { node.forEach(c => collectBarText(c, out)); return out; }
-    if (node.type === 'style' || (typeof node.props?.className === 'string' && node.props.className.includes('ci-popup-panel'))) return out;
-    if (Array.isArray(node.children)) node.children.forEach(c => collectBarText(c, out));
+    if (Array.isArray(node)) { node.forEach(c => barText(c, out)); return out; }
+    if (node.type === 'style' || node.props?.className === 'ci-popup-panel') return out;
+    if (Array.isArray(node.children)) node.children.forEach(c => barText(c, out));
     return out;
-  }
-
-  function collectText(node, out = []) {
-    if (node == null || typeof node === 'boolean') return out;
-    if (typeof node === 'string' || typeof node === 'number') { out.push(String(node)); return out; }
-    if (Array.isArray(node)) { node.forEach(c => collectText(c, out)); return out; }
-    if (node.type === 'style') return out;
-    if (Array.isArray(node.children)) node.children.forEach(c => collectText(c, out));
-    return out;
-  }
-
-  function findNodes(node, pred, out = []) {
+  };
+  const findNodes = (node, pred, out = []) => {
     if (!node || typeof node !== 'object') return out;
     if (Array.isArray(node)) { node.forEach(c => findNodes(c, pred, out)); return out; }
     if (pred(node)) out.push(node);
     if (Array.isArray(node.children)) node.children.forEach(c => findNodes(c, pred, out));
     return out;
-  }
-
+  };
   const renderDock = overrides => {
     stateIndex = 0;
     effectIndex = 0;
     return expand(dockComponent({
       sessionId: 'sess-1',
-      useSession: sel => sel({ running: false, subagent: null, removed: false, openState: 'open', pendingSubmissions: [], ...overrides?.session }),
+      useSession: sel => sel({ running: false, ...overrides?.session }),
       useInput: sel => sel({ model: 'gemini-4-neon', ...overrides?.input }),
       useProjection: key => ({
         cursorContextRoute: { provider: 'cursor', model: 'gemini-4-neon', contextWindow: 1000000 },
         contextBreakdown: { systemTokens: 10000, toolsTokens: 20000, messageTokens: 203000 },
-        cursorCompactionStatus: null,
-        conversationContinuation: 88,
-        inbox: { 'next-turn': [], 'next-step': [] },
         ...overrides?.projections,
       })[key],
     }));
   };
+  const refresh = async overrides => { renderDock(overrides); await new Promise(r => setImmediate(r)); return renderDock(overrides); };
 
-  // Flush initial useEffect async getDisplayState resolution
-  renderDock();
-  await new Promise(r => setImmediate(r));
+  const loading = renderDock();
+  assert.equal(findNodes(loading, n => n.props?.className === 'cu-credit').length, 0, 'no pill before account data arrives');
 
-  // Idle non-Cursor model: single category 其它模型 83% (even though onDemand is 12.5%) + clickable Checkpoint & Compaction pills
-  const idleTree = renderDock();
-  assert.match(idleTree.props.className, /\bcu-bar\b/);
-  const idleBarText = collectBarText(idleTree).join(' ');
-  assert.match(idleBarText, /23%/);
-  assert.match(idleBarText, /233K\/1M/);
-  assert.match(idleBarText, /WYA/);
-  assert.equal(idleBarText.indexOf('WYA') < idleBarText.indexOf('23%'), true);
-  assert.match(idleBarText, /其它模型 83%/);
-  assert.doesNotMatch(idleBarText, /Cursor 模型/);
-  assert.doesNotMatch(idleBarText, /个人按需/);
-  assert.match(idleBarText, /检查点/);
-  assert.match(idleBarText, /压缩/);
-  const fullIdleText = collectText(idleTree).join(' ');
-  assert.match(fullIdleText, /检查点详情/);
-  assert.match(fullIdleText, /等待本轮请求/);
-  assert.match(fullIdleText, /上下文压缩详情/);
-  assert.match(fullIdleText, /尚无成功的摘要压缩记录/);
-  assert.match(fullIdleText, /优先代理/);
+  const idle = await refresh();
+  const text = barText(idle).join(' ');
+  assert.match(text, /External models 83%/);
+  assert.doesNotMatch(text, /Cursor models|On-demand|WYA|Checkpoint|Compaction|Retry/);
+  assert.ok(text.indexOf('83%') < text.indexOf('23%'), 'credit pill sits left of the context pill');
+  const pill = findNodes(idle, n => n.props?.className === 'cu-credit')[0];
+  assert.match(pill.props.title, /Cursor models: 6\.3% used/);
+  assert.match(pill.props.title, /On-demand: 12\.5% used/);
 
-  // Cursor model (composer-2): shows Cursor 模型 6.3% on bar
-  const cursorModelTree = renderDock({
-    input: { model: 'composer-2' },
-    projections: { cursorContextRoute: { provider: 'cursor', model: 'composer-2', contextWindow: 1000000 } },
-  });
-  const cursorBarText = collectBarText(cursorModelTree).join(' ');
-  assert.match(cursorBarText, /Cursor 模型 6\.3%/);
-  assert.doesNotMatch(cursorBarText, /其它模型/);
-  assert.doesNotMatch(cursorBarText, /个人按需/);
+  assert.match(barText(renderDock({ input: { model: 'composer-2' } })).join(' '), /Cursor models 6\.3%/);
 
-  // 100% exhausted primary category switches bar to 个人按需
-  meters = [
-    { key: 'auto', percent: 6.3, remaining: 93.7, unit: 'percent' },
-    { key: 'api', percent: 100, remaining: 0, unit: 'percent' },
-    { key: 'onDemand', percent: 12.5, used: 2.5, limit: 20, remaining: 17.5, unit: 'usd' },
-  ];
-  renderDock({ session: { running: true } });
-  await new Promise(r => setImmediate(r));
-  const exhaustedTree = renderDock();
-  const exhaustedBarText = collectBarText(exhaustedTree).join(' ');
-  assert.match(exhaustedBarText, /个人按需 12\.5%/);
-  assert.doesNotMatch(exhaustedBarText, /其它模型 100%/);
-  assert.match(collectText(exhaustedTree).join(' '), /其它模型（已满，切换个人按需）/);
+  meters = meters.map(m => m.key === 'api' ? { ...m, percent: 100, remaining: 0 } : m);
+  const exhausted = await refresh();
+  assert.match(barText(exhausted).join(' '), /On-demand 12\.5%/);
 
-  const retryBtns = findNodes(idleTree, n => n.type === 'button' && n.props?.className === 'cu-retry-btn');
-  assert.equal(retryBtns.length, 1);
-  await retryBtns[0].props.onClick();
-  assert.deepEqual(promptCalls, [{ c: [], m: 'queue' }]);
-
-  // Live error checkpoint + running compaction appear as clickable pills with details in popup & tone classes on trigger
-  displayPath = '自动重连超时止损';
-  renderDock({ session: { running: true } });
-  await new Promise(r => setImmediate(r));
-  const activeTree = renderDock({
-    session: { running: false },
-    projections: {
-      cursorCompactionStatus: {
-        status: 'running',
-        started: 1732622400000,
-        pruned: 1732622300000,
-        prunedTokens: 12345,
-      },
-    },
-  });
-  const activeBarText = collectBarText(activeTree).join(' ');
-  assert.match(activeBarText, /检查点 · 止损/);
-  assert.match(activeBarText, /压缩中…/);
-  assert.equal(findNodes(activeTree, n => typeof n.props?.className === 'string' && n.props.className.includes('cu-pill-error')).length > 0, true);
-  assert.equal(findNodes(activeTree, n => typeof n.props?.className === 'string' && n.props.className.includes('cu-pill-busy')).length > 0, true);
-  const activeFullText = collectText(activeTree).join(' ');
-  assert.match(activeFullText, /自动重连超时止损/);
-  assert.match(activeFullText, /工具裁剪/);
-  assert.match(activeFullText, /12,345 Token/);
-
-  assert.equal(findNodes(renderDock({ projections: { conversationContinuation: null } }), n => n.type === 'button' && n.props?.className === 'cu-retry-btn').length, 0);
-  assert.equal(findNodes(renderDock({ session: { running: true } }), n => n.type === 'button' && n.props?.className === 'cu-retry-btn').length, 0);
+  const other = await refresh({ projections: { cursorContextRoute: { provider: 'openai', model: 'gpt-5' } }, input: { model: 'gpt-5' } });
+  assert.equal(findNodes(other, n => n.props?.className === 'dcp-cursor-context').length, 0, 'context pill only for Cursor routes');
 });
 
 test('selectDockQuotas shows only selected category and switches to onDemand strictly at 100%', () => {
@@ -339,29 +188,6 @@ test('selectDockQuotas shows only selected category and switches to onDemand str
   ];
   assert.equal(selectDockQuotas(autoExhausted, 'composer-2').activeKey, 'onDemand');
   assert.equal(selectDockQuotas(autoExhausted, 'composer-2').primaryExhausted, true);
-});
-
-test('summarizeCheckpoint covers idle, normal, busy, and error states with details preserved', () => {
-  assert.deepEqual(summarizeCheckpoint(null), { short: '检查点', detail: '等待本轮请求', tone: 'normal', icon: 'checkpoint' });
-  assert.deepEqual(summarizeCheckpoint('等待本轮请求'), { short: '检查点', detail: '等待本轮请求', tone: 'normal', icon: 'checkpoint' });
-  assert.deepEqual(summarizeCheckpoint('复用当前会话'), { short: '检查点 · 复用', detail: '复用当前会话', tone: 'normal', icon: 'checkpoint' });
-  assert.deepEqual(summarizeCheckpoint('已从检查点恢复'), { short: '检查点 · 已恢复', detail: '已从检查点恢复', tone: 'normal', icon: 'checkpoint' });
-  assert.deepEqual(summarizeCheckpoint('本轮新建会话'), { short: '检查点 · 新建', detail: '本轮新建会话', tone: 'normal', icon: 'checkpoint' });
-  assert.deepEqual(summarizeCheckpoint('本轮按历史重建 · 历史变化'), { short: '检查点 · 重建', detail: '本轮按历史重建 · 历史变化', tone: 'normal', icon: 'checkpoint' });
-  assert.deepEqual(summarizeCheckpoint('连接波动，正在第 1 次自动重连…'), { short: '自动重连…', detail: '连接波动，正在第 1 次自动重连…', tone: 'busy', icon: 'refresh' });
-  assert.deepEqual(summarizeCheckpoint('正在恢复检查点'), { short: '恢复检查点…', detail: '正在恢复检查点', tone: 'busy', icon: 'refresh' });
-  assert.deepEqual(summarizeCheckpoint('自动重连超时止损'), { short: '检查点 · 止损', detail: '自动重连超时止损', tone: 'error', icon: 'warning' });
-  assert.deepEqual(summarizeCheckpoint('新建失败 · NetworkError'), { short: '检查点 · 失败', detail: '新建失败 · NetworkError', tone: 'error', icon: 'warning' });
-});
-
-test('summarizeCompaction covers idle, running, cancelled, failed, pruned, and summarized states', () => {
-  const fmt = t => `T${t}`;
-  assert.deepEqual(summarizeCompaction(null, fmt), { short: '压缩', detail: '尚无成功的摘要压缩记录', tone: 'normal', icon: 'compress' });
-  assert.deepEqual(summarizeCompaction({ status: 'running' }, fmt), { short: '压缩中…', detail: '正在生成摘要，请稍候', tone: 'busy', icon: 'refresh' });
-  assert.deepEqual(summarizeCompaction({ status: 'failed', error: '已取消压缩' }, fmt), { short: '压缩 · 已取消', detail: '已取消压缩', tone: 'normal', icon: 'compress' });
-  assert.deepEqual(summarizeCompaction({ status: 'failed', error: 'Cursor 限流' }, fmt), { short: '压缩失败', detail: '压缩失败 · Cursor 限流', tone: 'error', icon: 'warning' });
-  assert.deepEqual(summarizeCompaction({ status: 'summarized', summarized: 123 }, fmt), { short: '压缩 · 已完成', detail: '摘要压缩已完成 · T123', tone: 'normal', icon: 'compress' });
-  assert.deepEqual(summarizeCompaction({ status: 'idle', pruned: 456 }, fmt), { short: '压缩 · 已裁剪', detail: '尚无成功的摘要压缩记录', tone: 'normal', icon: 'compress' });
 });
 
 test('built settings Panel displays cached per-account quotas from data.keys without clicking refreshAll', async t => {
@@ -423,7 +249,7 @@ test('built settings Panel displays cached per-account quotas from data.keys wit
     {
       id: 'k1',
       label: 'WYA',
-      keyHint: '已缓存',
+      keyHint: 'Cached',
       account: {
         status: 'ready',
         fetchedAt: 1732622400000,
@@ -442,7 +268,7 @@ test('built settings Panel displays cached per-account quotas from data.keys wit
     {
       id: 'k2',
       label: 'YYJ',
-      keyHint: '已缓存',
+      keyHint: 'Cached',
       account: {
         status: 'ready',
         fetchedAt: 1732622400000,
@@ -527,5 +353,5 @@ test('built settings Panel displays cached per-account quotas from data.keys wit
   assert.match(text, /45%/);
   assert.match(text, /72%/);
   assert.match(text, /25%/);
-  assert.doesNotMatch(text, /点击上方按钮查询所有已保存的密钥/);
+  assert.doesNotMatch(text, /No cached key usage yet/);
 });

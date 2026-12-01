@@ -1,34 +1,36 @@
 # 🧩 DSH Cursor Integration
 
-通过 Cursor 官方 SDK 在 DSH 中使用模型，提供多账号管理、用量统计、会话恢复和 SSH 工具协作。
+Use models in DSH through the official Cursor SDK, with multi-account management, usage stats, session recovery and SSH tool coordination.
 
-## 功能
+> This is halp's local fork of [qinvnb/dsh-cursor-integration](https://github.com/qinvnb/dsh-cursor-integration) 0.1.38. It lives in the `~/code/dsh` monorepo, and its composer bar is reduced to a single credit-usage percent pill.
 
-- **账号池**：根据模型类别和用量选择账号，也可以在输入区手动切换。
-- **用量统计**：查看每个账号的 Cursor 模型、其它模型和个人按需占比，支持批量查询和汇总。
-- **会话恢复**：保存已完成轮次的检查点，重启后尝试恢复原 Agent。
-- **工具调用**：由 DSH 审批和执行，对重复 SDK 调用复用原结果。
-- **网络配置**：支持 Cursor 专用代理、模型线路检测和优先线路展示。
-- **状态展示**：在输入区查看本地上下文估算、检查点恢复和压缩记录。
+## Features
 
-当前本地版本为 **0.1.38**。使用模拟 SDK 验证会话恢复、用量、代理及工具续接。
+- **Account pool**: picks an account by model category and usage, or set the active key in Settings > Cursor integration.
+- **Usage stats**: shows each account's Cursor models, External models and On-demand percentages, with bulk lookup and totals.
+- **Session recovery**: saves a checkpoint after each completed turn and tries to resume the original Agent after a restart.
+- **Tool calls**: DSH approves and runs them, and repeated SDK calls reuse the original result.
+- **Network settings**: supports a Cursor-only proxy, per-model route checks and a preferred route display.
+- **Composer bar**: one pill with the percent of credits used for the current model's quota (External models, Cursor models, or On-demand once that quota is full), left of the local context estimate. Hover it for every quota.
 
-## 安装
+The current local version is **0.1.38**. Session recovery, usage, proxy and tool continuation are verified against a mock SDK.
 
-需要 Node.js **24.9 或以上**、DSH LLM 接口 **0.2.1-rc.3 或以上**，以及拥有相应模型权限的 Cursor API Key。当前使用 `@cursor/sdk@1.0.40`。
+## Installation
 
-1. 从 [GitHub Releases](https://github.com/qinvnb/dsh-cursor-integration/releases/latest) 下载 `.tgz` 安装包，再在 DSH 插件管理器中填写它的本机绝对路径。
-2. 打开设置中的 **Cursor 集成**，保存账号名称和 API Key。
-3. 展开模型目录，搜索或添加需要的模型，点击单个模型可编辑它的选项。
-4. 按需填写本机 HTTP 或混合代理端口、切换流式协议（默认 HTTP/2，可选 **HTTP/1.1（SSE）**）或开启 **启用 Cursor SDK 断流自动重连（代理与直连生效）**，点击 **保存连接设置**。
+Requires Node.js **24.9 or later**, the DSH LLM interface **0.2.1-rc.3 or later**, and a Cursor API key with access to the models you need. Currently built on `@cursor/sdk@1.0.40`.
 
-「Cursor 集成 → DSH 自动压缩」可以设置原生 `thresholdRatio`（大于 0、不超过 1）。它作用于使用这套策略的模型，模型专属覆盖优先。保存需满足原生保留比例等校验，实际触发受输出预留和安全余量限制。
+1. Download the `.tgz` package from [GitHub Releases](https://github.com/qinvnb/dsh-cursor-integration/releases/latest), then enter its absolute local path in the DSH plugin manager.
+2. Open **Cursor integration** in Settings and save an account name and API key.
+3. Expand the model catalog, search for or add the models you need, and click a model to edit its options.
+4. Optionally enter a local HTTP or mixed proxy port, switch the streaming protocol (HTTP/2 by default, or **HTTP/1.1 (SSE)**), or turn on **Enable Cursor SDK stream auto-reconnect (proxy and direct)**, then click **Save connection settings**.
 
-DSH 调用步骤、SDK 发送、新建/重建、检查点恢复及 DSH 自动重试分别统计，SDK 内部重试未观测时显示“未统计”。四类 Token 在 SDK 入口统一口径；无法确认来源和口径的旧记录单列，不计入已校准合计，原始会话文件不改写。此统计不是官方逐笔账单。
+"Cursor integration → DSH auto compaction" sets the native `thresholdRatio` (greater than 0, at most 1). It applies to models that use this policy, and per-model overrides take precedence. Saving must pass native checks such as the retention ratio, and the actual trigger point is limited by the output reserve and safety margin.
 
-图片能力需要明确声明。未声明的型号按文字处理，确认支持图片后可在设置中启用。
+DSH call steps, SDK sends, creates/rebuilds, checkpoint recoveries and DSH automatic retries are counted separately. SDK internal retries show "Not counted" when they cannot be observed. All four token types are measured the same way at the SDK entry point. Older records whose source or measurement cannot be confirmed are listed separately and excluded from the calibrated total, and original session files are never rewritten. These stats are not an official itemized bill.
 
-## 配置
+Image support must be declared explicitly. Undeclared models are treated as text only. Once you confirm a model supports images, you can enable it in Settings.
+
+## Configuration
 
 ```yaml
 - id: cursor-integration
@@ -47,100 +49,100 @@ DSH 调用步骤、SDK 发送、新建/重建、检查点恢复及 DSH 自动重
               - image
 ```
 
-模型 ID 与参数以账号目录为准。`contextWindow` 的单位为 Token，应填写后端实际支持的容量。API Key 存入 DSH 凭据服务，配置中填写的是凭据引用。
-在「Cursor 集成 → 模型目录」选择账号后获取目录，可以查看 Cursor 公布的容量上限和可选推理档位。手动填写的容量优先用于 DSH 的上下文预算，SDK 选用满足该预算的最小可用档位。目录未提供容量时，插件会明确显示未知。
+Model IDs and parameters follow the account's catalog. `contextWindow` is measured in tokens and should match what the backend actually supports. The API key is stored in the DSH credential service, and the configuration holds a credential reference.
+Pick an account in "Cursor integration → Model catalog" and fetch the catalog to see Cursor's published context limits and available reasoning levels. A manually entered context size takes precedence for DSH's context budget, and the SDK picks the smallest available tier that fits that budget. When the catalog does not report a size, the plugin shows it as unknown.
 
-`proxyUrl` 填写 HTTP 或混合代理地址，端口以本机配置为准。代理按请求作用域处理 Cursor 域名的 fetch、HTTPS 和 HTTP/2 调用，覆盖 `cursor.com`、`cursor.sh`、`cursorapi.com` 及其子域名。
+`proxyUrl` takes an HTTP or mixed proxy address, with the port matching your local setup. The proxy is scoped per request and handles fetch, HTTPS and HTTP/2 calls to Cursor domains, covering `cursor.com`, `cursor.sh`, `cursorapi.com` and their subdomains.
 
-`agentHttpProtocol` 为 `http2`（默认）或 `http1`。后者使用 Cursor SDK 的 HTTP/1.1 SSE 传输，可随时切回。请求诊断会记录配置的协议，网络事件另记录实际观测的协议。
+`agentHttpProtocol` is `http2` (default) or `http1`. The latter uses the Cursor SDK's HTTP/1.1 SSE transport, and you can switch back at any time. Request diagnostics record the configured protocol, and network events separately record the protocol actually observed.
 
-本地诊断记录保存到 `~/.dsh/storages/dsh-cursor-integration/request-diagnostics.jsonl`，滚动保留当前文件和上一份。记录包括 `Run` / `RunSSE` / `BidiAppend` 等请求和重试 ID、直连或代理线路、连接错误、白名单分类后的运行失败特征及可见响应状态，不写入 API Key、聊天正文或原始错误文本；当 `run.wait()` 或 `connect`/`send` 阶段出现未收录的新错误类别时，仅向该本地文件写入经严格脱敏（剥离 URL、路径、Token 与凭据并截断至 160 字符）的短摘要 `unrecognizedSummary`。可在插件配置中设置 `requestDiagnostics: false` 关闭。部分 SDK 内部错误只能观测到再次发起请求，原因可能仍不可见。
+Local diagnostics are written to `~/.dsh/storages/dsh-cursor-integration/request-diagnostics.jsonl`, keeping the current file and one previous file. Records include request and retry IDs for `Run` / `RunSSE` / `BidiAppend` and similar calls, the direct or proxy route, connection errors, allowlist-classified run failure traits and visible response status. API keys, chat content and raw error text are never written. When `run.wait()` or the `connect`/`send` phase hits an unrecognized error category, only a short `unrecognizedSummary` is written to this local file, after strict redaction (URLs, paths, tokens and credentials removed, truncated to 160 characters). Set `requestDiagnostics: false` in the plugin configuration to turn this off. Some SDK internal errors only show up as a repeated request, so the cause may still be hidden.
 
-普通对话默认关闭 Cursor SDK 的传输自动重试，首次失败会返回给 DSH；在尚未输出内容或调用工具的初始阶段，遇到限流或鉴权失败会自动标记账号冷却（5/10 分钟）并尝试切换健康账号重试 1 次，遇到瞬时服务端或网络错会等待 1.5 秒重试 1 次（工具续接与已产出内容后绝不重放）。需要开启 SDK 内部断流自动重连时，可在设置页开启「启用 Cursor SDK 断流自动重连（代理与直连生效）」（或在插件配置设置 `proxyAgentRetries: true`），插件层会在连续重连超过 3 次或尚未建立响应前无进展超过 60 秒时自动止损（`CURSOR_RETRY_EXHAUSTED`；收到 HTTP 200 响应头后暂停 60 秒窗口计时，避免误杀健康长流）。插件同时禁用 DSH 默认的隐藏自动重试（`maxRetries: 0`），并将可恢复错误映射为 DSH 标准可继续错误码（文案保留原始内部码），在输入框下方「检查点」旁提供显式「重试」按钮与原生「继续生成」入口；手动重试时跳过空重试标记，绝不重放已完成工具。通过代理执行的上下文压缩仍启用 SDK 自动重试。
+Regular chats turn off the Cursor SDK's transport auto-retry by default, so the first failure goes back to DSH. In the initial phase, before any content or tool call is produced, a rate limit or auth failure puts the account on cooldown (5/10 minutes) and retries once on a healthy account. A transient server or network error waits 1.5 seconds and retries once. Tool continuations and requests that already produced content are never replayed. To turn on SDK internal stream auto-reconnect, enable "Enable Cursor SDK stream auto-reconnect (proxy and direct)" in Settings (or set `proxyAgentRetries: true` in the plugin configuration). The plugin then cuts its losses after more than 3 consecutive reconnects, or after 60 seconds without progress before a response is established (`CURSOR_RETRY_EXHAUSTED`). The 60-second window pauses once HTTP 200 response headers arrive, so healthy long streams are not killed. The plugin also turns off DSH's default hidden auto-retry (`maxRetries: 0`) and maps recoverable errors to DSH's standard continuable error codes (the message keeps the original internal code). Use the native "Continue" action to resume a failed turn. Context compaction through the proxy still uses SDK auto-retry.
 
-### 账号选择
+### Account selection
 
-Cursor 模型和第三方模型分别按对应的额度类别排序。优先使用套餐额度尚未用满、占用比例更低的账号。
+Cursor models and third-party models are each ranked by their own quota category. Accounts whose plan quota is not used up and whose usage share is lower come first.
 
-套餐额度用完后，个人按需调度使用账期进度作为软上限。当前账号低于软上限时继续使用，达到后优先选择个人按需占比更低的账号。
+Once the plan quota is used up, On-demand scheduling uses billing cycle progress as a soft limit. The current account stays in use while it is below the soft limit. After that, accounts with a lower On-demand share are preferred.
 
 ```text
-今日软上限 = 本账期已过天数 ÷ 本账期总天数 × 100%
+Today's soft limit = days elapsed in this billing cycle / total days in this billing cycle × 100%
 ```
 
-月份长度参与计算。**当前实现固定以每月 23 日为重置日**，其他账期需要调整调度实现。
+Month length is taken into account. **The current implementation always resets on the 23rd of each month**, so other billing cycles need changes to the scheduler.
 
-用量和选用结果在后台维护，默认每 5 分钟刷新，可配置为 1～1440 分钟。发送消息时读取已有快照；启动缓存尚未就绪时沿用已保存的默认账号，缺少模型目录时仍可能发起查询。
+Usage and account choices are maintained in the background, refreshing every 5 minutes by default (configurable from 1 to 1440 minutes). Sending a message reads the existing snapshot. If the startup cache is not ready yet, the saved default account is used, and a lookup may still run when the model catalog is missing.
 
-手动切换对新请求生效，工具结果续接使用原账号。总体用量在金额和限额完整时按金额加权，数据不完整时显示已有比例的平均值。
+Changing the active key applies to new requests, and tool result continuations keep using the original account. Overall usage is weighted by amount when amounts and limits are complete, and falls back to the average of the available percentages when data is incomplete.
 
-### 上下文与压缩
+### Context and compaction
 
-Cursor 会话默认隐藏 DSH 原生上下文入口，在输入区保留本地估算和占用明细。点击「圆环＋上下文＋百分比」展开浮窗；三个用量入口也可直接查看缓存明细，点击外部或按 Esc 关闭。
+Cursor sessions hide DSH's native context entry by default and keep a local estimate and usage breakdown in the composer. Click it to open the breakdown. Click outside or press Esc to close.
 
-本地估算统计 DSH 可见的系统提示词、工具定义和对话消息。Cursor SDK 的内部提示与隐藏历史可能采用不同口径，因此本地估算可能与 SDK usage 或原生圆环读数不同。
+The local estimate counts the system prompt, tool definitions and chat messages visible to DSH. The Cursor SDK's internal prompts and hidden history may be measured differently, so the local estimate can differ from SDK usage or the native ring reading.
 
-自动压缩由 DSH 的 `@deepseek-ai/dsh-compaction-basic` 管理。例如设置 `thresholdRatio: 0.7` 后，在约 70% 的估算压力下检查摘要需求，工具输出裁剪可能先降低压力。状态行读取实际的摘要和裁剪事件。
+Auto compaction is managed by DSH's `@deepseek-ai/dsh-compaction-basic`. For example, with `thresholdRatio: 0.7`, summary needs are checked at roughly 70% estimated pressure, and tool output pruning may lower the pressure first. The status line reads the actual summary and pruning events.
 
-桌面配置可将所用预设中的 `command-compact` 入口换成 `dsh-cursor-integration/manual-compaction`。这样 `/compact` 会在压缩开始后确认，沿用 DSH 的会话事件显示结果。使用 `/compact cancel` 可取消当前会话的后台手动压缩。
+Desktop configuration can replace the `command-compact` entry in the active preset with `dsh-cursor-integration/manual-compaction`. `/compact` then confirms once compaction starts and shows the result through DSH's session events. Use `/compact cancel` to cancel the current session's background manual compaction.
 
-SDK 没有公开硬输出 Token 上限。摘要请求中的 `maxTokens` 转为提示指导，最终缩短效果由 DSH 检查。
+The SDK does not expose a hard output token limit. `maxTokens` in summary requests becomes prompt guidance, and DSH checks how much the result was actually shortened.
 
-## 工作方式
+## How it works
 
-普通追问尽量复用 Agent 并追加新消息，需要重建时才组装完整历史。恢复检查点前会核对账号、模型、工具配置、工作区和历史指纹，匹配失败时从 DSH 历史重建。
+Regular follow-ups reuse the Agent and append the new message where possible, and the full history is assembled only when a rebuild is needed. Before restoring a checkpoint, the plugin checks the account, model, tool configuration, workspace and history fingerprint, and rebuilds from DSH history if anything does not match.
 
-一轮完成后立即保存完成标记，文件锁控制检查点领取。恢复遇到 429 或暂时性网络故障时，会保留尚未发送新消息的检查点，供下次重试。
+A completion marker is saved as soon as a turn finishes, and a file lock controls who claims a checkpoint. If recovery hits a 429 or a transient network failure, a checkpoint that has not sent a new message yet is kept for the next retry.
 
-工具桥接通过 SDK 调用 ID、工具名和参数识别重复交付。等待中的重复调用共享结果，已完成的调用返回原结果；同一 ID 携带不同参数会报告冲突。结果随当前 Agent 释放而清理，不同 ID 的调用独立处理。
+The tool bridge recognizes repeated deliveries by SDK call ID, tool name and arguments. Pending duplicates share a result, completed calls return the original result, and the same ID with different arguments reports a conflict. Results are cleared when the current Agent is released, and calls with different IDs are handled independently.
 
-工具参数校验失败时允许两次纠正；有效的工具结果交回后重新计算纠正额度，避免将长任务中已纠正的独立错误累加。连续无效参数仍会停止当前运行，已执行工具不会重放。
+Tool argument validation allows two corrections. The correction allowance resets after a valid tool result is returned, so separate errors already corrected in a long task do not add up. Repeated invalid arguments still stop the current run, and executed tools are not replayed.
 
-连接及 SDK 操作保留超时保护，流式运行按 SDK 活动重置等待时限，不再限制整轮任务必须在 30 分钟内完成。等待 DSH 工具执行期间暂停 SDK 无活动计时，工具执行时限及取消由 DSH 管理。
+Connection and SDK operations keep their timeout protection. Streaming runs reset the wait limit on SDK activity, so a whole turn is no longer required to finish within 30 minutes. The SDK inactivity timer pauses while waiting for DSH tools to run, and DSH manages tool time limits and cancellation.
 
-工具结果提交后的续接失败使用独立错误码，避免被当作普通请求超时自动重发。同一进程中短期保留失败记录，重复提交会返回原始失败类别；需要继续时，发送新的用户消息，从 DSH 已保存历史恢复，而非重用旧续接标识。该记录只保存指纹和错误类别，不是跨进程的工具执行事务保证。
+Continuation failures after tool results are submitted use a dedicated error code, so they are not automatically resent like an ordinary request timeout. Failure records are kept briefly in the same process, and a repeated submission returns the original failure category. To continue, send a new user message, which recovers from DSH's saved history instead of reusing the old continuation ID. These records hold only a fingerprint and error category, and are not a cross-process transaction guarantee for tool execution.
 
-在 SSH 工作区中，项目文件和命令交给远端工具。当前 SDK 运行生成的本地工具输出，通过受路径限制的本地读取提供给模型。
+In SSH workspaces, project files and commands go to remote tools. Local tool output generated by the current SDK run is provided to the model through a path-restricted local read.
 
 <details>
-<summary>请求流程</summary>
+<summary>Request flow</summary>
 
 ```mermaid
 flowchart TD
-    A[DSH 收到消息] --> B[读取账号池结果并选择线路]
-    B --> C{会话能否复用或恢复}
-    C -->|可以| D[恢复原 Agent 并追加新消息]
-    C -->|需要重建| E[按需组装 DSH 历史]
-    D --> F[Cursor 官方 SDK]
+    A[DSH receives a message] --> B[Read account pool result and pick a route]
+    B --> C{Can the session be reused or recovered}
+    C -->|Yes| D[Resume the original Agent and append the new message]
+    C -->|Rebuild needed| E[Assemble DSH history as needed]
+    D --> F[Official Cursor SDK]
     E --> F
-    F --> G{返回内容}
-    G -->|文字与思考| H[流式显示]
-    G -->|工具调用| I[校验参数并识别重复交付]
-    I --> J[DSH 审批与执行]
+    F --> G{Response}
+    G -->|Text and thinking| H[Stream to the display]
+    G -->|Tool call| I[Validate arguments and detect repeated delivery]
+    I --> J[DSH approves and runs]
     J --> F
-    H --> K[正常结束后保存检查点]
+    H --> K[Save a checkpoint after a normal finish]
 ```
 
 </details>
 
-## 本地数据
+## Local data
 
-数据目录为 `~/.dsh/storages/dsh-cursor-integration/`。检查点包含对话和工具输出，应作为本地聊天数据管理。
+The data directory is `~/.dsh/storages/dsh-cursor-integration/`. Checkpoints contain conversations and tool output and should be handled as local chat data.
 
-启动时及每 6 小时后台清理空闲检查点，默认保留 7 天、最多 32 份，SDK 状态文件总量目标为 1 GiB。正在使用的数据跳过清理，占用可能暂时高于目标。
+Idle checkpoints are cleaned up in the background at startup and every 6 hours, keeping 7 days and at most 32 by default, with a 1 GiB target for total SDK state files. Data in use is skipped, so usage may temporarily exceed the target.
 
-## 从现有本地版迁移
+## Migrating from an existing local version
 
-旧包与本项目都注册 DSH 的 `cursor` 提供方，同一个 profile 应只启用其中一个。
+The old package and this project both register DSH's `cursor` provider, so a profile should enable only one of them.
 
-1. 完全退出 DSH，备份 profile 配置。
-2. 安装本项目，禁用旧 `cursor-provider` 条目。
-3. 将旧条目 `config` 下的 `proxyUrl` 和 `providers` 内容复制到新 `cursor-integration` 条目。同机保留原 credential-ref 即可沿用已保存的密钥。
-4. 新集成从 DSH 历史建立会话后，保存自己的检查点。
+1. Quit DSH completely and back up the profile configuration.
+2. Install this project and disable the old `cursor-provider` entry.
+3. Copy `proxyUrl` and `providers` from the old entry's `config` into the new `cursor-integration` entry. On the same machine, keeping the original credential-ref reuses the saved keys.
+4. Once the new integration builds a session from DSH history, it saves its own checkpoints.
 
-新机器需要自行填写密钥。账号、用量缓存、聊天和检查点由各机器本地管理。
+On a new machine you need to enter keys again. Accounts, usage cache, chats and checkpoints are managed locally on each machine.
 
-## 开发
+## Development
 
 ```sh
 npm ci --legacy-peer-deps
@@ -149,10 +151,10 @@ npm test
 npm pack
 ```
 
-`package-lock.json` 锁定依赖，构建生成 DSH ModuleLoader 可加载的 `src/client.js`。
+`package-lock.json` pins dependencies, and the build generates `src/client.js` for the DSH ModuleLoader.
 
-测试使用模拟 SDK，覆盖账号、图片声明、参数校验、重复调用、取消、代理、历史裁剪、摘要请求和进程直接退出后的检查点恢复。公开发布前还需在目标 DSH 桌面版本中验证配置页和真实工具调用。
+Tests use a mock SDK and cover accounts, image declarations, argument validation, repeated calls, cancellation, proxy, history pruning, summary requests and checkpoint recovery after the process exits directly. Before a public release, the settings page and real tool calls also need to be verified on the target DSH desktop version.
 
-## 许可证
+## License
 
-[MIT](LICENSE)。`@cursor/sdk`、DSH、Ajv、Zod、Undici 等依赖按各自许可证使用，浏览器 bundle 保留构建工具生成的依赖声明。
+[MIT](LICENSE). Dependencies such as `@cursor/sdk`, DSH, Ajv, Zod and Undici are used under their own licenses, and the browser bundle keeps the dependency notices generated by the build tools.
