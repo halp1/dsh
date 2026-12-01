@@ -146,8 +146,19 @@ test('built client Dock shows one credit percent for the model category, falls b
   const exhausted = await refresh();
   assert.match(barText(exhausted).join(' '), /On-demand 12\.5%/);
 
+  const credit = tree => findNodes(tree, n => n.props?.className === 'cu-credit').length;
   const other = await refresh({ projections: { cursorContextRoute: { provider: 'openai', model: 'gpt-5' } }, input: { model: 'gpt-5' } });
   assert.equal(findNodes(other, n => n.props?.className === 'dcp-cursor-context').length, 0, 'context pill only for Cursor routes');
+  assert.equal(credit(other), 0, 'no credit pill when the last request used another provider');
+
+  const switchedAway = await refresh({ projections: { modelSelection: { next: { provider: 'claude', model: 'claude-opus-5-5' } } }, input: { model: 'claude-opus-5-5' } });
+  assert.equal(credit(switchedAway), 0, 'no credit pill once the session selects a non-Cursor model');
+
+  const runningElsewhere = await refresh({ session: { running: true }, projections: { cursorContextRoute: { provider: 'claude', model: 'claude-opus-5-5' }, modelSelection: { next: { provider: 'cursor', model: 'gemini-4-neon' } } } });
+  assert.equal(credit(runningElsewhere), 0, 'a running non-Cursor request wins over the queued selection');
+
+  const switchedBack = await refresh({ projections: { cursorContextRoute: { provider: 'claude', model: 'claude-opus-5-5' }, modelSelection: { next: { provider: 'cursor', model: 'gemini-4-neon' } } } });
+  assert.equal(credit(switchedBack), 1, 'selecting a Cursor model shows the pill before its first request');
 });
 
 test('selectDockQuotas shows only selected category and switches to onDemand strictly at 100%', () => {

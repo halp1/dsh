@@ -20371,6 +20371,10 @@ function creditReading(meters, model) {
   const summary = (meters ?? []).filter((m) => typeof m.percent === "number").map((m) => (quotaNames[m.key] ?? m.label) + ": " + percent(m.percent) + " used");
   return { item: view.active, text: quotaNames[view.activeKey] + " " + percent(view.active.percent), summary };
 }
+function sessionProvider({ running, route, selection, input: input2 }) {
+  if (running) return route?.provider ?? null;
+  return input2 ?? selection?.provider ?? route?.provider ?? null;
+}
 var inject = ["slots", "remote", "sessions"];
 async function apply(ctx) {
   await ctx.remote.$mount(remoteInfo);
@@ -20379,11 +20383,18 @@ async function apply(ctx) {
   function Dock({ useProjection, useSession, useInput, sessionId } = {}) {
     const running = useSession?.((s) => s.running) ?? false;
     const inputModel = useInput?.((s) => typeof s.model === "string" ? s.model : s.model?.id ?? s.model?.model);
+    const inputProvider = useInput?.((s) => typeof s.model === "object" ? s.model?.provider : void 0);
+    const selection = useProjection?.("modelSelection")?.next;
     const modelRoute = useProjection?.("cursorContextRoute");
+    const cursor = sessionProvider({ running, route: modelRoute, selection, input: inputProvider }) === "cursor";
     const breakdown = useProjection?.("contextBreakdown");
     const [display, setDisplay] = import_react4.default.useState(null);
-    const model = (running ? modelRoute?.model : inputModel || modelRoute?.model)?.split("@")[0];
+    const model = (running ? modelRoute?.model : inputModel || selection?.model || modelRoute?.model)?.split("@")[0];
     import_react4.default.useEffect(() => {
+      if (!cursor) {
+        setDisplay(null);
+        return;
+      }
       let alive = true, timer;
       async function read() {
         try {
@@ -20402,10 +20413,10 @@ async function apply(ctx) {
         alive = false;
         clearTimeout(timer);
       };
-    }, [sessionId, model, running]);
+    }, [sessionId, model, running, cursor]);
     const ref = running ? Number.isFinite(modelRoute?.started) && display?.session?.time >= modelRoute.started && display.session.model === model ? display.session.ref : modelRoute?.accountRef : display?.defaults?.[model] ?? display?.fallback;
     const account = display?.keys.find((row) => row.id === ref)?.account;
-    const reading = creditReading(account?.data?.meters, model);
+    const reading = cursor ? creditReading(account?.data?.meters, model) : null;
     const title = reading && [
       ...reading.summary,
       account.data.periodEnd ? "Billing cycle ends " + date5(account.data.periodEnd) : "",
