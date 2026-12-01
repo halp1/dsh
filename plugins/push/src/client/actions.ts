@@ -1,5 +1,6 @@
 /**
- * The two host calls: read every status, and run one pull and push.
+ * The host calls: list the registered workspaces, read one workspace's
+ * status, and run one pull and push.
  * @module
  */
 import type { PushStore, WorkspaceStatus } from './store.ts'
@@ -9,20 +10,64 @@ const RUN_ROUTE = 'push/run'
 
 export type Fetcher = (input: string, init?: RequestInit) => Promise<Response>
 
+async function getJson(fetcher: Fetcher, url: string): Promise<Record<string, unknown> | undefined> {
+  try {
+    const response = await fetcher(url, { headers: { accept: 'application/json' } })
+    if (!response.ok) return undefined
+    const payload: unknown = await response.json()
+    return typeof payload === 'object' && payload !== null ? payload as Record<string, unknown> : undefined
+  } catch {
+    return undefined
+  }
+}
+
 /**
- * Read every workspace's status into the store.
+ * Read which workspaces the host knows. Runs no git on the host.
  * @returns false when the host could not answer.
  */
-export async function refreshStatus(store: PushStore, fetcher: Fetcher): Promise<boolean> {
-  try {
-    const response = await fetcher(STATUS_ROUTE, { headers: { accept: 'application/json' } })
-    if (!response.ok) return false
-    const payload = await response.json() as { workspaces?: unknown }
-    if (!Array.isArray(payload.workspaces)) return false
-    store.setAll(payload.workspaces as WorkspaceStatus[])
-    return true
-  } catch {
-    return false
+export async function refreshKnown(store: PushStore, fetcher: Fetcher): Promise<boolean> {
+  const payload = await getJson(fetcher, STATUS_ROUTE)
+  if (!Array.isArray(payload?.ids) || !payload.ids.every(id => typeof id === 'string')) return false
+  store.setKnown(payload.ids)
+  return true
+}
+
+/**
+ * Read one workspace's git status into the store.
+ * @returns false when the host could not answer.
+ */
+export async function refreshOne(store: PushStore, fetcher: Fetcher, workspaceId: string): Promise<boolean> {
+  const payload = await getJson(fetcher, `${STATUS_ROUTE}?workspace=${encodeURIComponent(workspaceId)}`)
+  const status = Array.isArray(payload?.workspaces) ? payload.workspaces[0] as WorkspaceStatus | undefined : undefined
+  if (status?.workspaceId !== workspaceId) return false
+  store.setOne(status)
+  return true
+}
+
+/**
+ * Debounced per-workspace status reads: a row hovered again within `minGapMs`
+ * of its last read, or while a read is in flight, does not read again.
+ * @param store - browser state.
+ * @param fetcher - document-relative fetch.
+ * @param minGapMs - minimum time between two reads of one workspace.
+ * @param now - clock, injectable for tests.
+ * @returns a function to call whenever a row is hovered.
+ */
+export function createHoverRefresher(store: PushStore, fetcher: Fetcher, minGapMs: number, now: () => number = Date.now) {
+  const lastRead = new Map<string, number>()
+  const inflight = new Set<string>()
+  return {
+    hovered(workspaceId: string): void {
+      const last = lastRead.get(workspaceId)
+      if (inflight.has(workspaceId) || (last !== undefined && now() - last < minGapMs)) return
+      inflight.add(workspaceId)
+      lastRead.set(workspaceId, now())
+      void refreshOne(store, fetcher, workspaceId).finally(() => { inflight.delete(workspaceId) })
+    },
+    /** Forget a workspace's last read so the next hover reads again. */
+    invalidate(workspaceId: string): void {
+      lastRead.delete(workspaceId)
+    },
   }
 }
 

@@ -10,8 +10,8 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync, existsSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pullAndPush, pushStatus } from '../src/git.ts'
-import { createRunGate, parseRunBody, statusAll } from '../src/index.ts'
+import { pullAndPush, pushStatus, runGit } from '../src/git.ts'
+import { createRunGate, parseRunBody, statusFor } from '../src/index.ts'
 
 const ENV = {
   ...process.env,
@@ -120,19 +120,27 @@ test('pullAndPush: publishes a branch without an upstream and reports push failu
   assert.match(result.message, /rejected by policy/)
 })
 
-test('statusAll, run gate and body validation', async () => {
+test('statusFor, run gate and body validation', async () => {
   const { mine, theirs } = fixture()
   commit(mine, 'b.txt', 'b\n')
   const registry = { list: () => [{ id: 'w1', path: mine }, { id: 'w2', path: theirs }] }
   const gate = createRunGate()
+  const calls = []
+  const git = (cwd, args, timeoutMs) => { calls.push(cwd); return runGit(cwd, args, timeoutMs) }
 
   let release
   const first = gate.run('w1', () => new Promise(resolve => { release = resolve }))
   assert.equal(await gate.run('w1', async () => 'second'), undefined, 'a second run in the same workspace is refused')
-  assert.deepEqual(await statusAll(registry, gate.isRunning), [
-    { workspaceId: 'w1', running: true, kind: 'ahead', ahead: 1, branch: 'main' },
-    { workspaceId: 'w2', running: false, kind: 'idle', reason: 'clean' },
-  ])
+  assert.deepEqual(await statusFor(registry, gate.isRunning, null, git), { ids: ['w1', 'w2'] })
+  assert.equal(calls.length, 0, 'listing workspaces runs no git')
+  assert.deepEqual(await statusFor(registry, gate.isRunning, 'w1', git), {
+    workspaces: [{ workspaceId: 'w1', running: true, kind: 'ahead', ahead: 1, branch: 'main' }],
+  })
+  assert.ok(calls.every(cwd => cwd === mine), 'one workspace read touches only that repository')
+  assert.deepEqual(await statusFor(registry, gate.isRunning, 'w2'), {
+    workspaces: [{ workspaceId: 'w2', running: false, kind: 'idle', reason: 'clean' }],
+  })
+  assert.equal(await statusFor(registry, gate.isRunning, 'nope'), undefined)
   release('done')
   assert.equal(await first, 'done')
   assert.equal(gate.isRunning('w1'), false)

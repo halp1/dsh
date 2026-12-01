@@ -30,10 +30,11 @@ Then reload the page. pnpm installs `file:` dependencies as a copy, so run
 
 The remote is `origin` when it exists, otherwise the first remote.
 
-Status refreshes every 15 seconds while the page is visible, when the window
-regains focus, and right after every push. "Ahead" is measured against the
-last fetched remote-tracking refs, so the status read never touches the
-network.
+Nothing polls. A workspace's status is read when the pointer enters its row
+in the sidebar, at most once every 5 seconds per workspace, and right after
+a push. Until the first hover the button shows plain "Push" and is disabled.
+"Ahead" is measured against the last fetched remote-tracking refs, so the
+status read never touches the network.
 
 ## What a push does
 
@@ -70,7 +71,8 @@ The notice renders in the `shell.overlay` slot with the host's `Toast`.
 
 | Route | Purpose |
 | --- | --- |
-| `GET /push/status` | ahead count or idle reason for every registered workspace |
+| `GET /push/status` | registered workspace ids, without running git |
+| `GET /push/status?workspace=<id>` | ahead count or idle reason for that workspace |
 | `POST /push/run` `{ workspaceId }` | pull, then push |
 
 ## Layout

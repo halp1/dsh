@@ -6,9 +6,9 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { JSDOM } from 'jsdom'
 import { buttonView } from '../src/client/view.ts'
-import { installRowButtons, workspaceIdOf } from '../src/client/mount.ts'
+import { installRowButtons, watchRowHover, workspaceIdOf } from '../src/client/mount.ts'
 import { createPushStore } from '../src/client/store.ts'
-import { refreshStatus, runPush } from '../src/client/actions.ts'
+import { createHoverRefresher, refreshKnown, refreshOne, runPush } from '../src/client/actions.ts'
 
 const ahead = (id, n = 2) => ({ workspaceId: id, running: false, kind: 'ahead', ahead: n, branch: 'main' })
 
@@ -37,7 +37,7 @@ test('runPush: success, git failures, HTTP failures and network errors', async (
   ]
   for (const [fetcher, tone, text] of cases) {
     const store = createPushStore()
-    store.setAll([ahead('w1')])
+    store.setOne(ahead('w1'))
     let sawRunning = false
     store.subscribe(() => { sawRunning ||= store.button('w1').running })
     await runPush(store, fetcher, 'w1')
@@ -52,18 +52,78 @@ test('runPush: success, git failures, HTTP failures and network errors', async (
   assert.equal(buttonView(store.button('w1')).enabled, false, 'the returned status disables the button')
 })
 
-test('refreshStatus keeps unchanged button snapshots stable and drops removed workspaces', async () => {
+test('refreshKnown and refreshOne: stable snapshots, removed workspaces dropped, bad answers ignored', async () => {
   const store = createPushStore()
-  assert.equal(await refreshStatus(store, async () => json(200, { workspaces: [ahead('w1'), ahead('w2')] })), true)
+  assert.equal(await refreshKnown(store, async () => json(200, { ids: ['w1', 'w2'] })), true)
+  assert.equal(store.button('w1').status, undefined, 'listing ids reads no status')
+
+  const urls = []
+  const one = status => async (url) => { urls.push(url); return json(200, { workspaces: [status] }) }
+  assert.equal(await refreshOne(store, one(ahead('w1')), 'w1'), true)
+  assert.deepEqual(urls, ['push/status?workspace=w1'])
   const first = store.button('w1')
   let emits = 0
   store.subscribe(() => { emits++ })
-  await refreshStatus(store, async () => json(200, { workspaces: [ahead('w1'), ahead('w2')] }))
+  await refreshOne(store, one(ahead('w1')), 'w1')
+  await refreshKnown(store, async () => json(200, { ids: ['w1', 'w2'] }))
   assert.equal(emits, 0)
   assert.equal(store.button('w1'), first)
-  await refreshStatus(store, async () => json(200, { workspaces: [ahead('w1')] }))
+
+  assert.equal(await refreshOne(store, one(ahead('w2')), 'w1'), false, 'a status for another workspace is ignored')
+  assert.equal(await refreshOne(store, async () => json(404, {}), 'w1'), false)
+  assert.equal(await refreshKnown(store, async () => json(200, { workspaces: [] })), false)
+
+  await refreshKnown(store, async () => json(200, { ids: ['w1'] }))
   assert.equal(store.has('w2'), false)
-  assert.equal(await refreshStatus(store, async () => json(500, {})), false)
+  await refreshOne(store, one(ahead('w3')), 'w3')
+  assert.equal(store.has('w3'), true, 'a workspace added after load is learned on hover')
+})
+
+test('createHoverRefresher: one read per workspace per window, none while one is in flight', async () => {
+  const store = createPushStore()
+  let clock = 0
+  const pending = []
+  const fetcher = (url) => new Promise(resolve => { pending.push({ url, resolve }) })
+  const refresher = createHoverRefresher(store, fetcher, 5_000, () => clock)
+  const settle = async () => { for (const p of pending.splice(0)) p.resolve(json(200, { workspaces: [ahead(decodeURIComponent(p.url.split('=')[1]))] })); await flush() }
+
+  refresher.hovered('w1')
+  refresher.hovered('w1')
+  refresher.hovered('w2')
+  assert.equal(pending.length, 2)
+  await settle()
+  clock = 4_999
+  refresher.hovered('w1')
+  assert.equal(pending.length, 0)
+  clock = 5_000
+  refresher.hovered('w1')
+  assert.equal(pending.length, 1)
+  await settle()
+  refresher.invalidate('w2')
+  refresher.hovered('w2')
+  assert.equal(pending.length, 1, 'invalidate forces the next hover to read')
+})
+
+test('watchRowHover: reports the innermost workspace header once per entry', () => {
+  const { window } = new JSDOM('<div id="sidebar"></div>')
+  const doc = window.document
+  const sidebar = doc.getElementById('sidebar')
+  const child = row(doc, 'workspace:child')
+  const parent = row(doc, 'workspace:parent', { nested: child })
+  const session = row(doc, 'session:s1')
+  sidebar.append(parent, session)
+  const seen = []
+  const stop = watchRowHover(sidebar, id => seen.push(id))
+  const over = el => el.dispatchEvent(new window.Event('pointerover', { bubbles: true }))
+
+  over(parent.querySelector('button'))
+  over(parent.querySelector('.new-session'))
+  over(child.querySelector('button'))
+  over(session)
+  over(parent)
+  stop()
+  over(child)
+  assert.deepEqual(seen, ['parent', 'child', 'parent'])
 })
 
 /** One workspace header the way ui-workspace renders it. */

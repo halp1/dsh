@@ -6,30 +6,31 @@
  * branch has commits the remote does not, and a click runs `git pull` then
  * `git push` on the host. Failures show in a frame-wide notice.
  *
- * Status is polled while the page is visible, and refreshed on focus, so a
- * commit the agent makes shows up without a reload.
+ * Nothing polls. The host runs git for a workspace only when the pointer
+ * enters that workspace's row, so the sidebar costs nothing while idle.
  * @module
  */
 import type { Context } from '@deepseek-ai/cordis'
 import { createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { PushButton, PushNotice } from './button.tsx'
-import { installRowButtons, type ButtonRenderer } from './mount.ts'
+import { installRowButtons, watchRowHover, type ButtonRenderer } from './mount.ts'
 import { createPushStore } from './store.ts'
-import { refreshStatus, runPush, type Fetcher } from './actions.ts'
+import { createHoverRefresher, refreshKnown, runPush, type Fetcher } from './actions.ts'
 import { injectStyles } from './styles.ts'
 
 export { buttonView } from './view.ts'
-export { installRowButtons, workspaceIdOf } from './mount.ts'
+export { installRowButtons, watchRowHover, workspaceIdOf } from './mount.ts'
 export { createPushStore } from './store.ts'
-export { refreshStatus, runPush } from './actions.ts'
+export { createHoverRefresher, refreshKnown, refreshOne, runPush } from './actions.ts'
 
 /** Stable Cordis plugin name. */
 export const name = 'push'
 
 export const inject = ['slots']
 
-const POLL_MS = 15_000
+/** Re-entering a row within this window reuses the status already shown. */
+const HOVER_MIN_GAP_MS = 5_000
 
 interface SlotsLike {
   inject(key: string, setup: () => () => void): void
@@ -45,14 +46,11 @@ export function apply(ctx: Context): void {
   const { slots } = ctx as unknown as { slots: SlotsLike }
   const store = createPushStore()
   const fetcher: Fetcher = (input, init) => fetch(input, init)
+  const refresher = createHoverRefresher(store, fetcher, HOVER_MIN_GAP_MS)
   let rows: ReturnType<typeof installRowButtons> | undefined
 
-  const refresh = async () => {
-    await refreshStatus(store, fetcher)
-    rows?.sync()
-  }
   const onPush = (workspaceId: string) => {
-    void runPush(store, fetcher, workspaceId).then(refresh)
+    void runPush(store, fetcher, workspaceId).then(() => { refresher.invalidate(workspaceId) })
   }
 
   ctx.effect(() => injectStyles(document), 'push: styles')
@@ -68,28 +66,17 @@ export function apply(ctx: Context): void {
 
   ctx.effect(() => {
     rows = installRowButtons(document, renderer, store.has)
+    // A workspace added after load is learned the first time its row is hovered.
+    const unsubscribe = store.subscribe(() => rows?.sync())
+    void refreshKnown(store, fetcher)
     return () => {
+      unsubscribe()
       rows?.dispose()
       rows = undefined
     }
   }, 'push: workspace row buttons')
 
-  ctx.effect(() => {
-    void refresh()
-    const timer = setInterval(() => {
-      if (document.visibilityState === 'visible') void refresh()
-    }, POLL_MS)
-    const onWake = () => {
-      if (document.visibilityState === 'visible') void refresh()
-    }
-    window.addEventListener('focus', onWake)
-    document.addEventListener('visibilitychange', onWake)
-    return () => {
-      clearInterval(timer)
-      window.removeEventListener('focus', onWake)
-      document.removeEventListener('visibilitychange', onWake)
-    }
-  }, 'push: status polling')
+  ctx.effect(() => watchRowHover(document, refresher.hovered), 'push: status on hover')
 
   slots.inject('shell.overlay', () => slots.register({
     name: 'shell.overlay',

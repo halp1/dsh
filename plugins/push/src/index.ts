@@ -4,8 +4,9 @@
  * Two routes on the composition's `webServer`, behind the `connection`
  * service's Host/Origin fence and browser login:
  *
- * - `GET  /push/status` answers, for every registered workspace, how many
- *   commits it has to push.
+ * - `GET  /push/status?workspace=<id>` answers how many commits that
+ *   workspace has to push. Without `workspace` it lists the registered
+ *   workspace ids and runs no git.
  * - `POST /push/run` with `{ workspaceId }` runs `git pull` then `git push`
  *   in that workspace.
  *
@@ -61,17 +62,24 @@ export function createRunGate() {
 export type WorkspaceStatus = PushStatus & { readonly workspaceId: string, readonly running: boolean }
 
 /**
- * Status for every registered workspace, read in parallel.
+ * The status response: one workspace's git status when `workspaceId` names a
+ * registered workspace, otherwise every workspace id with no git run at all.
  * @param registry - host workspace registry.
  * @param isRunning - whether a push is in flight for a workspace.
+ * @param workspaceId - the `workspace` query parameter, if any.
  * @param git - command runner.
+ * @returns undefined when `workspaceId` is not registered.
  */
-export async function statusAll(registry: RegistryLike, isRunning: (id: string) => boolean, git?: GitRunner): Promise<WorkspaceStatus[]> {
-  return Promise.all(registry.list().map(async (workspace) => ({
-    workspaceId: workspace.id,
-    running: isRunning(workspace.id),
-    ...(await pushStatus(workspace.path, git)),
-  })))
+export async function statusFor(
+  registry: RegistryLike,
+  isRunning: (id: string) => boolean,
+  workspaceId: string | null,
+  git?: GitRunner,
+): Promise<{ workspaces: readonly WorkspaceStatus[] } | { ids: readonly string[] } | undefined> {
+  if (workspaceId === null) return { ids: registry.list().map(workspace => workspace.id) }
+  const workspace = registry.list().find(entry => entry.id === workspaceId)
+  if (workspace === undefined) return undefined
+  return { workspaces: [{ workspaceId: workspace.id, running: isRunning(workspace.id), ...(await pushStatus(workspace.path, git)) }] }
 }
 
 /**
@@ -147,7 +155,10 @@ export function apply(ctx: Context): void {
     path: STATUS_PATH,
     handler: async (req, res) => {
       if (rejected(req, res) || !allowOnly(req, res, 'GET')) return
-      sendJson(res, 200, { workspaces: await statusAll(workspaceRegistry, gate.isRunning) })
+      const workspaceId = new URL(req.url ?? '/', 'http://x').searchParams.get('workspace')
+      const body = await statusFor(workspaceRegistry, gate.isRunning, workspaceId)
+      if (body === undefined) sendJson(res, 404, { message: 'unknown workspace' })
+      else sendJson(res, 200, body)
     },
   }), `push: GET ${STATUS_PATH}`)
 

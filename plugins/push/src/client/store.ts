@@ -1,7 +1,8 @@
 /**
- * Browser state: the last status per workspace, which pushes this tab has in
- * flight, and the notice on display. A tiny external store so every row's
- * button reads it through `useSyncExternalStore`.
+ * Browser state: which workspaces the host knows, the last status read for
+ * each, which pushes this tab has in flight, and the notice on display. A
+ * tiny external store so every row's button reads it through
+ * `useSyncExternalStore`.
  * @module
  */
 
@@ -20,6 +21,7 @@ export interface Notice {
 
 /** What one button renders. */
 export interface ButtonState {
+  /** Undefined until the row is first hovered. */
   readonly status: WorkspaceStatus | undefined
   /** A push from this tab, or one the host reports from another tab. */
   readonly running: boolean
@@ -29,9 +31,9 @@ export interface PushStore {
   subscribe(listener: () => void): () => void
   button(workspaceId: string): ButtonState
   notice(): Notice | null
-  /** Replace every status from one status response. */
-  setAll(statuses: readonly WorkspaceStatus[]): void
-  /** Replace one workspace's status. */
+  /** Replace the set of registered workspaces, dropping statuses of removed ones. */
+  setKnown(workspaceIds: readonly string[]): void
+  /** Record one workspace's status, registering it if it was unknown. */
   setOne(status: WorkspaceStatus): void
   setRunning(workspaceId: string, running: boolean): void
   has(workspaceId: string): boolean
@@ -44,6 +46,7 @@ const EMPTY: ButtonState = Object.freeze({ status: undefined, running: false })
 /** Create the store. */
 export function createPushStore(): PushStore {
   const listeners = new Set<() => void>()
+  const known = new Set<string>()
   const statuses = new Map<string, WorkspaceStatus>()
   const running = new Set<string>()
   /** Cached per-workspace snapshots, so unchanged rows keep their identity. */
@@ -68,24 +71,27 @@ export function createPushStore(): PushStore {
     },
     button: id => buttons.get(id) ?? EMPTY,
     notice: () => current,
-    setAll(list) {
-      const seen = new Set(list.map(status => status.workspaceId))
-      for (const id of [...statuses.keys()]) if (!seen.has(id)) statuses.delete(id)
-      for (const status of list) statuses.set(status.workspaceId, status)
-      let changed = false
-      for (const id of new Set([...buttons.keys(), ...seen])) changed = rebuild(id) || changed
+    setKnown(ids) {
+      const next = new Set(ids)
+      let changed = next.size !== known.size || [...next].some(id => !known.has(id))
+      for (const id of [...statuses.keys()]) if (!next.has(id)) statuses.delete(id)
+      known.clear()
+      for (const id of next) known.add(id)
+      for (const id of new Set([...buttons.keys(), ...next])) changed = rebuild(id) || changed
       if (changed) emit()
     },
     setOne(status) {
+      const added = !known.has(status.workspaceId)
+      known.add(status.workspaceId)
       statuses.set(status.workspaceId, status)
-      if (rebuild(status.workspaceId)) emit()
+      if (rebuild(status.workspaceId) || added) emit()
     },
     setRunning(id, value) {
       if (value) running.add(id)
       else running.delete(id)
       if (rebuild(id)) emit()
     },
-    has: id => statuses.has(id),
+    has: id => known.has(id),
     notify(tone, text) {
       current = { seq: ++seq, tone, text }
       emit()

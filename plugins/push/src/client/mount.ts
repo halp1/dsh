@@ -122,6 +122,28 @@ export function installRowButtons(root: ParentNode & Node, renderer: ButtonRende
   }
 }
 
+/**
+ * Report the workspace whose header row the pointer enters. One delegated
+ * listener serves every row, including rows the sidebar renders later.
+ * @param root - the document (or any subtree) to watch.
+ * @param onHover - called once per entry into a workspace header.
+ * @returns remover.
+ */
+export function watchRowHover(root: ParentNode & Node, onHover: (workspaceId: string) => void): () => void {
+  let current: Element | null = null
+  const listener = (event: Event) => {
+    const target = event.target as Node | null
+    const element = target?.nodeType === 1 ? target as Element : target?.parentElement
+    const row = element?.closest(ROW_SELECTOR) ?? null
+    if (row === current) return
+    current = row
+    const workspaceId = workspaceIdOf(row?.getAttribute('data-row-key') ?? null)
+    if (workspaceId !== undefined) onHover(workspaceId)
+  }
+  root.addEventListener('pointerover', listener)
+  return () => { root.removeEventListener('pointerover', listener) }
+}
+
 /** A change inside a button, or a host element being placed or moved. */
 function isOwn(record: MutationRecord): boolean {
   if (insideHost(record.target)) return true
