@@ -17,14 +17,14 @@ test('add, save and switch accounts without overwriting an existing key or stori
  const render=()=>{cursor=0;return renderPanel({scope,view:'page',useRemoteAccess:()=>true});};
  function nodes(v){return v&&typeof v==='object'?[v,...(v.children??[]).flatMap(nodes)]:[];}
  const find=(tree,p)=>{const hit=nodes(tree).find(p);assert.ok(hit,'UI element exists');return hit;};
- let tree=render();find(tree,n=>n.type==='button'&&n.children.includes('添加账号')).props.onClick();
- tree=render();find(tree,n=>n.type==='input'&&n.props.value==='新账号').props.onChange({target:{value:'备用 API'}});
+ let tree=render();find(tree,n=>n.type==='button'&&n.children.includes('Add account')).props.onClick();
+ tree=render();find(tree,n=>n.type==='input'&&n.props.value==='New account').props.onChange({target:{value:'Backup API'}});
  tree=render();find(tree,n=>n.type==='input'&&n.props.type==='password').props.onChange({target:{value:'fake-test-key'}});
  tree=render();await tree.props.onSubmit({preventDefault(){}});
  assert.equal(writes.length,1);assert.notEqual(writes[0].ref,'CURSOR_API_KEY');
  assert.equal(state.value.providers.cursor.accounts.length,2);assert.equal(state.value.providers.cursor.accounts[0].apiKeyEnv,'CURSOR_API_KEY');
  assert.ok(!JSON.stringify(state.value).includes('fake-test-key'));
- tree=render();const menu=find(tree,n=>n.props.anchor?.props['aria-label']==='选择配置账号');
+ tree=render();const menu=find(tree,n=>n.props.anchor?.props['aria-label']==='Select account to configure');
  assert.equal(menu.props.portal,true);assert.ok(!nodes(tree).some(n=>n.type==='select'));
  menu.props.onSelect('CURSOR_API_KEY');
  tree=render();await tree.props.onSubmit({preventDefault(){}});

@@ -131,7 +131,7 @@ export function createLocalReader(query, clock = Date.now, {loadCache = () => nu
           scannedSessions: records.length - skippedSessions, skippedSessions, checkedAt: nowTs, error: null, scanning: false};
         cached = {cycle, checkedAt: nowTs, data};
         return data;
-      })().catch(() => ({error: 'DSH 历史统计暂时不可用', checkedAt: clock(), scanning: false})).finally(() => {pending = undefined;});
+      })().catch(() => ({error: 'DSH history stats are unavailable', checkedAt: clock(), scanning: false})).finally(() => {pending = undefined;});
       return pending;
     },
     peek(account) {

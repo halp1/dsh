@@ -2,12 +2,12 @@ export const name = 'cursor-manual-compaction';
 export const inject = ['commands', 'compaction'];
 
 const failures = new Map([
-  ['busy', '当前会话有任务在运行，请等它结束后再压缩。'],
-  ['cancelled', '已取消压缩。'],
-  ['changed', '压缩期间会话历史发生变化，请重新执行 /compact。'],
-  ['summary', '没有生成可用的压缩摘要，请查看会话日志。'],
-  ['commit', '摘要替换未完成，请检查当前会话。'],
-  ['persistence', '摘要已生成，但会话保存失败。'],
+  ['busy', 'A task is running in this session. Wait for it to finish before compacting.'],
+  ['cancelled', 'Compaction cancelled.'],
+  ['changed', 'Session history changed during compaction. Run /compact again.'],
+  ['summary', 'No usable compaction summary was generated. Check the session log.'],
+  ['commit', 'Summary replacement did not finish. Check the current session.'],
+  ['persistence', 'Summary generated, but saving the session failed.'],
 ]);
 const success = text => ({ kind: 'success', text });
 const failure = text => ({ kind: 'error', text });
@@ -23,13 +23,13 @@ export function apply(ctx) {
     const session = agent.session;
     const previous = active.get(session);
     if (input === 'cancel') {
-      if (!previous) return failure('当前会话没有正在运行的手动压缩。');
-      if (previous.ended()) return failure('压缩已结束，正在保存结果。');
+      if (!previous) return failure('No manual compaction is running in this session.');
+      if (previous.ended()) return failure('Compaction finished, saving results.');
       previous.controller.abort();
-      return success('已请求取消压缩。');
+      return success('Cancelling compaction.');
     }
-    if (input) return failure('用法：/compact 或 /compact cancel');
-    if (previous) return failure('当前会话已在压缩。可使用 /compact cancel 取消。');
+    if (input) return failure('Usage: /compact or /compact cancel');
+    if (previous) return failure('This session is already compacting. Use /compact cancel to stop it.');
 
     const controller = new AbortController();
     const background = AbortSignal.any([controller.signal, lifetime.signal]);
@@ -59,21 +59,21 @@ export function apply(ctx) {
         }
         const result = await pending;
         return result === null
-          ? success('当前没有可压缩的历史。')
-          : { ...success('已完成压缩。'), sourceEventSeq: result.summarySeq };
+          ? success('No history to compact.')
+          : { ...success('Compaction complete.'), sourceEventSeq: result.summarySeq };
       } catch (error) {
         const message = background.aborted ? failures.get('cancelled') :
           error?.name === 'ManualCompactionError' ? failures.get(error.code) : undefined;
         if (error?.code === 'persistence' || started && !job.ended()) {
-          ctx.logger.warn('手动压缩结束：' + (message ?? '未能记录压缩结果。'));
+          ctx.logger.warn('Manual compaction ended: ' + (message ?? 'Could not record the compaction result.'));
         }
-        return failure(message ?? '手动压缩失败，请查看会话日志。');
+        return failure(message ?? 'Manual compaction failed. Check the session log.');
       } finally {
         active.delete(session);
       }
     };
     job.done = run();
-    return started ? success('已开始后台压缩。进度见输入框下方，可用 /compact cancel 取消。') : job.done;
+    return started ? success('Compacting in the background. Progress shows below the input, and /compact cancel stops it.') : job.done;
   }
 
   ctx.effect(function* () {
@@ -84,7 +84,7 @@ export function apply(ctx) {
     yield ctx.commands.register({
       definitionId: 'dsh-cursor-integration/manual-compaction',
       name: 'compact',
-      description: '在后台压缩会话历史',
+      description: 'Compact session history in the background',
       input: { hint: '[cancel]' },
       handler,
     });

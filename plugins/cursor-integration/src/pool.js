@@ -132,7 +132,7 @@ export function createPool({accounts,resolve,catalog,now=()=>new Date(),interval
       const live=snapshot?.byId.get(meta.id);
       if(live)return live;
       const cached=cachedAccounts.get(meta.id);
-      if(cached)return {...meta,keyHint:meta.keyHint??'已缓存',account:cached};
+      if(cached)return {...meta,keyHint:meta.keyHint??'Cached',account:cached};
       return placeholder(meta);
     });
     return {accounts:rows,totals:snapshot?.totals??(rows.some(row=>row.account.status==='ready')?totals(rows):[])};
@@ -184,7 +184,7 @@ export function createPool({accounts,resolve,catalog,now=()=>new Date(),interval
       if(!best) continue;
       const plan=meter(best,category), usage=meter(best,'onDemand');
       const demand=!(plan && plan.percent<100);
-      const note=!demand?'':!usage?'个人按需用量未知。':usage.percent>=progress.percent?'已达今日软上限，继续使用占比最低的可用账号。':'';
+      const note=!demand?'':!usage?'On-demand usage unknown.':usage.percent>=progress.percent?'Reached today\'s soft limit. Using the available account with the lowest usage.':'';
       byModel.set(id,{...candidates.get(best.id),note,demand,cycle:progress.cycle});
     }
     const nextDefaults=Object.fromEntries([...byModel].map(([id,choice])=>[id,choice.ref]));
@@ -193,7 +193,7 @@ export function createPool({accounts,resolve,catalog,now=()=>new Date(),interval
         saveDefaults(nextDefaults);
         saved=nextDefaults;
       } catch {
-        warning='无法保存下次启动的默认账号。';
+        warning='Could not save the default account for next launch.';
       }
     }
     const updatedAt=now().getTime();
@@ -239,7 +239,7 @@ export function createPool({accounts,resolve,catalog,now=()=>new Date(),interval
       const missing=rows.some(row=>!snapshot?.byId.has(row.id)&&!cachedAccounts.has(row.id));
       const elapsed=now().getTime()-lastAttempt;
       const due=!lastAttempt||elapsed<0||elapsed>=minutes()*60000;
-      try {if(missing||due) await refresh();} catch {warning='后台刷新失败，继续使用已有结果。';}
+      try {if(missing||due) await refresh();} catch {warning='Background refresh failed. Using existing results.';}
       if(!stopped){timer=setTimeout(tick,Math.min(60000,Math.max(1,lastAttempt+minutes()*60000-now().getTime())));timer.unref?.();}
     };
     void tick();
@@ -252,10 +252,10 @@ export function createPool({accounts,resolve,catalog,now=()=>new Date(),interval
     const id=model.split('@')[0];
     const best=snapshot?.byModel.get(id);
     const ref=pinned??plannedRef(id);
-    if(!ref||!entries.some(row=>row.id===ref)) throw new ProviderError('MISSING_CREDENTIAL','当前账号密钥已移除。');
+    if(!ref||!entries.some(row=>row.id===ref)) throw new ProviderError('MISSING_CREDENTIAL','The current account key was removed.');
     const key=await resolve(ref);
-    if(!key) throw new ProviderError('MISSING_CREDENTIAL','当前账号尚未保存密钥。');
-    if(!pinned&&!preview&&!manual){selected=ref;warning=best?.note??(cachedAccounts.has(ref)?'':'暂用当前账号，等待后台更新账号池。');if(best?.demand)sticky.set(id,{ref,cycle:best.cycle});else sticky.delete(id);}
+    if(!key) throw new ProviderError('MISSING_CREDENTIAL','The current account has no saved key.');
+    if(!pinned&&!preview&&!manual){selected=ref;warning=best?.note??(cachedAccounts.has(ref)?'':'Using the current account until the account pool refreshes.');if(best?.demand)sticky.set(id,{ref,cycle:best.cycle});else sticky.delete(id);}
     if(sessionId&&!preview){sessions.delete(sessionId);sessions.set(sessionId,{ref,model:id,time:now().getTime()});if(sessions.size>512)sessions.delete(sessions.keys().next().value);}
     const cached=snapshot?.candidates.get(ref);
     return {ref,key,models:cached?.key===key?cached.models:undefined};
@@ -284,7 +284,7 @@ export function createPool({accounts,resolve,catalog,now=()=>new Date(),interval
       signal?.throwIfAborted();
       if(!key) continue;
       selected=ref;
-      warning='已自动切换至备用可用账号。';
+      warning='Switched to an available backup account.';
       if(sessionId){sessions.delete(sessionId);sessions.set(sessionId,{ref,model:id,time:now().getTime()});if(sessions.size>512)sessions.delete(sessions.keys().next().value);}
       const cached=snapshot?.candidates.get(ref);
       return {ref,key,models:cached?.key===key?cached.models:undefined};

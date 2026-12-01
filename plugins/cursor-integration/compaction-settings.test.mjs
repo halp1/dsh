@@ -26,7 +26,7 @@ test('non-volatile native configuration uses ConfigEditor and preserves other fi
  assert.equal(control.get().thresholdRatio,0.7);
  assert.equal((await control.set(0.55)).thresholdRatio,0.55);
  assert.equal(config.retainRatio,0.16);assert.equal(config.modelPolicies[0].thresholdRatio,0.9);
- assert.match((await control.set(0.1)).error,/保留比例/);assert.equal(config.thresholdRatio,0.55);
+ assert.match((await control.set(0.1)).error,/retain ratio/);assert.equal(config.thresholdRatio,0.55);
  assert.ok((await control.set(1.1)).error);assert.equal(writes,1);
  assert.equal(compactionSettings(undefined).get().available,false);
 });

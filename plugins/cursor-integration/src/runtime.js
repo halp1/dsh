@@ -83,13 +83,13 @@ export class RuntimeSession {
     this.retryBudgetExceeded=true;
     clearTimeout(this.retryBudgetTimer);
     this.retryBudgetTimer=undefined;
-    this.path('自动重连超时止损');
+    this.path('Auto-reconnect stopped: retry budget exceeded');
     this.controller.abort();
   }
   onSdkRetry() {
     if (this.closed || this.controller.signal.aborted) return;
     this.consecutiveRetries++;
-    this.path('连接波动，正在第 '+this.consecutiveRetries+' 次自动重连…');
+    this.path('Connection unstable, auto-reconnect attempt '+this.consecutiveRetries+'…');
     const limit=this.transport.maxConsecutiveSdkRetries;
     if (Number.isFinite(limit)&&limit>0&&this.consecutiveRetries>limit) {
       this.tripRetryBudget();
@@ -109,7 +109,7 @@ export class RuntimeSession {
     clearTimeout(this.retryBudgetTimer);
     this.retryBudgetTimer=undefined;
     this.retryWindowStartedAt=undefined;
-    if (this.consecutiveRetries>0) this.path('已重新建立连接，等待模型响应…');
+    if (this.consecutiveRetries>0) this.path('Reconnected, waiting for model response…');
   }
   async allocate() {
     if (this.transport.checkpointRoot && this.sessionId && !this.request.purpose) {
@@ -148,7 +148,7 @@ export class RuntimeSession {
     timing('sdkLoadMs',start);
     start=performance.now();
     if (this.saved) {
-      this.path('正在恢复检查点');
+      this.path('Restoring checkpoint');
       try {
         this.agent=await bounded(()=>sdk.Agent.resume(this.saved.agentId,this.sdkOptions(sdk)),{
           ...this.options(),lateCleanup:agent=>agent[Symbol.asyncDispose](),
@@ -162,18 +162,18 @@ export class RuntimeSession {
         const transient=facts.some(value=>value==='HTTP 429'||value==='RateLimitError'||/^HTTP 5/.test(value)) ||
           describeNetworkFailure(error,'Cursor Agent.resume');
         if (transient) {
-          this.path('恢复暂时失败，检查点已保留');
+          this.path('Restore failed temporarily, checkpoint kept');
           throw new ProviderError(facts.includes('HTTP 429')?'CURSOR_RATE_LIMITED':'CURSOR_RESUME_FAILED',
             'Cursor Agent.resume failed ('+facts.join(', ')+')');
         }
         this.checkpoint=undefined;
-        this.reason='SDK 无法恢复原检查点';
+        this.reason='SDK could not restore the checkpoint';
         await removeDirectory(this.directory,this.transport.onCleanupDeferred);
         await this.allocate();
       }
       if (this.agent) {
         this.checkpoint=undefined;
-        this.path('已从检查点恢复');
+        this.path('Restored from checkpoint');
         this.prompt=this.incremental(stableHistory(this.request.messages).slice(this.saved.committedLength),true);
         timing('sdkResumeMs',start);
       }
@@ -182,7 +182,7 @@ export class RuntimeSession {
     if (this.agent) return;
     const rebuilding=this.sessionId && !this.request.purpose &&
       this.request.messages.some(m=>['assistant','tool'].includes(m.role));
-    this.path(rebuilding?'正在重建 · '+this.reason:'正在新建会话');
+    this.path(rebuilding?'Rebuilding: '+this.reason:'Starting new session');
     const directory=this.directory;
     try {
       this.agent=await bounded(()=>sdk.Agent.create(this.sdkOptions(sdk)),{
@@ -194,13 +194,13 @@ export class RuntimeSession {
     } catch(error) {
       if (error instanceof ProviderError || this.controller.signal.aborted) throw error;
       const facts=sdkCreateDiagnostic(error);
-      this.path((rebuilding?'重建失败 · ':'新建失败 · ')+facts.join(', '));
+      this.path((rebuilding?'Rebuild failed: ':'New session failed: ')+facts.join(', '));
       throw Object.assign(new ProviderError(facts.includes('HTTP 429')?'CURSOR_RATE_LIMITED':
         describeNetworkFailure(error,'Cursor Agent.create')?.code ?? 'CURSOR_SDK_ERROR',
       'Cursor Agent.create failed ('+facts.join(', ')+')'), {cause:error});
     }
     timing('sdkCreateMs',start);
-    this.path(rebuilding?'本轮按历史重建 · '+this.reason:'本轮新建会话');
+    this.path(rebuilding?'Rebuilt from history this turn: '+this.reason:'New session this turn');
   }
   incremental(messages,stable=false) {
     const suffix=stable?stableHistory(messages):messages;
@@ -223,7 +223,7 @@ export class RuntimeSession {
     this.queue=[];
     this.token=undefined;
     this.prompt=this.incremental(suffix);
-    this.path('复用当前会话');
+    this.path('Reusing current session');
     this.launch();
   }
   launch() {

@@ -111,7 +111,7 @@ test('usage cache persists sanitized quota and skips immediate startup fetch wit
   let savedCache=null;
   let reads=0;
   const rows=[{
-    id:'k1',label:'主账号',active:true,keyHint:'••••1234',
+    id:'k1',label:'Main account',active:true,keyHint:'••••1234',
     account:{
       status:'ready',error:null,checkedAt:clock,fetchedAt:clock,
       secretToken:'should-not-persist',
@@ -119,15 +119,15 @@ test('usage cache persists sanitized quota and skips immediate startup fetch wit
         membership:'pro',periodStart:'2026-11-23T00:00:00.000Z',periodEnd:'2026-12-23T00:00:00.000Z',
         raw:{secret:true},
         meters:[
-          {key:'auto',label:'Cursor 模型',unit:'percent',used:10,limit:100,remaining:90,percent:10,extra:'strip'},
-          {key:'api',label:'其它模型',unit:'percent',used:40,limit:100,remaining:60,percent:40},
-          {key:'onDemand',label:'按量付费',unit:'usd',used:2.5,limit:20,remaining:17.5,percent:12.5},
+          {key:'auto',label:'Cursor models',unit:'percent',used:10,limit:100,remaining:90,percent:10,extra:'strip'},
+          {key:'api',label:'External models',unit:'percent',used:40,limit:100,remaining:60,percent:40},
+          {key:'onDemand',label:'On-demand',unit:'usd',used:2.5,limit:20,remaining:17.5,percent:12.5},
         ],
       },
     },
   }];
   const pool=createPool({
-    accounts:{list:()=>[{id:'k1',label:'主账号',active:true}],all:async()=>{reads++;return {accounts:rows};}},
+    accounts:{list:()=>[{id:'k1',label:'Main account',active:true}],all:async()=>{reads++;return {accounts:rows};}},
     resolve:async()=>'k1',
     catalog:async()=>[{id:'claude'}],
     now:()=>new Date(clock),
@@ -147,7 +147,7 @@ test('usage cache persists sanitized quota and skips immediate startup fetch wit
   clock+=120_000;
   let coldReads=0;
   const restarted=createPool({
-    accounts:{list:()=>[{id:'k1',label:'主账号',active:true}],all:async()=>{coldReads++;return {accounts:rows};}},
+    accounts:{list:()=>[{id:'k1',label:'Main account',active:true}],all:async()=>{coldReads++;return {accounts:rows};}},
     resolve:async()=>'k1',
     catalog:async()=>[{id:'claude'}],
     now:()=>new Date(clock),
@@ -172,7 +172,7 @@ test('usage cache triggers immediate startup fetch when stale, missing a new acc
     fetchedAt,
     data:{
       membership:'pro',periodStart:'2026-11-23T00:00:00.000Z',periodEnd:'2026-12-23T00:00:00.000Z',
-      meters:[{key:'api',label:'其它模型',unit:'percent',used:20,limit:100,remaining:80,percent:20}],
+      meters:[{key:'api',label:'External models',unit:'percent',used:20,limit:100,remaining:80,percent:20}],
     },
   });
   const makePool=({accountsList,cache,minutes=5})=>{
@@ -231,15 +231,15 @@ test('offline error during refresh preserves disk-cached quota data without over
         fetchedAt:oldTs,
         data:{
           membership:'pro',periodStart:'2026-11-23T00:00:00.000Z',periodEnd:'2026-12-23T00:00:00.000Z',
-          meters:[{key:'api',label:'其它模型',unit:'percent',used:55,limit:100,remaining:45,percent:55}],
+          meters:[{key:'api',label:'External models',unit:'percent',used:55,limit:100,remaining:45,percent:55}],
         },
       },
     },
   };
   const pool=createPool({
     accounts:{
-      list:()=>[{id:'k1',label:'主账号',active:true}],
-      all:async()=>({accounts:[{id:'k1',label:'主账号',active:true,account:{status:'error',error:'用量查询暂时失败',data:null,checkedAt:nowTs,fetchedAt:null}}]}),
+      list:()=>[{id:'k1',label:'Main account',active:true}],
+      all:async()=>({accounts:[{id:'k1',label:'Main account',active:true,account:{status:'error',error:'Usage lookup failed',data:null,checkedAt:nowTs,fetchedAt:null}}]}),
     },
     resolve:async()=>'k1',
     catalog:async()=>[{id:'claude'}],
@@ -251,7 +251,7 @@ test('offline error during refresh preserves disk-cached quota data without over
   assert.equal(savedCount,0);
   const acc=pool.view().accounts[0].account;
   assert.equal(acc.status,'error');
-  assert.equal(acc.error,'用量查询暂时失败');
+  assert.equal(acc.error,'Usage lookup failed');
   assert.equal(acc.fetchedAt,oldTs);
   assert.equal(acc.data.meters[0].percent,55);
   assert.equal((await pool.route('claude')).ref,'k1');
@@ -270,7 +270,7 @@ test('sanitizeUsageCache rejects malformed inputs and strips unknown properties'
         fetchedAt:90,apiKey:'secret',
         data:{
           membership:'pro',periodStart:'2026-11-01',periodEnd:'2026-12-01',secretField:'bad',
-          meters:[{key:'api',label:'其它模型',unit:'percent',used:10,limit:100,remaining:90,percent:10,token:'leak'}],
+          meters:[{key:'api',label:'External models',unit:'percent',used:10,limit:100,remaining:90,percent:10,token:'leak'}],
         },
       },
     },
@@ -282,7 +282,7 @@ test('sanitizeUsageCache rejects malformed inputs and strips unknown properties'
         fetchedAt:90,
         data:{
           membership:'pro',periodStart:'2026-11-01',periodEnd:'2026-12-01',
-          meters:[{key:'api',label:'其它模型',unit:'percent',used:10,limit:100,remaining:90,percent:10}],
+          meters:[{key:'api',label:'External models',unit:'percent',used:10,limit:100,remaining:90,percent:10}],
         },
       },
     },

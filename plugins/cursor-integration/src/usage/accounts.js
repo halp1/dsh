@@ -7,10 +7,10 @@ export function createAccountsReader({describe, resolve, createReader, fallbackR
     const profile = describe().find(item => item.ns === 'cursor-integration')?.value?.providers?.cursor;
     const activeId = profile?.apiKeyEnv || fallbackRef;
     const rows = [...(Array.isArray(profile?.accounts) ? profile.accounts : [])];
-    if (!rows.some(row => row.apiKeyEnv === activeId)) rows.unshift({apiKeyEnv:activeId,label:'默认 API'});
+    if (!rows.some(row => row.apiKeyEnv === activeId)) rows.unshift({apiKeyEnv:activeId,label:'Default API'});
     const seen = new Set();
     return rows.filter(row => typeof row.apiKeyEnv === 'string' && row.apiKeyEnv && !seen.has(row.apiKeyEnv) && seen.add(row.apiKeyEnv))
-      .map(row => ({id:row.apiKeyEnv,label:typeof row.label === 'string' && row.label.trim() ? row.label.trim() : '未命名 API',active:row.apiKeyEnv === activeId}));
+      .map(row => ({id:row.apiKeyEnv,label:typeof row.label === 'string' && row.label.trim() ? row.label.trim() : 'Untitled API',active:row.apiKeyEnv === activeId}));
   }
   async function prepare(meta) {
     let key;
@@ -29,7 +29,7 @@ export function createAccountsReader({describe, resolve, createReader, fallbackR
     if (!preparing.has(meta.id)) preparing.set(meta.id,prepare(meta).finally(()=>preparing.delete(meta.id)));
     const entry = await preparing.get(meta.id);
     const account = await entry.reader.get({force});
-    return {...meta,keyHint:typeof entry.key === 'string' && entry.key.length >= 8 ? '••••' + entry.key.slice(-4) : '未配置',account};
+    return {...meta,keyHint:typeof entry.key === 'string' && entry.key.length >= 8 ? '••••' + entry.key.slice(-4) : 'Not configured',account};
   }
   async function prune(rows) {
     const ids = new Set(rows.map(row=>row.id));
@@ -49,7 +49,7 @@ export function createAccountsReader({describe, resolve, createReader, fallbackR
         const worker = async()=>{while (next < rows.length) {
           const index = next++;
           try {results[index] = await read(rows[index],force);} catch {
-            results[index] = {...rows[index],keyHint:'未读取',account:{status:'error',error:'此密钥的用量查询失败，请重试。',data:null,checkedAt:Date.now(),fetchedAt:null}};
+            results[index] = {...rows[index],keyHint:'Not read',account:{status:'error',error:'Usage lookup for this key failed. Retry.',data:null,checkedAt:Date.now(),fetchedAt:null}};
           }
         }};
         await Promise.all(Array.from({length:Math.min(2,rows.length)},worker));

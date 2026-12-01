@@ -243,9 +243,9 @@ test('retry budget guard aborts consecutive retries without progress and resets 
   try {
     await assert.rejects(read(tripped,{apiKey:'fixture',sessionId:'s1',model:{id:'m'},messages:[user('work')],prompt:'work'}),
       {code:'CURSOR_RETRY_EXHAUSTED'});
-    assert.ok(paths.includes('连接波动，正在第 1 次自动重连…'));
-    assert.ok(paths.includes('连接波动，正在第 3 次自动重连…'));
-    assert.ok(paths.includes('自动重连超时止损'));
+    assert.ok(paths.includes('Connection unstable, auto-reconnect attempt 1…'));
+    assert.ok(paths.includes('Connection unstable, auto-reconnect attempt 3…'));
+    assert.ok(paths.includes('Auto-reconnect stopped: retry budget exceeded'));
   } finally {await tripped.close();}
 
   const resetOnProgress=new CursorTransport({
@@ -334,7 +334,7 @@ test('HTTP 200 response headers pause the retry window timer while still boundin
   try {
     const events=await read(healthyWait,{apiKey:'fixture',sessionId:'s-h200',model:{id:'m'},messages:[user('work')],prompt:'work'});
     assert.ok(events.some(e=>e.type==='text'&&e.text==='done'));
-    assert.ok(paths.includes('已重新建立连接，等待模型响应…'));
+    assert.ok(paths.includes('Reconnected, waiting for model response…'));
   } finally {await healthyWait.close();}
 
   const resetLoop=new CursorTransport({
@@ -390,7 +390,7 @@ test('mid-turn model or tool configuration changes rebuild smoothly from saved h
     assert.equal(seen.tools,1);
     assert.equal(seen.disposes,1);
     assert.deepEqual(seen.models,['model-a','model-b']);
-    assert.ok(paths.includes('配置已变化，按已保存历史重建'));
+    assert.ok(paths.includes('Configuration changed, rebuilt from saved history'));
     assert.match(seen.prompts[1],/Do not repeat completed tool calls/);
   } finally {await transport.close();}
 });

@@ -5,12 +5,12 @@ export function createRouteChecks({list, select, probe, proxyEnabled, load=()=>(
   let rows = Array.isArray(saved.rows)?saved.rows:[], controller, running = false, error = '';
   const fallback = proxyEnabled ? 'proxy' : 'direct';
   function preferred(ref, model) {
-    return results.get(JSON.stringify([ref,model.split('@')[0]]))?.direct === '成功' ? 'direct' : fallback;
+    return results.get(JSON.stringify([ref,model.split('@')[0]]))?.direct === 'OK' ? 'direct' : fallback;
   }
   function status() {return {running,error,rows:rows.map(row=>({...row})),fallback};}
   async function run(signal) {
     const models = await list(signal);
-    rows = [...new Set(models)].map(id=>({id,direct:'待检测',proxy:proxyEnabled?'待检测':'未配置',preferred:fallback}));
+    rows = [...new Set(models)].map(id=>({id,direct:'Pending',proxy:proxyEnabled?'Pending':'Not configured',preferred:fallback}));
     for (const row of rows) {
       if (signal.aborted) break;
       try {
@@ -18,22 +18,22 @@ export function createRouteChecks({list, select, probe, proxyEnabled, load=()=>(
         row.label=account.label;
         for (const mode of (proxyEnabled?['direct','proxy']:['direct'])) {
           if (signal.aborted) return;
-          row[mode]='检测中';
+          row[mode]='Checking';
           try {
             await probe(mode,row.id,account,AbortSignal.any([signal,AbortSignal.timeout(45000)]));
-            row[mode]='成功';
-          } catch (failure) {row[mode]=signal.aborted?'已停止':failure.name==='TimeoutError'?'超时':'失败';}
+            row[mode]='OK';
+          } catch (failure) {row[mode]=signal.aborted?'Stopped':failure.name==='TimeoutError'?'Timed out':'Failed';}
         }
         if(!signal.aborted){results.set(JSON.stringify([account.ref,row.id]),{direct:row.direct,proxy:row.proxy});row.preferred=preferred(account.ref,row.id);}
-      } catch {row.direct='无法取得账号';if(proxyEnabled) row.proxy='未检测';}
+      } catch {row.direct='No account';if(proxyEnabled) row.proxy='Not checked';}
     }
   }
   function start() {
     if (!running) {
       running=true;error='';rows=[];controller=new AbortController();
-      void run(controller.signal).catch(()=>{error='读取模型目录失败，请检查账号与网络。';}).finally(()=>{
-        running=false;for(const row of rows) for(const mode of ['direct','proxy']) if(['待检测','检测中'].includes(row[mode]))row[mode]='已停止';
-        try {save({rows,results:[...results]});} catch {error='检测结果仅在本次运行中生效，保存失败。';}
+      void run(controller.signal).catch(()=>{error='Could not load the model catalog. Check your account and network.';}).finally(()=>{
+        running=false;for(const row of rows) for(const mode of ['direct','proxy']) if(['Pending','Checking'].includes(row[mode]))row[mode]='Stopped';
+        try {save({rows,results:[...results]});} catch {error='Could not save check results. They apply to this run only.';}
       });
     }
     return status();

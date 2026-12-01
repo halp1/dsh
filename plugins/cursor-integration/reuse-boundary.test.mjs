@@ -25,7 +25,7 @@ test('historical image permits text-only follow-up reuse; a new image still rebu
   await f.run(t,[image]);const history=[image,msg('assistant','answer'),msg('user','new text')];
   await f.run(t,history);assert.equal(f.seen.creates,1);assert.ok(!f.seen.prompts[1].includes('attachmentId'));
   await f.run(t,[...history,msg('assistant','answer'),image]);assert.equal(f.seen.creates,2);
-  assert.ok(f.seen.paths.some(s=>s.includes('新增消息含图片')));
+  assert.ok(f.seen.paths.some(s=>s.includes('New messages contain images')));
  }finally{await t.close();}
 });
 for(const restart of [false,true])test('summary replacement rejects old '+(restart?'disk checkpoint':'idle agent')+' and sends only retained history',async()=>{
@@ -44,6 +44,6 @@ test('credential and model changes continue to force separate agents',async()=>{
   const first=[msg('user','one')];await f.run(t,first);
   const next=[...first,msg('assistant','answer'),msg('user','two')];await f.run(t,next,{apiKey:'other'});
   await f.run(t,[...next,msg('assistant','answer'),msg('user','three')],{apiKey:'other',model:{id:'different'}});
-  assert.equal(f.seen.creates,3);assert.ok(f.seen.paths.some(s=>s.includes('账号、模型')));
+  assert.equal(f.seen.creates,3);assert.ok(f.seen.paths.some(s=>s.includes('Account, model')));
  }finally{await t.close();}
 });

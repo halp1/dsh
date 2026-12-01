@@ -127,13 +127,13 @@ export function describeCatalogFailure(error) {
     if (network) return network;
     const status = current.status;
     const code = current.code;
-    if ([401,403].includes(status) || ['unauthenticated','permission_denied'].includes(code)) return new ProviderError('CURSOR_AUTH_FAILED', 'Cursor 认证失败或账号无权限，请检查 API Key。');
-    if (status === 429 || code === 'resource_exhausted') return new ProviderError('CURSOR_RATE_LIMITED', 'Cursor 查询被限流或额度受限，请稍后重试并核对账号用量。');
-    if (status === 408 || code === 'deadline_exceeded') return new ProviderError('CURSOR_NETWORK_TIMEOUT', 'Cursor 模型列表查询超时，请检查代理后重试。');
-    if (Number.isInteger(status) && status >= 500 && status <= 599 || ['unavailable','internal'].includes(code)) return new ProviderError('CURSOR_SERVICE_FAILED', 'Cursor 模型列表服务暂时异常，请稍后重试。');
-    if (['invalid_argument','not_found','failed_precondition'].includes(code)) return new ProviderError('CURSOR_CATALOG_REJECTED', 'Cursor 拒绝了模型列表请求，请核对账号权限或 SDK 兼容性。');
+    if ([401,403].includes(status) || ['unauthenticated','permission_denied'].includes(code)) return new ProviderError('CURSOR_AUTH_FAILED', 'Cursor authentication failed or the account lacks permission. Check the API key.');
+    if (status === 429 || code === 'resource_exhausted') return new ProviderError('CURSOR_RATE_LIMITED', 'Cursor rate limited the request or the quota is exhausted. Try again later and check account usage.');
+    if (status === 408 || code === 'deadline_exceeded') return new ProviderError('CURSOR_NETWORK_TIMEOUT', 'Cursor model list request timed out. Check the proxy and try again.');
+    if (Number.isInteger(status) && status >= 500 && status <= 599 || ['unavailable','internal'].includes(code)) return new ProviderError('CURSOR_SERVICE_FAILED', 'Cursor model list service is temporarily unavailable. Try again later.');
+    if (['invalid_argument','not_found','failed_precondition'].includes(code)) return new ProviderError('CURSOR_CATALOG_REJECTED', 'Cursor rejected the model list request. Check account permissions or SDK compatibility.');
   }
-  return new ProviderError('CURSOR_CATALOG_FAILED', 'Cursor 模型列表查询失败，无法识别上游错误类别；未记录凭据或原始响应。');
+  return new ProviderError('CURSOR_CATALOG_FAILED', 'Cursor model list request failed with an unrecognized upstream error. Credentials and raw responses were not logged.');
 }
 
 function networkCode(error) {
@@ -197,7 +197,7 @@ export function describeRunFailure(error, status) {
     return new ProviderError('CURSOR_CONNECTION_STALLED', 'Cursor model stream stalled while streaming. Completed tool actions must not be replayed automatically.', recognized);
   }
   if (has(rateLimitFacts)) return new ProviderError('CURSOR_RATE_LIMITED', 'Cursor model stream rate limited or quota exceeded' + suffix + '.', recognized);
-  if (has(contentPolicyFacts)) return new ProviderError('CURSOR_CONTENT_POLICY', 'Cursor 上游模型基于内容安全策略拒绝了本次请求' + suffix + '。可切换模型或调整内容后重试。', recognized);
+  if (has(contentPolicyFacts)) return new ProviderError('CURSOR_CONTENT_POLICY', 'The upstream Cursor model refused this request under its content policy' + suffix + '. Switch models or adjust the content and try again.', recognized);
   if (has(authFacts)) return new ProviderError('CURSOR_AUTH_FAILED', 'Cursor authentication or permission check failed' + suffix + '.', recognized);
   if (has(contextLimitFacts)) return new ProviderError('CURSOR_CONTEXT_TOO_LONG', 'Cursor request exceeded context or payload limits' + suffix + '.', recognized);
   if (has(runTimeoutFacts)) return new ProviderError('CURSOR_NETWORK_TIMEOUT', 'Cursor model stream timed out' + suffix + '. Check the Cursor proxy connection and try again.', recognized);

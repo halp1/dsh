@@ -63,7 +63,7 @@ test('completed turn survives process exit without transport.close, then resumes
   }
   run('create');
   await sweep(root);
-  assert.match(run('resume'),/已从检查点恢复/);
+  assert.match(run('resume'),/Restored from checkpoint/);
 });
 
 test('a live idle agent owns its sealed state; a transient resume rejection preserves it',async t=>{
@@ -80,5 +80,5 @@ test('a live idle agent owns its sealed state; a transient resume rejection pres
   const second=transport();await assert.rejects(()=>send(second),{code:'CURSOR_RATE_LIMITED'});await second.close();
   const third=transport();await send(third);await third.close();
   assert.equal(creates,1);assert.equal(resumes,2);
-  assert.ok(labels.includes('已从检查点恢复'));
+  assert.ok(labels.includes('Restored from checkpoint'));
 });

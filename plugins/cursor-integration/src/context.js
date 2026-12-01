@@ -69,11 +69,11 @@ export function createCompactionStatus(z) {
       if(event.type==='compaction/prune')return {...state,pruned:time,prunedTokens:Number.isFinite(data.shadowedTokenCount)?data.shadowedTokenCount:null};
       if(event.type==='compaction/end' && data.compactionId===state.id){
         const raw=typeof data.error==='string'?data.error:'';
-        const error=raw ? /temperature|maxTokens|stop controls/.test(raw)?'插件拒绝了压缩参数':
-          /429|rate.?limit/i.test(raw)?'Cursor 限流':
-          /timeout|timed out/i.test(raw)?'请求超时':
-          /cancel|abort/i.test(raw)?'已取消压缩':
-          /useful summary|shrink|above threshold/i.test(raw)?'摘要未达到压缩要求':'压缩请求失败，请查看会话错误' : null;
+        const error=raw ? /temperature|maxTokens|stop controls/.test(raw)?'Plugin rejected compaction parameters':
+          /429|rate.?limit/i.test(raw)?'Cursor rate limited':
+          /timeout|timed out/i.test(raw)?'Request timed out':
+          /cancel|abort/i.test(raw)?'Compaction cancelled':
+          /useful summary|shrink|above threshold/i.test(raw)?'Summary did not meet compaction requirements':'Compaction request failed, check session errors' : null;
         return {...state,status:error?'failed':'summarized',ended:time,error};
       }
       return state;

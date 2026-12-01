@@ -81,7 +81,7 @@ test('compression status replays real summary and pruning events without mistaki
  apply('compaction/end',25,{compactionId:'b',error:'unrelated'});
  assert.equal(state.status,'running');
  apply('compaction/end',30,{compactionId:'a',error:'Cursor SDK does not expose temperature/maxTokens/stop controls'});
- assert.equal(state.status,'failed');assert.equal(state.error,'插件拒绝了压缩参数');
+ assert.equal(state.status,'failed');assert.equal(state.error,'Plugin rejected compaction parameters');
  apply('compaction/start',40,{compactionId:'c'});
  apply('compaction/summary',50,{compactionId:'c'});
  apply('compaction/end',51,{compactionId:'c'});

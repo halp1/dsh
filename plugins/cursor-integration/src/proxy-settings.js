@@ -28,24 +28,24 @@ export function proxySettings(editor, namespace) {
 
   function get() {
     const row = locate();
-    if (!row) return { available: false, error: 'DSH 连接配置暂不可用。' };
+    if (!row) return { available: false, error: 'DSH connection settings are unavailable.' };
     return snapshot({...row.inherited, ...row.override});
   }
 
   async function setConnection({port, agentHttpProtocol, proxyAgentRetries}) {
     const row = locate();
-    if (!row) return { available: false, error: 'DSH 连接配置暂不可用。' };
+    if (!row) return { available: false, error: 'DSH connection settings are unavailable.' };
     if (agentHttpProtocol !== undefined && !['http1','http2'].includes(agentHttpProtocol)) {
-      return {...get(), error: '请选择 HTTP/2 或 HTTP/1.1（SSE）。'};
+      return {...get(), error: 'Choose HTTP/2 or HTTP/1.1 (SSE).'};
     }
     if (proxyAgentRetries !== undefined && typeof proxyAgentRetries !== 'boolean') {
-      return {...get(), error: 'SDK 自动重连开关须为布尔值。'};
+      return {...get(), error: 'The SDK auto-reconnect setting must be a boolean.'};
     }
     let savedPort;
     try {
       if (port !== undefined) savedPort = readProxyPort(updateProxyPort(undefined, port));
     } catch {
-      return { ...get(), error: '代理端口须为 1～65535 的整数。' };
+      return { ...get(), error: 'Proxy port must be a whole number from 1 to 65535.' };
     }
 
     try {
@@ -60,7 +60,7 @@ export function proxySettings(editor, namespace) {
       });
       return saved;
     } catch {
-      return { ...get(), error: 'DSH 未能保存连接设置，请重新打开设置后重试。' };
+      return { ...get(), error: 'DSH could not save connection settings. Reopen Settings and try again.' };
     }
   }
 

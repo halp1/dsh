@@ -3,13 +3,13 @@ export async function selectSavedKey({settings,credentials}, id, fallbackRef) {
   const profile = document?.value?.providers?.cursor;
   const activeId = profile?.apiKeyEnv || fallbackRef;
   const known = profile?.accounts?.some(row=>row.apiKeyEnv === id) || id === activeId;
-  if (!document || !settings.writable || typeof id !== 'string' || !known) return {ok:false,error:'此密钥不可切换，请在 Cursor API 设置中确认。'};
+  if (!document || !settings.writable || typeof id !== 'string' || !known) return {ok:false,error:'This key cannot be selected. Check it in Cursor API settings.'};
   let saved;
   try {saved = await credentials.resolve(id);} catch {}
-  if (!saved?.value) return {ok:false,error:'此密钥尚未保存，请先到 Cursor API 设置填写。'};
+  if (!saved?.value) return {ok:false,error:'This key is not saved. Add it in Cursor API settings first.'};
   if (id !== activeId) {
     try {await settings.mutate(document.ns,[{op:'set',path:['providers','cursor','apiKeyEnv'],value:id}],document.revision);}
-    catch {return {ok:false,error:'切换未成功，配置可能已更新，请刷新后重试。'};}
+    catch {return {ok:false,error:'Switch failed. The configuration may have changed. Refresh and retry.'};}
   }
   return {ok:true};
 }

@@ -136,7 +136,7 @@ export class CursorTransport {
         ? '\nRecovery task: Tool results are authoritative. Explain completed results and remaining work. Do not execute or request any tools or repeat completed commands.'
         : '\nRecovery note: Model, tools, or system configuration changed while host tools were running. Persisted tool results in the conversation history are authoritative and already completed. Do not repeat completed tool calls; continue the remaining work with the current configuration.';
       const text = (typeof original === 'string' ? original : original.text) + suffix;
-      this.onPath(request.sessionId, historyRebuild ? '按已保存的工具结果重建' : '配置已变化，按已保存历史重建');
+      this.onPath(request.sessionId, historyRebuild ? 'Rebuilt from saved tool results' : 'Configuration changed, rebuilt from saved history');
       const recovered = this.start({
         ...request,
         ...(historyRebuild ? { tools: [] } : {}),
@@ -165,7 +165,7 @@ export class CursorTransport {
     const snapshot=latestRuntimeContext(request.messages).find(m=>m.source.kind==='runtime-context');
     const workspace=snapshot?.source.sections?.find(s=>s.name==='working-directory:current')?.text;
     const cached=!request.purpose&&this.idle.get(request.sessionId);
-    let reason='未找到可用检查点',saved;
+    let reason='No usable checkpoint found',saved;
     if (cached) {
       this.idle.delete(request.sessionId);clearTimeout(cached.idleTimer);
       const suffix=history.slice(cached.committedLength);
@@ -177,24 +177,24 @@ export class CursorTransport {
         catch(error){await cached.dispose();throw error;}
         return cached;
       }
-      reason=cached.workspace!==workspace?'工作区已变化':cached.identity!==bridgeIdentity(request)?'账号、模型、系统提示或工具配置已变化':
-        cached.committed!==historyIdentity(history.slice(0,cached.committedLength))?'历史已压缩、裁剪或修改':
-        suffix.some(m=>m.content.some(p=>p.type==='image'))?'新增消息含图片':'历史与会话追加条件不匹配';
+      reason=cached.workspace!==workspace?'Workspace changed':cached.identity!==bridgeIdentity(request)?'Account, model, system prompt, or tool config changed':
+        cached.committed!==historyIdentity(history.slice(0,cached.committedLength))?'History was compacted, pruned, or edited':
+        suffix.some(m=>m.content.some(p=>p.type==='image'))?'New messages contain images':'History cannot be appended to the session';
       await cached.dispose();
     }
     if (this.checkpointRoot && request.sessionId && !request.purpose) {
       try {
         saved=await claim(this.checkpointRoot,request.sessionId,data=>{
-          if (data.workspace!==workspace) {reason='工作区已变化';return false;}
-          if (data.identity!==bridgeIdentity(request)) {reason='账号、模型或工具配置不匹配';return false;}
+          if (data.workspace!==workspace) {reason='Workspace changed';return false;}
+          if (data.identity!==bridgeIdentity(request)) {reason='Account, model, or tool config mismatch';return false;}
           const size=data.committedLength;
           if (!Number.isSafeInteger(size)||size<1||size>=history.length ||
               data.committed!==historyIdentity(history.slice(0,size)) ||
-              !history.slice(size).every(m=>m.role==='user')) {reason='历史与检查点不匹配';return false;}
-          if (history.slice(size).some(m=>m.content.some(p=>p.type==='image'))) {reason='新增消息含图片';return false;}
+              !history.slice(size).every(m=>m.role==='user')) {reason='History does not match checkpoint';return false;}
+          if (history.slice(size).some(m=>m.content.some(p=>p.type==='image'))) {reason='New messages contain images';return false;}
           return true;
         },message=>{reason=message;});
-      } catch {reason='无法读取检查点';}
+      } catch {reason='Could not read checkpoint';}
     }
     try {return this.start(request,{saved,workspace,reason});}
     catch(error) {
@@ -262,7 +262,7 @@ export class CursorTransport {
         const facts=failure instanceof ProviderError?failure.facts:undefined;
         const detail=facts?.length?code+': '+facts.join(', '):code;
         if (code!=='ABORTED') failure=new ProviderError(code==='TIMEOUT'?'CONTINUATION_TIMEOUT':'CONTINUATION_FAILED',
-          code==='INVALID_ARGUMENTS'?'工具参数连续两次纠正后仍无效（INVALID_ARGUMENTS）。已完成工具未重复执行，可发送新消息继续。':
+          code==='INVALID_ARGUMENTS'?'Tool arguments stayed invalid after two corrections (INVALID_ARGUMENTS). Completed tools were not rerun, so you can send a new message to continue.':
           'Cursor continuation failed ('+detail+'); tool results were already submitted. Continue from saved history; completed tools were not replayed.',
           facts,code);
         session.submission.entry.failure=failure;

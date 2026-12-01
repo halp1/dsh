@@ -19,18 +19,18 @@ export function normalizeAccount(payload) {
   };
   const plan = usage.plan;
   if (usage.overall?.enabled !== false && number(usage.overall?.used) !== null) {
-    cents('overall', '套餐用量', usage.overall);
+    cents('overall', 'Plan usage', usage.overall);
   }
   if (plan?.enabled !== false && plan) {
     const auto = number(plan.autoPercentUsed), api = number(plan.apiPercentUsed);
     if (auto !== null || api !== null) {
-      for (const [key, label, percent] of [['auto', 'Cursor 模型', auto], ['api', '其他模型（Claude 等）', api]]) {
+      for (const [key, label, percent] of [['auto', 'Cursor models', auto], ['api', 'External models', api]]) {
         if (percent !== null) meters.push({key, label, unit: 'percent', used: percent, limit: 100, remaining: Math.max(0, 100 - percent), percent});
       }
       // Do not multiply these rails by plan.limit: they are separate pools.
-    } else cents('plan', '套餐用量', plan);
+    } else cents('plan', 'Plan usage', plan);
   }
-  cents('onDemand', '按量付费', usage.onDemand);
+  cents('onDemand', 'On-demand', usage.onDemand);
   if (!meters.length) throw new Error('UNSUPPORTED_USAGE');
   return {membership: typeof payload.membershipType === 'string' ? payload.membershipType.slice(0, 48) : null,
     periodStart: date(payload.billingCycleStart), periodEnd: date(payload.billingCycleEnd), meters};
@@ -58,7 +58,7 @@ export function createAccountReader({credential, proxyUrl, fetchImpl = directFet
     async get({force = false} = {}) {
 
       if (pending) return pending;
-      if (stopped) return {status: 'error', error: '插件已停止', checkedAt: now(), data: null, fetchedAt: null};
+      if (stopped) return {status: 'error', error: 'Plugin stopped', checkedAt: now(), data: null, fetchedAt: null};
       pending = (async () => {
         try {
           const key = await credential();
@@ -72,10 +72,10 @@ export function createAccountReader({credential, proxyUrl, fetchImpl = directFet
           cached = {status: 'ready', data, error: null, checkedAt: now(), fetchedAt: now()};
         } catch (error) {
           if (error.status === 401 || error.status === 403) auth = undefined;
-          const message = error.message === 'NO_CREDENTIAL' ? '未找到 Cursor 凭据，请先配置 Cursor 模型插件。'
-            : error.status === 401 || error.status === 403 ? '凭据已失效或没有查看用量的权限，请更新 Cursor API Key。'
-            : error.message === 'UNSUPPORTED_USAGE' ? 'Cursor 返回的用量格式暂不支持，请在官网核对。'
-            : error.status === 429 ? '查询过于频繁，请稍后刷新。' : '用量查询暂时失败，请检查 7890 代理后重试。';
+          const message = error.message === 'NO_CREDENTIAL' ? 'No Cursor credentials found. Set up the Cursor models plugin first.'
+            : error.status === 401 || error.status === 403 ? 'Credentials expired or lack permission to view usage. Update your Cursor API key.'
+            : error.message === 'UNSUPPORTED_USAGE' ? 'Cursor returned an unsupported usage format. Check usage on the Cursor website.'
+            : error.status === 429 ? 'Too many requests. Refresh again later.' : 'Usage lookup failed. Check the 7890 proxy and retry.';
           cached = {status: 'error', error: message, data: cached?.data ?? null, fetchedAt: cached?.fetchedAt ?? null, checkedAt: now()};
         }
         return cached;

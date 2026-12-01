@@ -67,7 +67,7 @@ export function apply(ctx,config) {
   const credential=async()=>{
     const ref=profile().apiKeyEnv;
     const key=ref&&await resolve(ref);
-    if (!key) throw new ProviderError('MISSING_CREDENTIAL','在 Cursor 集成设置中保存 API Key');
+    if (!key) throw new ProviderError('MISSING_CREDENTIAL','Save an API key in Cursor integration settings');
     return key;
   };
   const accounts=createAccountsReader({
@@ -89,7 +89,7 @@ export function apply(ctx,config) {
     },
     select:async(id,signal)=>{
       const route=await pool.route(id,signal,undefined,true);
-      return {...route,label:accounts.list().find(row=>row.id===route.ref)?.label??'当前账号'};
+      return {...route,label:accounts.list().find(row=>row.id===route.ref)?.label??'Current account'};
     },
     probe:async(mode,id,account,signal)=>{
       const channel=mode==='direct'?direct:transport;
@@ -121,7 +121,7 @@ export function apply(ctx,config) {
   });
   const getModelCatalog=async (ref,draftKey)=>{
     const apiKey=draftKey || (accounts.list().some(row=>row.id===ref) && await resolve(ref));
-    if(!apiKey)throw new ProviderError('MISSING_CREDENTIAL','当前账号尚未保存密钥。');
+    if(!apiKey)throw new ProviderError('MISSING_CREDENTIAL','No key saved for the current account.');
     return (await transport.catalog(apiKey,undefined,{refresh:true})).map(catalogMetadata);
   };
   const namespace=ctx.fiber.entry?.options.id??name;

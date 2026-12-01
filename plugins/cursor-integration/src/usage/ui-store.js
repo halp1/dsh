@@ -26,9 +26,9 @@ export function createUsageStore(api, {
         }
       } else {
         clearScanTimer();
-        publish({error: '读取失败，请稍后刷新。'});
+        publish({error: 'Could not load. Refresh later.'});
       }
-    }).catch(() => {clearScanTimer(); if(version===generation)publish({error: 'DSH 连接暂时不可用。'});})
+    }).catch(() => {clearScanTimer(); if(version===generation)publish({error: 'DSH connection is unavailable.'});})
       .finally(() => {pending = undefined; if (!silent) publish({busy: false});});
     return pending;
   };
@@ -46,8 +46,8 @@ export function createUsageStore(api, {
           void Promise.resolve(pending).then(() => refresh());
           return result.value;
         }
-        publish({error:(result.ok && result.value.error) || '密钥切换失败，请重试。'});
-      } catch {publish({error:'DSH 连接暂时不可用，密钥未确认切换。'});}
+        publish({error:(result.ok && result.value.error) || 'Could not switch keys. Retry.'});
+      } catch {publish({error:'DSH connection is unavailable. The key switch was not confirmed.'});}
       finally {publish({switching:false});}
       return null;
     },

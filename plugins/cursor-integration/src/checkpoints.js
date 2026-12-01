@@ -77,9 +77,9 @@ export async function claim(root, id, matches, miss=()=>{}) {
   for(const directory of await entries(root,sessionPrefix(id))) {
     const names=await readdir(directory).catch(()=>[]);
     const candidate=usableMarker(names);
-    if(!candidate){miss('没有可领取的已完成检查点');continue;}
+    if(!candidate){miss('No completed checkpoint available to claim');continue;}
     const {marker,time}=candidate;
-    if(Date.now()-time>ttl){miss('检查点已过期');continue;}
+    if(Date.now()-time>ttl){miss('Checkpoint expired');continue;}
     if(!await acquire(directory))continue;
     try {
       const file=join(directory,marker);

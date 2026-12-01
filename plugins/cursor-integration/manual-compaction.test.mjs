@@ -35,7 +35,7 @@ test('acknowledges before the native summary completes and outlives the client r
     session.append('compaction/end', { sourceCommandId });
     return { summarySeq: 1 };
   });
-  assert.match(submit('', request.signal).text, /已开始后台压缩/);
+  assert.match(submit('', request.signal).text, /Compacting in the background/);
   assert.equal(events.length, 1);
   request.abort();
   assert.equal(operationSignal.aborted, false);
@@ -73,7 +73,7 @@ test('busy, no compactable history, and pre-aborted requests never report a star
     return null;
   });
   assert.equal((await submit()).kind, 'error');
-  assert.equal((await submit()).text, '当前没有可压缩的历史。');
+  assert.equal((await submit()).text, 'No history to compact.');
   assert.throws(() => submit('', AbortSignal.abort()), { name: 'AbortError' });
   assert.equal(calls, 2);
   await dispose();
@@ -90,7 +90,7 @@ test('does not cancel a summary whose native end event is already being flushed'
     return { summarySeq: 1 };
   });
   assert.equal(submit().kind, 'success');
-  assert.match(submit('cancel').text, /正在保存/);
+  assert.match(submit('cancel').text, /saving results/);
   hold.resolve();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(aborted, false);
