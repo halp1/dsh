@@ -23,39 +23,6 @@ const CURSOR_STATS_CSS = `
 }
 `;
 
-// remote-web-ui's portrait layer forces the composer's trailing controls onto a
-// second line (flex-basis:100%), splitting four small controls across two rows
-// even though they fit in one. Keep that row on one line and reserve room on
-// the right for the send button, plus the context meter when it is mounted,
-// both of which that layer positions absolutely. Those buttons center on the
-// row, and a single line of 24px controls is shorter than the 34px send
-// button, so the row keeps a floor that holds it inside the card. The body
-// class is the layer's own portrait marker, so desktop and landscape keep the
-// official layout.
-const PORTRAIT_ROW = 'body.dsh-remote-portrait [class$="_composerSeat"] [class$="_row"]:has(> [class$="_trailing"])';
-const COMPOSER_ONE_LINE_CSS = `
-${PORTRAIT_ROW} {
-  box-sizing: border-box;
-  min-height: 46px;
-  flex-wrap: nowrap;
-  justify-content: flex-start;
-  gap: 8px;
-  padding-top: 4px;
-  padding-bottom: 6px;
-  padding-right: 52px;
-}
-${PORTRAIT_ROW}:has([class$="_track"]) {
-  padding-right: 78px;
-}
-${PORTRAIT_ROW} > [class$="_trailing"] {
-  flex-basis: auto;
-  min-height: 0;
-  margin-left: 0;
-  padding-left: 0;
-  padding-right: 0;
-}
-`;
-
 // Served by this host so remote and mobile browsers get the same face
 // without having Fira Code installed. The version keeps the URL immutable.
 export const FIRA_CODE_PATH = '/ui-patches/fonts/fira-code-6.2.woff2';
@@ -98,39 +65,6 @@ export const MOBILE_ENTER_NEWLINE_SCRIPT = `(() => {
   }, true);
 })();`;
 
-// remote-web-ui's portrait layer folds the sidebar drawer on any click in the
-// sidebar's settings area, so its Settings button would close into a clean
-// view. That area now holds the account menu ("More"), and folding the drawer
-// unmounts the menu as it opens, so Settings can't be reached on a phone.
-// For that one click, the layer's document capture listener sees no target
-// and leaves the drawer open. The real target comes back at the document
-// element, before React's root listener, so the menu still opens. Picking a
-// menu item folds the drawer afterwards, as the layer intended.
-export const PORTRAIT_ACCOUNT_MENU_SCRIPT = `(() => {
-  const OPEN_DRAWER = "[data-sidebar-drawer]:not([data-sidebar-collapsed])";
-  const TRIGGER = OPEN_DRAWER + ' [class$="_settingsArea"] button[aria-haspopup="menu"]';
-  const shadowed = new WeakSet();
-  let menuFromDrawer = false;
-  window.addEventListener("click", (event) => {
-    const target = event.target;
-    if (!(target instanceof Element) || !document.body.classList.contains("dsh-remote-portrait")) return;
-    if (target.closest(TRIGGER) !== null) {
-      menuFromDrawer = true;
-      Object.defineProperty(event, "target", { configurable: true, get: () => null });
-      shadowed.add(event);
-      return;
-    }
-    if (!menuFromDrawer || target.closest('[role="menuitem"]') === null) return;
-    menuFromDrawer = false;
-    setTimeout(() => {
-      document.querySelector(OPEN_DRAWER + " [data-sidebar-toggle]")?.click();
-    });
-  }, true);
-  document.documentElement.addEventListener("click", (event) => {
-    if (shadowed.delete(event)) delete event.target;
-  }, true);
-})();`;
-
 function booleanOption(config, key) {
   const value = config[key] ?? true;
   if (typeof value !== 'boolean') {
@@ -162,10 +96,8 @@ function serveFiraCode(req, res) {
 export function apply(ctx, config = {}) {
   const hideComposerPricing = booleanOption(config, 'hideComposerPricing');
   const hideCursorStats = booleanOption(config, 'hideCursorStats');
-  const composerOneLine = booleanOption(config, 'composerOneLine');
   const firaCode = booleanOption(config, 'firaCode');
   const mobileEnterNewline = booleanOption(config, 'mobileEnterNewline');
-  const portraitAccountMenu = booleanOption(config, 'portraitAccountMenu');
 
   if (firaCode) {
     ctx.effect(
@@ -174,11 +106,10 @@ export function apply(ctx, config = {}) {
     );
   }
 
-  const css = [hideComposerPricing && COMPOSER_PRICING_CSS, hideCursorStats && CURSOR_STATS_CSS, composerOneLine && COMPOSER_ONE_LINE_CSS, firaCode && FIRA_CODE_CSS].filter(Boolean).join('');
+  const css = [hideComposerPricing && COMPOSER_PRICING_CSS, hideCursorStats && CURSOR_STATS_CSS, firaCode && FIRA_CODE_CSS].filter(Boolean).join('');
   const rows = [
     css !== '' && { kind: 'style', text: css },
     mobileEnterNewline && { kind: 'script', placement: 'head', text: MOBILE_ENTER_NEWLINE_SCRIPT },
-    portraitAccountMenu && { kind: 'script', placement: 'head', text: PORTRAIT_ACCOUNT_MENU_SCRIPT },
   ].filter(Boolean);
   if (rows.length === 0) return;
 
