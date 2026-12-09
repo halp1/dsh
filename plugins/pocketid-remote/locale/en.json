@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Pocket ID remote access",
+    "description": "Opens the web GUI to other devices at a public URL behind a Pocket ID sign-in, restricted to the groups you allow. Phones get safe-area padding, zoom-free inputs, and swipe gestures for the sidebar drawer. Local access on this machine is unchanged."
+  }
+}

@@ -1,0 +1,63 @@
+{
+  "name": "dsh-plugin-pocketid-remote",
+  "version": "0.1.0",
+  "description": "Remote access to the DeepSeek Harness web GUI behind a Pocket ID (OIDC) sign-in, with a touch layer for phones",
+  "license": "MIT",
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "remote-access",
+    "oidc",
+    "pocket-id",
+    "mobile"
+  ],
+  "type": "module",
+  "main": "src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./client": "./src/client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "src",
+    "locale/*.json",
+    "icon.svg",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-layout"
+      ]
+    },
+    "compatibility": {
+      "dsh": ">=0.2.2-rc.5 <0.3.0",
+      "profiles": ["web"]
+    }
+  },
+  "engines": {
+    "node": ">=24.9.0"
+  },
+  "dependencies": {
+    "openid-client": "^6.9.1"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.0.4"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "catalog:",
+    "jose": "^6.2.18",
+    "jsdom": "^26.1.0"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  }
+}

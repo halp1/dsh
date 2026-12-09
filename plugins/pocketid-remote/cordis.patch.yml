@@ -1,0 +1,11 @@
+# Mounts the gate listener and the phone touch layer. Point the tunnel for
+# publicUrl at listen.host:listen.port; the DSH listener itself stays loopback.
+- insert:
+    - id: pocketid-remote
+      name: dsh-plugin-pocketid-remote
+      config:
+        publicUrl: https://dsh.haelp.dev
+        issuer: https://auth.haelp.dev
+        clientId: dsh
+        clientSecretKeychain: dsh-remote-pocketid
+        allowedGroups: [admins]
