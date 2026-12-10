@@ -161,10 +161,12 @@ export class ClaudeCodeSync {
       const changed = await accounts.update(owner.key, (current) => {
         if (current === undefined) return undefined
         const fresher = found.expiresAt > current.expiresAt
+          || (current.needsLogin === true && found.refreshToken !== current.refreshToken)
         const needsBinding = current.claudeCodeSource === undefined || !sameSource(current.claudeCodeSource, source)
         if (!fresher && !needsBinding && current.emailAddress !== undefined) return undefined
+        const { needsLogin: _dead, ...kept } = current
         next = {
-          ...current,
+          ...fresher ? kept : current,
           ...fresher
             ? { accessToken: found.accessToken, refreshToken: found.refreshToken, expiresAt: found.expiresAt, scopes: found.scopes }
             : {},

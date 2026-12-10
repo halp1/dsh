@@ -17,6 +17,7 @@ import {
   deleteAccountSession,
   getAccountSession,
   listAccounts,
+  markAccountNeedsLogin,
   saveAccountSession,
   resolveAccountKey,
 } from '../auth/store.js'
@@ -29,6 +30,7 @@ interface TimedSession {
   accessToken: string
   refreshToken: string
   expiresAt: number
+  needsLogin?: boolean
 }
 
 /** An adapter that can stream through a named account (the pool's seam). */
@@ -123,6 +125,8 @@ export interface AccountStoreIo<S> {
   get(account?: string): Promise<S | undefined>
   save(account: string, session: S): Promise<void>
   remove(account: string): Promise<void>
+  /** Keep the account listed but flagged for re-login; falls back to {@link remove} when absent. */
+  markNeedsLogin?(account: string): Promise<unknown>
   /** Resolve a legacy alias to the canonical account key. */
   resolve?(account: string): Promise<string>
 }
@@ -133,7 +137,7 @@ export interface AccountTokenManagerOptions<S extends TimedSession> {
   displayName: string
   /** Provider hooks shared by every account (load/save/remove are bound per account). */
   makeOptions: (account: string) => Omit<TokenManagerOptions<S>, 'load' | 'save' | 'remove' | 'onRemoved' | 'displayName'>
-  /** Called after a permanent refresh failure deleted one account's session. */
+  /** Called after a permanent refresh failure flagged one account for re-login. */
   onAccountRemoved?: (account: string) => void
   /** Store backend; defaults to the durable auth store. */
   io?: AccountStoreIo<S>
@@ -152,23 +156,26 @@ export class AccountTokenManager<S extends TimedSession> {
       get: account => getAccountSession(provider, account) as Promise<S | undefined>,
       save: (account, session) => saveAccountSession(provider, account, session as never),
       remove: account => deleteAccountSession(provider, account),
+      markNeedsLogin: account => markAccountNeedsLogin(provider, account),
       resolve: account => resolveAccountKey(provider, account),
     }
   }
 
-  /** The provider's turned-on accounts, default first. Everything that routes requests reads this. */
+  /**
+   * The provider's usable accounts, default first: turned on and not waiting
+   * for a re-login. Everything that routes requests reads this.
+   */
   async list(): Promise<AccountEntry<S>[]> {
-    const accounts = await this.io.list()
-    const isEnabled = this.options.isEnabled
-    return isEnabled === undefined ? accounts : accounts.filter(entry => isEnabled(entry.key))
+    const isEnabled = this.options.isEnabled ?? (() => true)
+    return (await this.io.list()).filter(entry => entry.session.needsLogin !== true && isEnabled(entry.key))
   }
 
-  /** Every stored account, including turned-off ones. */
+  /** Every stored account, including turned-off ones and ones that need a re-login. */
   listAll(): Promise<AccountEntry<S>[]> {
     return this.io.list()
   }
 
-  /** The first turned-on account's key, or undefined when none is. */
+  /** The first usable account's key, or undefined when none is. */
   async defaultAccount(): Promise<string | undefined> {
     return (await this.list())[0]?.key
   }
@@ -184,7 +191,9 @@ export class AccountTokenManager<S extends TimedSession> {
   async session(account?: string, forceRefresh = false): Promise<S> {
     const requested = account ?? await this.defaultAccount()
     if (requested === undefined) {
-      throw (await this.io.list()).length > 0 ? this.allDisabled() : this.missingCredential()
+      const stored = await this.io.list()
+      if (stored.length === 0) throw this.missingCredential()
+      throw stored.every(entry => entry.session.needsLogin === true) ? this.allNeedLogin() : this.allDisabled()
     }
     const key = await this.resolveAccount(requested)
     return this.tokensFor(key).session(forceRefresh)
@@ -227,12 +236,23 @@ export class AccountTokenManager<S extends TimedSession> {
             boundAccount = canonical
           }
         },
-        remove: () => io.remove(boundAccount),
+        remove: async () => {
+          if (io.markNeedsLogin === undefined) await io.remove(boundAccount)
+          else await io.markNeedsLogin(boundAccount)
+        },
         onRemoved: () => { this.options.onAccountRemoved?.(boundAccount) },
       })
       this.managers.set(account, manager)
     }
     return manager
+  }
+
+  private allNeedLogin(): LlmError {
+    return new LlmError(
+      `dsh-plugin-subscriptions: every ${this.options.displayName} login expired or was revoked; `
+      + 'log in again via Settings → Subscriptions in the dsh web app',
+      'INVALID_CREDENTIAL',
+    )
   }
 
   private allDisabled(): LlmError {

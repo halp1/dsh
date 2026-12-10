@@ -507,6 +507,7 @@ export class SubscriptionsAuthController implements AuthController {
         return {
           key,
           isDefault: index === 0,
+          ...session.needsLogin === true ? { needsLogin: true } : {},
           expiresAt: session.expiresAt,
           ...account === undefined ? {} : { account },
           ...plan === undefined ? {} : { plan },
@@ -1446,8 +1447,8 @@ export function apply(ctx: Context, config: Config): void {
       } catch (error) {
         onWarn(`Claude Code credential sync failed: ${error instanceof Error ? error.message : String(error)}`)
       }
-      // Turned-off accounts keep their login, so bound ones still follow Claude Code.
-      for (const { key, session } of await tokens.listAll().catch(() => [])) {
+      // Only usable accounts: a turned-off or dead login must not spend refresh tokens in the background.
+      for (const { key, session } of await tokens.list().catch(() => [])) {
         if (session.keychainBound !== true) continue
         // Best-effort: TokenManager already surfaces failures via onRemoved.
         tokens.session(key).catch(() => undefined)

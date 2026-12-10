@@ -49,6 +49,8 @@ export interface AccountStatus {
   isDefault: boolean
   /** False when turned off: still logged in, but no request uses it. */
   enabled?: boolean
+  /** The provider rejected this login's refresh token. */
+  needsLogin?: boolean
 }
 
 /** One provider's login state as answered by the `status` endpoint. */
@@ -681,6 +683,8 @@ export function SubscriptionsSection(props: SubscriptionsSectionProps) {
       for (const account of statuses[id]?.accounts ?? []) {
         const key = `${id}:${account.key}`
         live.add(key)
+        // A usage lookup can refresh the token, so off and dead accounts wait for the Refresh button.
+        if (account.enabled === false || account.needsLogin === true) continue
         if (usages[key] === undefined && usageErrors[key] === undefined) void loadUsage(id, account.key)
       }
     }
@@ -955,7 +959,10 @@ export function SubscriptionsSection(props: SubscriptionsSectionProps) {
                     {account.plan !== undefined && (
                       <span style={styles.usagePlan}>{account.plan}</span>
                     )}
-                    {account.expiresAt !== undefined && (
+                    {account.needsLogin === true && (
+                      <span style={styles.errorLine} title={t('accountNeedsLoginHint')}>{t('accountNeedsLogin')}</span>
+                    )}
+                    {account.needsLogin !== true && account.expiresAt !== undefined && (
                       <span style={styles.statusLine}>
                         {t('accountExpires', { date: new Date(account.expiresAt).toLocaleString() })}
                       </span>

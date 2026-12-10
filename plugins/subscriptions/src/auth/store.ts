@@ -26,8 +26,18 @@ export type ProviderId = 'codex' | 'claude' | 'grok' | 'copilot' | 'antigravity'
 /** Every provider route, in display order. */
 export const PROVIDER_IDS: readonly ProviderId[] = ['codex', 'claude', 'grok', 'copilot', 'antigravity']
 
+/** State every stored session can carry, independent of the provider. */
+export interface SessionFlags {
+  /**
+   * The provider permanently rejected this login's refresh token. The entry
+   * stays listed so the user sees it and logs in again; nothing routes
+   * through it or retries the dead token meanwhile.
+   */
+  needsLogin?: boolean
+}
+
 /** Stored ChatGPT/Codex subscription session. */
-export interface CodexSession {
+export interface CodexSession extends SessionFlags {
   accessToken: string
   refreshToken: string
   /** Epoch milliseconds at which the access token expires. */
@@ -42,7 +52,7 @@ export interface CodexSession {
 }
 
 /** Stored Claude Pro/Max subscription session. */
-export interface ClaudeSession {
+export interface ClaudeSession extends SessionFlags {
   accessToken: string
   refreshToken: string
   /** Epoch milliseconds at which the access token expires. */
@@ -69,7 +79,7 @@ export type ClaudeCodeSource =
   | { kind: 'file', path: string }
 
 /** Stored Grok (X Premium / xAI) subscription session. */
-export interface GrokSession {
+export interface GrokSession extends SessionFlags {
   accessToken: string
   refreshToken: string
   /** Epoch milliseconds at which the access token expires. */
@@ -88,7 +98,7 @@ export interface GrokSession {
  * Copilot API token exchanged from it. A "refresh" is therefore a fresh
  * exchange against `copilot_internal/v2/token`, not an OAuth grant.
  */
-export interface CopilotSession {
+export interface CopilotSession extends SessionFlags {
   /** Copilot API token; sent as the bearer on api.githubcopilot.com. */
   accessToken: string
   /** Long-lived GitHub OAuth token from the device flow. */
@@ -100,7 +110,7 @@ export interface CopilotSession {
 }
 
 /** Stored Google OAuth session for the Antigravity v1internal API. */
-export interface AntigravitySession {
+export interface AntigravitySession extends SessionFlags {
   accessToken: string
   refreshToken: string
   /** Epoch milliseconds at which the Google access token expires. */
@@ -590,6 +600,15 @@ export async function deleteAccountSession(
     }
     await writeStore(store, path)
   })
+}
+
+/**
+ * Flag one account as needing a fresh login, keeping its entry and settings.
+ * @returns whether the account existed and was flagged.
+ */
+export function markAccountNeedsLogin(provider: ProviderId, account: string, path = authFilePath()): Promise<boolean> {
+  return updateAccountSession(provider, account, current =>
+    current === undefined || current.needsLogin === true ? undefined : { ...current, needsLogin: true }, path)
 }
 
 /**

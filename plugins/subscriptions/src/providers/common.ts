@@ -324,6 +324,8 @@ interface TimedSession {
   accessToken: string
   refreshToken: string
   expiresAt: number
+  /** Set once the provider permanently rejected the refresh token. */
+  needsLogin?: boolean
 }
 
 /** Provider hooks the token manager needs. */
@@ -334,12 +336,13 @@ export interface TokenManagerOptions<S extends TimedSession> {
   preemptMs: number
   load(): Promise<S | undefined>
   save(session: S): Promise<void>
+  /** Retire the stored session after a permanent refresh failure (delete it, or flag it for re-login). */
   remove(): Promise<void>
   /** Perform the provider's refresh-token grant. */
   refresh(session: S): Promise<S>
   /** Whether a refresh failure is permanent (re-login required). */
   isPermanent(error: unknown): boolean
-  /** Called after a permanent refresh failure deleted the stored session. */
+  /** Called after a permanent refresh failure retired the stored session. */
   onRemoved?(): void
 }
 
@@ -392,6 +395,9 @@ export class TokenManager<S extends TimedSession> {
         'MISSING_CREDENTIAL',
       )
     }
+    // A dead refresh token must not be spent again: every retry is another
+    // rejected grant, and some providers revoke the whole token family on reuse.
+    if (session.needsLogin === true) throw this.expired()
     if (!forceRefresh && session.expiresAt - Date.now() > this.options.preemptMs) {
       return session
     }
@@ -412,11 +418,7 @@ export class TokenManager<S extends TimedSession> {
         }
         await this.options.remove()
         this.options.onRemoved?.()
-        throw new LlmError(
-          `${this.options.displayName} login expired or was revoked; log in again via Settings → Subscriptions`,
-          'INVALID_CREDENTIAL',
-          { cause: error },
-        )
+        throw this.expired(error)
       }
       if (!forceRefresh && session.expiresAt > Date.now()) {
         // Transient refresh failure with a still-valid token: use it.
@@ -426,6 +428,14 @@ export class TokenManager<S extends TimedSession> {
         ? error
         : new LlmError(`${this.options.displayName} token refresh failed`, 'AUTH', { cause: error })
     }
+  }
+
+  private expired(cause?: unknown): LlmError {
+    return new LlmError(
+      `${this.options.displayName} login expired or was revoked; log in again via Settings → Subscriptions`,
+      'INVALID_CREDENTIAL',
+      cause === undefined ? undefined : { cause },
+    )
   }
 
   private async doRefresh(session: S): Promise<S> {

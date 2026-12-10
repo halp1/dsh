@@ -95,6 +95,8 @@ export interface AccountStatus {
   isDefault: boolean
   /** False when the account is turned off: logged in, but no request uses it. */
   enabled?: boolean
+  /** The provider rejected this login's refresh token; it stays listed until the user logs in again. */
+  needsLogin?: boolean
 }
 
 /** Login state of one provider, as rendered by the Settings page. */

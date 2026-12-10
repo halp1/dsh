@@ -239,6 +239,22 @@ test('refresh adopts the store token for the same account and detaches when the 
   assert.equal(JSON.parse(keychain.get(service, 'halp')!).claudeAiOauth.refreshToken, 'rt-other', 'the other login is untouched')
 })
 
+test('a login the CLI renewed revives an account flagged for re-login', async () => {
+  const keychain = new FakeKeychain()
+  const source: ClaudeCodeSource = { kind: 'keychain', service: 'Claude Code-credentials', account: 'halp' }
+  keychain.put(source.service, source.account, blob('at-personal-2', 'rt-personal-2'))
+  const accounts = memoryAccounts()
+  accounts.map.set('me@example.com', {
+    accessToken: 'at-personal', refreshToken: 'rt-personal', expiresAt: Date.now() + HOUR, scopes: '',
+    emailAddress: 'me@example.com', keychainBound: true, claudeCodeSource: source, needsLogin: true,
+  })
+  const sync = new ClaudeCodeSync({ store: darwinStore(keychain), identify, accounts })
+  await sync.sync()
+  const revived = accounts.map.get('me@example.com')!
+  assert.equal(revived.refreshToken, 'rt-personal-2')
+  assert.equal(revived.needsLogin, undefined)
+})
+
 test('renameAccount moves the session and keeps the old key resolving', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'claude-rename-'))
   const path = join(dir, 'auth.json')

@@ -229,3 +229,31 @@ test('a turned-off account keeps its login but leaves routing, and the default m
   await assert.rejects(tokens.session(), (error: unknown) => error instanceof LlmError && error.code === 'MISSING_CREDENTIAL' && /turned off/.test(error.message))
   assert.equal(stored.size, 2)
 })
+
+test('a permanently rejected login stays listed for re-login and its dead token is never spent again', async () => {
+  const stored = new Map<string, TestSession & { needsLogin?: boolean }>([['a1', session('stale', -1)], ['a2', session('at-2')]])
+  let refreshes = 0
+  const notified: string[] = []
+  const tokens = new AccountTokenManager<TestSession & { needsLogin?: boolean }>({
+    provider: 'claude', displayName: 'Test',
+    makeOptions: () => ({ preemptMs: 60_000, refresh: () => { refreshes++; return Promise.reject(new Error('invalid_grant')) }, isPermanent: () => true }),
+    onAccountRemoved: account => { notified.push(account) },
+    io: {
+      list: () => Promise.resolve([...stored.entries()].map(([key, s]) => ({ key, session: s }))),
+      get: account => Promise.resolve(stored.get(account ?? 'a1')),
+      save: (account, s) => { stored.set(account, s); return Promise.resolve() },
+      remove: account => { stored.delete(account); return Promise.resolve() },
+      markNeedsLogin: account => { stored.set(account, { ...stored.get(account)!, needsLogin: true }); return Promise.resolve() },
+    },
+  })
+  const expired = (error: unknown) => error instanceof LlmError && error.code === 'INVALID_CREDENTIAL'
+  await assert.rejects(tokens.session('a1'), expired)
+  assert.equal(stored.get('a1')?.needsLogin, true, 'kept, not deleted')
+  assert.deepEqual(notified, ['a1'])
+  assert.deepEqual((await tokens.list()).map(entry => entry.key), ['a2'])
+  assert.equal((await tokens.session()).accessToken, 'at-2', 'the default moves to a usable account')
+  await assert.rejects(tokens.session('a1', true), expired)
+  assert.equal(refreshes, 1, 'no second grant with the rejected token')
+  stored.delete('a2')
+  await assert.rejects(tokens.session(), expired)
+})
