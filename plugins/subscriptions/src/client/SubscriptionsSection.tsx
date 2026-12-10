@@ -47,6 +47,8 @@ export interface AccountStatus {
   expiresAt?: number
   plan?: string
   isDefault: boolean
+  /** False when turned off: still logged in, but no request uses it. */
+  enabled?: boolean
 }
 
 /** One provider's login state as answered by the `status` endpoint. */
@@ -237,6 +239,7 @@ const styles: Record<string, CSSProperties> = {
   },
   accountHeader: { display: 'flex', alignItems: 'center', gap: 8 },
   accountName: { fontSize: 13, lineHeight: '20px', color: 'var(--dsw-alias-label-primary)', userSelect: 'all' },
+  accountOff: { color: 'var(--dsw-alias-label-tertiary)', textDecoration: 'line-through' },
   starButton: {
     border: 'none', padding: 0, width: 28,
     font: 'inherit', fontSize: 14, lineHeight: '20px', cursor: 'pointer',
@@ -768,6 +771,22 @@ export function SubscriptionsSection(props: SubscriptionsSectionProps) {
     await refresh()
   }, [rpc, setProviderError, refresh])
 
+  const setEnabled = useCallback(async (provider: SubscriptionProvider, account: string, enabled: boolean): Promise<void> => {
+    if (rpc === undefined) return
+    setProviderError(provider, undefined)
+    setStatuses(prev => {
+      const status = prev[provider]
+      if (status === undefined) return prev
+      return { ...prev, [provider]: { ...status, accounts: status.accounts.map(entry => entry.key === account ? { ...entry, enabled } : entry) } }
+    })
+    try {
+      await callSubscriptionsAuth<{ ok: true }>(rpc, 'setAccountEnabled', { provider, account, enabled })
+    } catch (error) {
+      setProviderError(provider, messageOf(error))
+    }
+    await refresh()
+  }, [rpc, setProviderError, refresh])
+
   const copyDeviceCode = useCallback((provider: SubscriptionProvider, userCode: string): void => {
     void navigator.clipboard?.writeText(userCode).then(() => {
       if (!mountedRef.current) return
@@ -918,6 +937,7 @@ export function SubscriptionsSection(props: SubscriptionsSectionProps) {
               const resetBlock = usage ? resetActionBlock(usage) : 'resetUseRefresh'
               const resetDisabled = resetBusy || resetBlock !== undefined
               const showUsage = usage !== undefined || usageError !== undefined || usageLoading[usageKey] === true
+              const enabled = account.enabled !== false
               return (
                 <div key={account.key} style={styles.accountRow}>
                   <div style={styles.accountHeader}>
@@ -931,7 +951,7 @@ export function SubscriptionsSection(props: SubscriptionsSectionProps) {
                     >
                       {account.isDefault ? '★' : '☆'}
                     </button>
-                    <span style={styles.accountName}>{display}</span>
+                    <span style={{ ...styles.accountName, ...(enabled ? {} : styles.accountOff) }}>{display}</span>
                     {account.plan !== undefined && (
                       <span style={styles.usagePlan}>{account.plan}</span>
                     )}
@@ -942,7 +962,19 @@ export function SubscriptionsSection(props: SubscriptionsSectionProps) {
                     )}
                     <button
                       type="button"
-                      style={{ marginLeft: 'auto', flexShrink: 0 }}
+                      role="switch"
+                      aria-checked={enabled}
+                      aria-label={t('accountEnabled', { account: display })}
+                      title={t(enabled ? 'accountEnabledOn' : 'accountEnabledOff')}
+                      className="dsh-subscription-switch"
+                      style={{ marginLeft: 'auto' }}
+                      onClick={() => { void setEnabled(id, account.key, !enabled) }}
+                    >
+                      <span aria-hidden className="dsh-subscription-switch-thumb" />
+                    </button>
+                    <button
+                      type="button"
+                      style={{ flexShrink: 0 }}
                       onClick={() => { void logout(id, account.key, display, name) }}
                     >
                       {t('logout')}

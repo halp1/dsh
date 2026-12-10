@@ -179,6 +179,38 @@ ${formScope} summary:focus-visible {
 ${formScope} summary {
   border-radius: var(--dsw-radius-sm, 6px);
 }
+/* Mirrors the host Switch primitive, which the generic button rule above would restyle. */
+${formScope} button.dsh-subscription-switch {
+  --dsh-subscription-switch-track: var(--dsw-alias-border-l3);
+  display: block;
+  width: 36px;
+  min-height: 0;
+  height: 20px;
+  padding: 2px;
+  border: 0;
+  border-radius: 999px;
+  corner-shape: round;
+}
+${formScope} button.dsh-subscription-switch[aria-checked="true"] {
+  --dsh-subscription-switch-track: var(--dsw-alias-brand-primary);
+}
+${formScope} button.dsh-subscription-switch,
+${formScope} button.dsh-subscription-switch:is(:hover, :active):not(:disabled) {
+  background: var(--dsh-subscription-switch-track);
+}
+.dsh-subscription-switch-thumb {
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--dsw-alias-switch-thumb, var(--dsw-alias-label-primary-foreground));
+  transition: transform 120ms ease;
+}
+.dsh-subscription-switch[aria-checked="true"] .dsh-subscription-switch-thumb {
+  background: var(--dsw-alias-label-primary-foreground);
+  transform: translateX(16px);
+}
 ${formScope} summary:hover {
   color: var(--dsw-alias-label-secondary, var(--dsw-alias-label-primary));
 }

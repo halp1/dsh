@@ -36,7 +36,7 @@ export const SUBSCRIPTIONS_AUTH_PREFIX = 'subscriptions-auth.'
  * Kept in one place so the route table and the switch cannot drift apart.
  */
 export const SUBSCRIPTIONS_AUTH_ENDPOINTS = [
-  'providerSettings', 'setProviderSettings',
+  'providerSettings', 'setProviderSettings', 'setAccountEnabled',
   'status', 'login', 'manual', 'cancel', 'logout', 'setDefault', 'usage',
   'image', 'video', 'prepareReset', 'consumeReset',
   'speed', 'setSpeed',
@@ -93,6 +93,8 @@ export interface AccountStatus {
   plan?: string
   /** Whether direct (non-pool) routes serve this account. */
   isDefault: boolean
+  /** False when the account is turned off: logged in, but no request uses it. */
+  enabled?: boolean
 }
 
 /** Login state of one provider, as rendered by the Settings page. */
@@ -158,6 +160,9 @@ export interface ProviderSettingsController {
   displayName?(provider: ProviderId): string | undefined
   /** Local picker selection, without triggering model discovery. */
   visibleModels?(provider: ProviderId): string[] | undefined
+  accountEnabled?(provider: ProviderId, account: string): boolean
+  /** Turn one account on or off without touching its stored login. */
+  setAccountEnabled?(provider: ProviderId, account: string, enabled: boolean): Promise<void>
   get(provider: ProviderId, force: boolean): Promise<unknown>
   set(provider: ProviderId, settings: unknown): Promise<void>
 }
@@ -539,6 +544,14 @@ async function dispatch(
       await providerSettings.set(provider, (payload as Record<string, unknown>).settings)
       return ok({ ok: true })
     }
+    case 'setAccountEnabled': {
+      if (!providerSettings?.setAccountEnabled) throw new BadRequest('provider settings are unavailable')
+      const provider = readProvider(payload)
+      const enabled = (payload as Record<string, unknown>).enabled
+      if (typeof enabled !== 'boolean') throw new BadRequest('payload.enabled must be a boolean')
+      await providerSettings.setAccountEnabled(provider, readString(payload, 'account'), enabled)
+      return ok({ ok: true })
+    }
     case 'status': {
       // One provider's failure (a corrupt store entry, a broken flow) must not
       // blind the whole page: it degrades to an error detail on that provider
@@ -553,7 +566,9 @@ async function dispatch(
       return ok({ providers: Object.fromEntries(entries.map(([provider, status]) => {
         const displayName = providerSettings?.displayName?.(provider)
         const visibleModels = providerSettings?.visibleModels?.(provider)
-        return [provider, { ...status, ...(displayName ? { displayName } : {}),
+        const accounts = providerSettings?.accountEnabled === undefined ? status.accounts
+          : status.accounts.map(account => ({ ...account, enabled: providerSettings.accountEnabled!(provider, account.key) }))
+        return [provider, { ...status, accounts, ...(displayName ? { displayName } : {}),
           ...(visibleModels === undefined ? {} : { visibleModels }) }]
       })) })
     }

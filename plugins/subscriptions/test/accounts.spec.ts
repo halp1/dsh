@@ -207,3 +207,25 @@ test('a permanent refresh failure still removes the account when nothing replace
   assert.deepEqual(notified, ['a1'])
   assert.equal(stored.has('a1'), false)
 })
+
+test('a turned-off account keeps its login but leaves routing, and the default moves past it', async () => {
+  const disabled = new Set(['a1'])
+  const stored = new Map<string, TestSession>([['a1', session('at-1')], ['a2', session('at-2')]])
+  const tokens = new AccountTokenManager<TestSession>({
+    provider: 'codex', displayName: 'Test',
+    makeOptions: () => ({ preemptMs: 60_000, refresh: current => Promise.resolve(current), isPermanent: () => false }),
+    isEnabled: account => !disabled.has(account),
+    io: {
+      list: () => Promise.resolve([...stored.entries()].map(([key, s]) => ({ key, session: s }))),
+      get: account => Promise.resolve(stored.get(account ?? 'a1')),
+      save: (account, s) => { stored.set(account, s); return Promise.resolve() },
+      remove: account => { stored.delete(account); return Promise.resolve() },
+    },
+  })
+  assert.deepEqual((await tokens.list()).map(entry => entry.key), ['a2'])
+  assert.deepEqual((await tokens.listAll()).map(entry => entry.key), ['a1', 'a2'])
+  assert.equal((await tokens.session()).accessToken, 'at-2')
+  disabled.add('a2')
+  await assert.rejects(tokens.session(), (error: unknown) => error instanceof LlmError && error.code === 'MISSING_CREDENTIAL' && /turned off/.test(error.message))
+  assert.equal(stored.size, 2)
+})

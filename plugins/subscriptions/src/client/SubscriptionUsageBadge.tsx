@@ -241,7 +241,7 @@ export function expandedDisplays(
  */
 function accountsOf(status: ProviderStatus | undefined): AccountStatus[] {
   if (status === undefined || status.accounts.length === 0) return []
-  return [...status.accounts]
+  return status.accounts.filter(account => account.enabled !== false)
     .sort((a, b) => Number(b.isDefault) - Number(a.isDefault))
 }
 

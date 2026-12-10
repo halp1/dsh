@@ -889,6 +889,7 @@ export function apply(ctx: Context, config: Config): void {
             isPermanent: isCodexPermanentRefreshError,
           }),
           onAccountRemoved: account => { authChanged('codex', account) },
+          isEnabled: account => preferences.accountEnabled('codex', account),
         })
         codexTokens = tokens
         accountTokens.set('codex', tokens as AccountTokenManager<StoredSession>)
@@ -946,6 +947,7 @@ export function apply(ctx: Context, config: Config): void {
             isPermanent: isClaudePermanentRefreshError,
           }),
           onAccountRemoved: account => { authChanged('claude', account) },
+          isEnabled: account => preferences.accountEnabled('claude', account),
         })
         claudeTokens = tokens
         claudeCodeSync = new ClaudeCodeSync({
@@ -993,6 +995,7 @@ export function apply(ctx: Context, config: Config): void {
             isPermanent: isGrokPermanentRefreshError,
           }),
           onAccountRemoved: account => { authChanged('grok', account) },
+          isEnabled: account => preferences.accountEnabled('grok', account),
         })
         grokTokens = tokens
         accountTokens.set('grok', tokens as AccountTokenManager<StoredSession>)
@@ -1028,6 +1031,7 @@ export function apply(ctx: Context, config: Config): void {
             isPermanent: isCopilotPermanentRefreshError,
           }),
           onAccountRemoved: account => { authChanged('copilot', account) },
+          isEnabled: account => preferences.accountEnabled('copilot', account),
         })
         accountTokens.set('copilot', tokens as AccountTokenManager<StoredSession>)
         copilotAdapter = new CopilotAdapter({
@@ -1060,6 +1064,7 @@ export function apply(ctx: Context, config: Config): void {
             isPermanent: isAntigravityPermanentRefreshError,
           }),
           onAccountRemoved: account => { authChanged('antigravity', account) },
+          isEnabled: account => preferences.accountEnabled('antigravity', account),
         })
         accountTokens.set('antigravity', tokens as AccountTokenManager<StoredSession>)
         usageFetchers.antigravity = async (account, signal) => fetchAntigravityUsage(
@@ -1341,6 +1346,16 @@ export function apply(ctx: Context, config: Config): void {
   }, modelDefaults, {
     displayName: provider => preferences.get(provider).displayName,
     visibleModels: provider => preferences.get(provider).visibleModels,
+    accountEnabled: (provider, account) => preferences.accountEnabled(provider, account),
+    async setAccountEnabled(provider, account, enabled) {
+      if (!adapters.has(provider)) throw new BadRequest(`provider ${provider} is not configured`)
+      const key = await accountTokens.get(provider)!.resolveAccount(account)
+      if (!(await accountTokens.get(provider)!.listAll()).some(entry => entry.key === key)) {
+        throw new BadRequest(`no ${provider} account "${account}" is logged in`)
+      }
+      await preferences.setAccountEnabled(provider, key, enabled)
+      authChanged(provider, key)
+    },
     async get(provider, force) {
       await loadModelDefaults()
       const adapter = adapters.get(provider)
@@ -1354,7 +1369,7 @@ export function apply(ctx: Context, config: Config): void {
       }
       const models = await fullCatalogs.get(provider)!(provider)
       // Enumerate each account once, with the same bounds used by pool discovery.
-      const accounts = await accountTokens.get(provider)?.list() ?? []
+      const accounts = await accountTokens.get(provider)?.listAll() ?? []
       const accountCatalogs = await Promise.all(accounts.map(async account => ({
         account: account.key,
         models: await withTimeout(signal => adapter.listOwnModels(provider, account.key, signal, !force), DISCOVERY_TIMEOUT_MS).catch(() => undefined),
@@ -1431,7 +1446,8 @@ export function apply(ctx: Context, config: Config): void {
       } catch (error) {
         onWarn(`Claude Code credential sync failed: ${error instanceof Error ? error.message : String(error)}`)
       }
-      for (const { key, session } of await tokens.list().catch(() => [])) {
+      // Turned-off accounts keep their login, so bound ones still follow Claude Code.
+      for (const { key, session } of await tokens.listAll().catch(() => [])) {
         if (session.keychainBound !== true) continue
         // Best-effort: TokenManager already surfaces failures via onRemoved.
         tokens.session(key).catch(() => undefined)

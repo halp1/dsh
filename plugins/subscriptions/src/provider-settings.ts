@@ -19,6 +19,8 @@ export type PromptCacheTtlSetting = typeof PROMPT_CACHE_TTLS[number]
 export type SubagentSpeedTier = 'standard' | 'fast'
 export interface AccountPreferences {
   alias?: string
+  /** Absent means in use. False keeps the login but routes nothing through it. */
+  enabled?: boolean
   /** Absent means included. */
   poolEnabled?: boolean
   /** Absent means no separate picker entries. */
@@ -87,7 +89,7 @@ export function validatePreferences(provider: ProviderId, input: unknown): Provi
         if (typeof account.alias !== 'string') throw new Error('account alias must be a string')
         parsed.alias = account.alias.trim()
       }
-      for (const field of ['poolEnabled', 'independentEntry'] as const) {
+      for (const field of ['enabled', 'poolEnabled', 'independentEntry'] as const) {
         if (account[field] !== undefined) {
           if (typeof account[field] !== 'boolean') throw new Error(`${field} must be a boolean`)
           parsed[field] = account[field]
@@ -180,6 +182,12 @@ export class ProviderSettingsStore {
     return structuredClone(this.current.providers[provider] ?? {})
   }
 
+  /** Read on every account listing, so no clone. */
+  accountEnabled(provider: ProviderId, account: string): boolean {
+    const accounts = this.current.providers[provider]?.accounts
+    return !accounts || !Object.hasOwn(accounts, account) || accounts[account].enabled !== false
+  }
+
   visible(provider: ProviderId, model: string): boolean {
     return this.current.providers[provider]?.visibleModels?.includes(model) ?? true
   }
@@ -217,9 +225,26 @@ export class ProviderSettingsStore {
 
   set(provider: ProviderId, input: unknown): Promise<void> {
     const preferences = validatePreferences(provider, input)
+    return this.write(provider, () => preferences)
+  }
+
+  /** Read-modify-write inside the write chain, so a concurrent `set` is never lost. */
+  setAccountEnabled(provider: ProviderId, account: string, enabled: boolean): Promise<void> {
+    return this.write(provider, current => {
+      const accounts = Object.assign(Object.create(null) as Record<string, AccountPreferences>, current.accounts)
+      const next = { ...accounts[account] }
+      if (enabled) delete next.enabled
+      else next.enabled = false
+      accounts[account] = next
+      return { ...current, accounts }
+    })
+  }
+
+  private write(provider: ProviderId, produce: (current: ProviderPreferences) => ProviderPreferences): Promise<void> {
     const run = this.writes.then(async () => {
       const next = structuredClone(this.current)
       const before = next.providers[provider]?.tools ?? {}
+      const preferences = produce(next.providers[provider] ?? {})
       next.providers[provider] = preferences
       if (PROVIDER_TOOLS[provider].some(tool => (before[tool] !== false) !== (preferences.tools?.[tool] !== false))) {
         next.toolHistory.push({ at: Date.now(), provider, tools: preferences.tools ?? {} })

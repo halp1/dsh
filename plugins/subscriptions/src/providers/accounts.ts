@@ -137,6 +137,8 @@ export interface AccountTokenManagerOptions<S extends TimedSession> {
   onAccountRemoved?: (account: string) => void
   /** Store backend; defaults to the durable auth store. */
   io?: AccountStoreIo<S>
+  /** A turned-off account keeps its login but is left out of {@link AccountTokenManager.list}. */
+  isEnabled?: (account: string) => boolean
 }
 
 export class AccountTokenManager<S extends TimedSession> {
@@ -154,12 +156,19 @@ export class AccountTokenManager<S extends TimedSession> {
     }
   }
 
-  /** The provider's accounts, default first (straight from the store). */
-  list(): Promise<AccountEntry<S>[]> {
+  /** The provider's turned-on accounts, default first. Everything that routes requests reads this. */
+  async list(): Promise<AccountEntry<S>[]> {
+    const accounts = await this.io.list()
+    const isEnabled = this.options.isEnabled
+    return isEnabled === undefined ? accounts : accounts.filter(entry => isEnabled(entry.key))
+  }
+
+  /** Every stored account, including turned-off ones. */
+  listAll(): Promise<AccountEntry<S>[]> {
     return this.io.list()
   }
 
-  /** The default account's key, or undefined when logged out. */
+  /** The first turned-on account's key, or undefined when none is. */
   async defaultAccount(): Promise<string | undefined> {
     return (await this.list())[0]?.key
   }
@@ -174,7 +183,9 @@ export class AccountTokenManager<S extends TimedSession> {
    */
   async session(account?: string, forceRefresh = false): Promise<S> {
     const requested = account ?? await this.defaultAccount()
-    if (requested === undefined) throw this.missingCredential()
+    if (requested === undefined) {
+      throw (await this.io.list()).length > 0 ? this.allDisabled() : this.missingCredential()
+    }
     const key = await this.resolveAccount(requested)
     return this.tokensFor(key).session(forceRefresh)
   }
@@ -222,6 +233,14 @@ export class AccountTokenManager<S extends TimedSession> {
       this.managers.set(account, manager)
     }
     return manager
+  }
+
+  private allDisabled(): LlmError {
+    return new LlmError(
+      `dsh-plugin-subscriptions: every ${this.options.displayName} account is turned off; `
+      + 'turn one on via Settings → Subscriptions in the dsh web app',
+      'MISSING_CREDENTIAL',
+    )
   }
 
   /** The logged-out error, mirroring TokenManager's own message. */

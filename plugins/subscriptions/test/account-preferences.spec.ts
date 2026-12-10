@@ -12,6 +12,7 @@ import { ProviderSettingsStore, validatePreferences } from '../src/provider-sett
 import { PoolAdapter } from '../src/providers/pool.js'
 import { PoolHealthRegistry } from '../src/providers/pool-health.js'
 import { PoolUsageTracker } from '../src/providers/pool-usage.js'
+import { mergeAccountChanges } from '../src/client/account-preferences.js'
 
 class Raw extends LlmAdapter {
   calls: string[] = []
@@ -219,5 +220,26 @@ test('a timed-out discovery falls back to the account\'s last known catalog', as
     assert.ok(raw.calls.includes('stream:a:m:/模型'))
     raw.known = undefined
     await assert.rejects(consume(route, 'm:/模型'), /No eligible/)
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test('the account on/off switch survives a concurrent settings save and a stale dialog submit', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'account-enabled-'))
+  try {
+    const store = new ProviderSettingsStore(join(dir, 'settings.json'))
+    await store.set('codex', { accounts: { a: { alias: 'Work' } } })
+    await Promise.all([
+      store.setAccountEnabled('codex', 'a', false),
+      store.setAccountEnabled('codex', 'b', false),
+    ])
+    assert.equal(store.accountEnabled('codex', 'a'), false)
+    assert.equal(store.accountEnabled('codex', 'c'), true)
+    assert.equal(new ProviderSettingsStore(store.path).get('codex').accounts?.a.alias, 'Work')
+    const stale = mergeAccountChanges(store.get('codex'), { a: { alias: 'Renamed', enabled: true }, c: { enabled: false } })
+    assert.deepEqual(stale.accounts?.a, { alias: 'Renamed', enabled: false })
+    assert.deepEqual(stale.accounts?.c, {})
+    await store.setAccountEnabled('codex', 'a', true)
+    assert.equal(store.get('codex').accounts?.a.enabled, undefined)
+    assert.throws(() => validatePreferences('codex', { accounts: { a: { enabled: 'no' } } }))
   } finally { await rm(dir, { recursive: true, force: true }) }
 })

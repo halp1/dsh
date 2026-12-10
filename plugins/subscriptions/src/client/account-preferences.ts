@@ -27,10 +27,20 @@ export function mergeLatestAccounts(draft: ProviderPreferences, latest: Provider
   return { ...settings, ...(latest.accounts === undefined ? {} : { accounts: latest.accounts }) }
 }
 
-/** Only touched accounts replace their latest preferences; other settings survive. */
+/**
+ * Only touched accounts replace their latest preferences; other settings
+ * survive. The on/off switch lives on the provider card, so its latest value
+ * always wins over the dialog's snapshot.
+ */
 export function mergeAccountChanges(
   latest: ProviderPreferences,
   changes: Record<string, AccountPreferences>,
 ): ProviderPreferences {
-  return { ...latest, accounts: { ...latest.accounts, ...changes } }
+  const accounts = { ...latest.accounts }
+  for (const [key, change] of Object.entries(changes)) {
+    const { enabled: _stale, ...rest } = change
+    const enabled = latest.accounts?.[key]?.enabled
+    accounts[key] = enabled === undefined ? rest : { ...rest, enabled }
+  }
+  return { ...latest, accounts }
 }
