@@ -129,8 +129,10 @@ export interface AntigravitySession extends SessionFlags {
 
 /** One provider's accounts: account key → session, plus the default account. */
 export interface ProviderAccounts<S> {
-  /** Key of the account direct (non-pool) routes serve; the first login wins. */
+  /** Key of the account direct (non-pool) routes serve: always the first in {@link order}. */
   default?: string
+  /** User-chosen priority order; keys missing from it follow in login order. */
+  order?: string[]
   accounts: Record<string, S>
   /** Old keys remain bound to their migrated account, never a workspace sibling. */
   aliases?: Record<string, string>
@@ -283,8 +285,15 @@ function reconcileCodexIdentity(entry: ProviderAccounts<CodexSession>, session: 
   for (const [alias, target] of Object.entries(entry.aliases)) {
     if (target === emailKey) entry.aliases[alias] = userKey
   }
+  renameInOrder(entry, emailKey, userKey)
   if (entry.default === emailKey) entry.default = userKey
   return userKey
+}
+
+/** Carry a renamed key's position in the saved order. */
+function renameInOrder(entry: ProviderAccounts<StoredSession>, from: string, to: string): void {
+  if (entry.order === undefined) return
+  entry.order = [...new Set(entry.order.map(key => key === from ? to : key))]
 }
 
 function migrateCodex(entry: ProviderAccounts<CodexSession>): void {
@@ -295,6 +304,7 @@ function migrateCodex(entry: ProviderAccounts<CodexSession>): void {
     entry.accounts[key] = session
     delete entry.accounts[oldKey]
     entry.aliases = { ...entry.aliases, [oldKey]: key }
+    renameInOrder(entry, oldKey, key)
     if (entry.default === oldKey) entry.default = key
   }
 }
@@ -431,7 +441,8 @@ function parseStore(text: string, path: string): SessionMap {
     const validDefault = record.default === undefined || record.default in kept
       ? record.default as string | undefined
       : Object.keys(kept)[0]
-    ;(store as Record<string, unknown>)[provider] = { ...record, default: validDefault, accounts: kept }
+    const order = Array.isArray(record.order) ? record.order.filter((key): key is string => typeof key === 'string') : undefined
+    ;(store as Record<string, unknown>)[provider] = { ...record, default: validDefault, accounts: kept, order }
   }
   if (store.codex !== undefined) migrateCodex(store.codex)
   return store
@@ -494,6 +505,20 @@ async function serialize<T>(path: string, action: () => Promise<T>): Promise<T> 
   }
 }
 
+/** Account keys in priority order: the saved order, then unlisted keys, with the default first. */
+function orderedKeys(entry: ProviderAccounts<StoredSession>): string[] {
+  const keys = Object.keys(entry.accounts)
+  const listed = (entry.order ?? []).filter(key => Object.hasOwn(entry.accounts, key))
+  const ordered = [...new Set([...listed, ...keys])]
+  const first = entry.default !== undefined && Object.hasOwn(entry.accounts, entry.default) ? entry.default : undefined
+  return first === undefined ? ordered : [first, ...ordered.filter(key => key !== first)]
+}
+
+/** The entry with `order` and `default` set from one key list, the default being its head. */
+function withOrder<E extends ProviderAccounts<StoredSession>>(entry: E, keys: string[]): E {
+  return { ...entry, order: keys, default: keys[0] }
+}
+
 /**
  * List one provider's accounts, default first.
  * @param provider - the provider route.
@@ -506,9 +531,7 @@ export async function listAccounts<K extends ProviderId>(
 ): Promise<AccountEntry<SessionOf<K>>[]> {
   const entry = (await loadStore(path))[provider]
   if (entry === undefined) return []
-  const accounts = Object.entries(entry.accounts).map(([key, session]) => ({ key, session }))
-  accounts.sort((a, b) => Number(b.key === entry.default) - Number(a.key === entry.default))
-  return accounts
+  return orderedKeys(entry).map(key => ({ key, session: entry.accounts[key] as SessionOf<K> }))
 }
 
 /**
@@ -589,16 +612,13 @@ export async function deleteAccountSession(
     if (entry === undefined) return
     account = resolveAccount(entry, account)
     if (!Object.hasOwn(entry.accounts, account)) return
+    const remaining = orderedKeys(entry).filter(key => key !== account)
     const accounts = { ...entry.accounts }
     delete accounts[account]
-    if (Object.keys(accounts).length === 0) {
+    if (remaining.length === 0) {
       delete store[provider]
     } else {
-      ;(store as Record<string, unknown>)[provider] = {
-        ...entry,
-        ...entry.default === account ? { default: Object.keys(accounts)[0] } : { default: entry.default },
-        accounts,
-      }
+      ;(store as Record<string, unknown>)[provider] = withOrder({ ...entry, accounts }, remaining)
     }
     await writeStore(store, path)
   })
@@ -668,6 +688,7 @@ export async function renameAccount(
     if (entry === undefined) return false
     const key = resolveAccount(entry, from)
     if (key === to || !Object.hasOwn(entry.accounts, key)) return false
+    const keys = [...new Set(orderedKeys(entry).map(entryKey => entryKey === key ? to : entryKey))]
     const accounts: Record<string, StoredSession> = { ...entry.accounts }
     if (!Object.hasOwn(accounts, to)) accounts[to] = accounts[key]
     delete accounts[key]
@@ -675,12 +696,7 @@ export async function renameAccount(
     for (const [alias, target] of Object.entries(aliases)) {
       if (target === key) aliases[alias] = to
     }
-    ;(store as Record<string, unknown>)[provider] = {
-      ...entry,
-      default: entry.default === key ? to : entry.default,
-      accounts,
-      aliases,
-    }
+    ;(store as Record<string, unknown>)[provider] = withOrder({ ...entry, accounts, aliases }, keys)
     await writeStore(store, path)
     return true
   })
@@ -704,7 +720,34 @@ export async function setDefaultAccount(
     if (entry === undefined || !Object.hasOwn(entry.accounts, account)) {
       throw new Error(`no ${provider} account "${account}" is logged in`)
     }
-    ;(store as Record<string, unknown>)[provider] = { ...entry, default: account }
+    ;(store as Record<string, unknown>)[provider] = withOrder(entry, [account, ...orderedKeys(entry).filter(key => key !== account)])
+    await writeStore(store, path)
+  })
+}
+
+/**
+ * Set one provider's account priority order; the first becomes the default.
+ * @param provider - the provider route.
+ * @param keys - every logged-in account key (or an alias of one), each once, highest priority first.
+ * @param path - store file path; defaults to {@link authFilePath}.
+ * @throws when the keys are not exactly the logged-in accounts.
+ */
+export async function reorderAccounts(
+  provider: ProviderId,
+  keys: readonly string[],
+  path = authFilePath(),
+): Promise<void> {
+  return serialize(path, async () => {
+    const store = await loadStore(path)
+    const entry = store[provider]
+    if (entry === undefined) throw new Error(`no ${provider} account is logged in`)
+    const resolved = keys.map(key => resolveAccount(entry, key))
+    const current = Object.keys(entry.accounts)
+    if (new Set(resolved).size !== resolved.length || resolved.length !== current.length
+      || !resolved.every(key => Object.hasOwn(entry.accounts, key))) {
+      throw new Error(`the new ${provider} order must list every logged-in account exactly once`)
+    }
+    ;(store as Record<string, unknown>)[provider] = withOrder(entry, resolved)
     await writeStore(store, path)
   })
 }

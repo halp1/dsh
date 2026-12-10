@@ -241,6 +241,7 @@ const styles: Record<string, CSSProperties> = {
   },
   accountHeader: { display: 'flex', alignItems: 'center', gap: 8 },
   accountName: { fontSize: 13, lineHeight: '20px', color: 'var(--dsw-alias-label-primary)', userSelect: 'all' },
+  reorder: { display: 'inline-flex', flexDirection: 'column', flexShrink: 0 },
   accountOff: { color: 'var(--dsw-alias-label-tertiary)', textDecoration: 'line-through' },
   starButton: {
     border: 'none', padding: 0, width: 28,
@@ -775,6 +776,32 @@ export function SubscriptionsSection(props: SubscriptionsSectionProps) {
     await refresh()
   }, [rpc, setProviderError, refresh])
 
+  const moveAccount = useCallback(async (provider: SubscriptionProvider, account: string, offset: -1 | 1): Promise<void> => {
+    if (rpc === undefined) return
+    const keys = (statuses[provider]?.accounts ?? []).map(entry => entry.key)
+    const from = keys.indexOf(account)
+    const to = from + offset
+    if (from < 0 || to < 0 || to >= keys.length) return
+    ;[keys[from], keys[to]] = [keys[to], keys[from]]
+    setProviderError(provider, undefined)
+    setStatuses(prev => {
+      const status = prev[provider]
+      if (status === undefined) return prev
+      const byKey = new Map(status.accounts.map(entry => [entry.key, entry]))
+      const accounts = keys.flatMap((key, index) => {
+        const entry = byKey.get(key)
+        return entry === undefined ? [] : [{ ...entry, isDefault: index === 0 }]
+      })
+      return { ...prev, [provider]: { ...status, accounts } }
+    })
+    try {
+      await callSubscriptionsAuth<{ ok: true }>(rpc, 'reorderAccounts', { provider, accounts: keys })
+    } catch (error) {
+      setProviderError(provider, messageOf(error))
+    }
+    await refresh()
+  }, [rpc, statuses, setProviderError, refresh])
+
   const setEnabled = useCallback(async (provider: SubscriptionProvider, account: string, enabled: boolean): Promise<void> => {
     if (rpc === undefined) return
     setProviderError(provider, undefined)
@@ -930,7 +957,7 @@ export function SubscriptionsSection(props: SubscriptionsSectionProps) {
               <p style={styles.statusLine}>{status.detail}</p>
             )}
             {errors[id] !== undefined && <p style={styles.errorLine}>{errors[id]}</p>}
-            {accounts.map((account) => {
+            {accounts.map((account, accountIndex) => {
               const usageKey = `${id}:${account.key}`
               const usage = usages[usageKey]
               const shownWindows = visibleUsageWindows(id, usage?.windows, status?.visibleModels)
@@ -945,6 +972,30 @@ export function SubscriptionsSection(props: SubscriptionsSectionProps) {
               return (
                 <div key={account.key} style={styles.accountRow}>
                   <div style={styles.accountHeader}>
+                    {accounts.length > 1 && (
+                      <span style={styles.reorder}>
+                        <button
+                          type="button"
+                          className="dsh-subscription-reorder"
+                          aria-label={t('accountMoveUp', { account: display })}
+                          title={t('accountMoveUp', { account: display })}
+                          disabled={accountIndex === 0}
+                          onClick={() => { void moveAccount(id, account.key, -1) }}
+                        >
+                          <svg aria-hidden="true" width="10" height="10" viewBox="0 0 16 16"><path d="m3 10 5-5 5 5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                        </button>
+                        <button
+                          type="button"
+                          className="dsh-subscription-reorder"
+                          aria-label={t('accountMoveDown', { account: display })}
+                          title={t('accountMoveDown', { account: display })}
+                          disabled={accountIndex === accounts.length - 1}
+                          onClick={() => { void moveAccount(id, account.key, 1) }}
+                        >
+                          <svg aria-hidden="true" width="10" height="10" viewBox="0 0 16 16"><path d="m3 6 5 5 5-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                        </button>
+                      </span>
+                    )}
                     <button
                       type="button"
                       style={styles.starButton}

@@ -179,6 +179,21 @@ ${formScope} summary:focus-visible {
 ${formScope} summary {
   border-radius: var(--dsw-radius-sm, 6px);
 }
+${formScope} button.dsh-subscription-reorder {
+  width: 18px;
+  min-height: 0;
+  height: 12px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary));
+}
+${formScope} button.dsh-subscription-reorder:hover:not(:disabled) {
+  color: var(--dsw-alias-label-primary);
+}
+${formScope} button.dsh-subscription-reorder:disabled {
+  opacity: 0.25;
+}
 /* Mirrors the host Switch primitive, which the generic button rule above would restyle. */
 ${formScope} button.dsh-subscription-switch {
   --dsh-subscription-switch-track: var(--dsw-alias-border-l3);

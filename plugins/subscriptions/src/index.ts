@@ -58,6 +58,7 @@ import {
   updateAccountSession,
   saveAccountSession,
   setDefaultAccount,
+  reorderAccounts,
   PROVIDER_IDS,
 } from './auth/store.js'
 import type {
@@ -728,6 +729,15 @@ export class SubscriptionsAuthController implements AuthController {
   async setDefault(provider: ProviderId, account: string): Promise<void> {
     await setDefaultAccount(provider, account)
     this.onAuthChanged(provider, account)
+  }
+
+  async reorderAccounts(provider: ProviderId, accounts: readonly string[]): Promise<void> {
+    try {
+      await reorderAccounts(provider, accounts)
+    } catch (error) {
+      throw new BadRequest(error instanceof Error ? error.message : String(error))
+    }
+    this.onAuthChanged(provider)
   }
 }
 

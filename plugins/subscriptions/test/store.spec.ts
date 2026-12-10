@@ -21,6 +21,8 @@ import {
   getAccountSession,
   listAccounts,
   loadStore,
+  renameAccount,
+  reorderAccounts,
   resolveAccountKey,
   saveAccountSession,
   setDefaultAccount,
@@ -270,6 +272,33 @@ test('the first account is the default; deleting it shifts the badge', async () 
     () => assert.fail('setDefault of an unknown account must throw'),
     (error: unknown) => assert.match(String(error), /no claude account/),
   )
+})
+
+test('a saved account order survives logins, renames and logouts, and its head is the default', async () => {
+  const path = storePath()
+  const claude = (email: string): ClaudeSession => ({ ...CLAUDE, emailAddress: email, refreshToken: `rt-${email}` })
+  for (const email of ['a@x', 'b@x', 'c@x']) await saveAccountSession('claude', email, claude(email), path)
+  const keys = async () => (await listAccounts('claude', path)).map(entry => entry.key)
+
+  await reorderAccounts('claude', ['c@x', 'a@x', 'b@x'], path)
+  assert.deepEqual(await keys(), ['c@x', 'a@x', 'b@x'])
+  assert.equal((await getAccountSession('claude', undefined, path))?.emailAddress, 'c@x')
+
+  await saveAccountSession('claude', 'd@x', claude('d@x'), path)
+  await saveAccountSession('claude', 'a@x', { ...claude('a@x'), accessToken: 'rotated' }, path)
+  assert.deepEqual(await keys(), ['c@x', 'a@x', 'b@x', 'd@x'], 'refreshes keep their place; new logins go last')
+
+  await renameAccount('claude', 'a@x', 'a2@x', path)
+  await setDefaultAccount('claude', 'b@x', path)
+  assert.deepEqual(await keys(), ['b@x', 'c@x', 'a2@x', 'd@x'])
+  await deleteAccountSession('claude', 'b@x', path)
+  assert.deepEqual(await keys(), ['c@x', 'a2@x', 'd@x'], 'the next in order becomes the default')
+
+  for (const bad of [['c@x', 'a2@x'], ['c@x', 'c@x', 'd@x'], ['c@x', 'a2@x', 'nobody']]) {
+    await assert.rejects(reorderAccounts('claude', bad, path), /every logged-in account exactly once/)
+  }
+  await reorderAccounts('claude', ['d@x', 'a@x', 'c@x'], path)
+  assert.deepEqual(await keys(), ['d@x', 'a2@x', 'c@x'], 'old keys resolve through their alias')
 })
 
 test('a single-account store migrates on read, preserving every field', async () => {

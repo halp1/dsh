@@ -37,7 +37,7 @@ export const SUBSCRIPTIONS_AUTH_PREFIX = 'subscriptions-auth.'
  */
 export const SUBSCRIPTIONS_AUTH_ENDPOINTS = [
   'providerSettings', 'setProviderSettings', 'setAccountEnabled',
-  'status', 'login', 'manual', 'cancel', 'logout', 'setDefault', 'usage',
+  'status', 'login', 'manual', 'cancel', 'logout', 'setDefault', 'reorderAccounts', 'usage',
   'image', 'video', 'prepareReset', 'consumeReset',
   'speed', 'setSpeed',
   'proxyGet', 'proxySet', 'proxyTest',
@@ -204,6 +204,8 @@ export interface AuthController {
   logout(provider: ProviderId, account: string): Promise<void>
   /** Pin the account direct (non-pool) routes serve. */
   setDefault(provider: ProviderId, account: string): Promise<void>
+  /** Set every account's priority, highest first; the first becomes the default. */
+  reorderAccounts?(provider: ProviderId, accounts: readonly string[]): Promise<void>
   /**
    * Current subscription usage of one account.
    * @param signal - caller cancellation from the RPC transport.
@@ -594,6 +596,16 @@ async function dispatch(
     case 'setDefault': {
       const provider = readProvider(payload)
       await controller.setDefault(provider, readString(payload, 'account'))
+      return ok({ ok: true })
+    }
+    case 'reorderAccounts': {
+      if (!controller.reorderAccounts) throw new BadRequest('account reordering is unavailable')
+      const provider = readProvider(payload)
+      const accounts = (payload as Record<string, unknown>).accounts
+      if (!Array.isArray(accounts) || accounts.length === 0 || accounts.some(key => typeof key !== 'string' || key.length === 0)) {
+        throw new BadRequest('payload.accounts must be a non-empty array of account keys')
+      }
+      await controller.reorderAccounts(provider, accounts as string[])
       return ok({ ok: true })
     }
     case 'usage': {
