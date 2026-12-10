@@ -18,6 +18,7 @@ import { createHash } from 'node:crypto'
 import { readFile, writeFile, mkdir, rename, rm } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
+import { claudeCodeConfigDir, withClaudeCodeRefreshLock } from './claude-code-lock.js'
 import {
   claudeCodeSourceId,
   sourceOf,
@@ -50,6 +51,10 @@ export interface ClaudeCodeSyncOptions {
    * (the CLI has not run since). The rotated token is written back to its store.
    */
   refresh?: (session: ClaudeSession) => Promise<ClaudeSession>
+  /** Extra `CLAUDE_CONFIG_DIR` values, to find the CLI lock for hashed Keychain items. */
+  configDirs?: readonly string[]
+  /** Test seam for the CLI refresh lock. */
+  lock?: <T>(configDir: string, work: () => Promise<T>) => Promise<T>
 }
 
 /** What one sync pass changed, by account key. */
@@ -198,11 +203,23 @@ export class ClaudeCodeSync {
   ): Promise<ClaudeSession | undefined> {
     if (found.expiresAt > Date.now() + 60_000) return found
     if (entries.some(({ session }) => session.refreshToken === found.refreshToken)) return found
-    if (this.options.refresh === undefined) return undefined
-    try {
-      const next = await this.options.refresh(found)
-      this.options.store.writeBack(source, next, found.accessToken)
+    const refresh = this.options.refresh
+    if (refresh === undefined) return undefined
+    // Past the login's time limit the grant can only fail, and a failed grant makes the CLI blank its store.
+    if (found.refreshTokenExpiresAt !== undefined && found.refreshTokenExpiresAt <= Date.now()) return undefined
+    const work = async (): Promise<ClaudeSession | undefined> => {
+      // The CLI may have rotated it while this pass waited for the lock.
+      const current = this.options.store.read(source)
+      if (current === undefined) return undefined
+      if (current.accessToken !== found.accessToken) return current.expiresAt > Date.now() + 60_000 ? current : undefined
+      const next = await refresh(current)
+      // The old token is spent either way, so keep the rotation even if the store refuses it.
+      this.options.store.writeBack(source, next, current.accessToken)
       return next
+    }
+    try {
+      const configDir = claudeCodeConfigDir(source, this.options.configDirs)
+      return configDir === undefined ? await work() : await (this.options.lock ?? withClaudeCodeRefreshLock)(configDir, work)
     } catch {
       return undefined
     }

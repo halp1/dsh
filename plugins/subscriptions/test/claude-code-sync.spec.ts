@@ -16,6 +16,9 @@ import {
   type SecurityRunner,
 } from '../src/auth/claude-code-creds.js'
 import { ClaudeCodeSync, type ClaudeAccountIo, type DismissalIo } from '../src/auth/claude-code-sync.js'
+import { withClaudeCodeRefreshLock } from '../src/auth/claude-code-lock.js'
+import { isClaudePermanentRefreshError, refreshClaude } from '../src/providers/claude.js'
+import { mkdirSync, utimesSync } from 'node:fs'
 import { getAccountSession, listAccounts, renameAccount, resolveAccountKey, saveAccountSession } from '../src/auth/store.js'
 import type { AccountEntry, ClaudeCodeSource, ClaudeSession } from '../src/auth/store.js'
 
@@ -253,6 +256,59 @@ test('a login the CLI renewed revives an account flagged for re-login', async ()
   const revived = accounts.map.get('me@example.com')!
   assert.equal(revived.refreshToken, 'rt-personal-2')
   assert.equal(revived.needsLogin, undefined)
+})
+
+test('an unconfirmed store owner never sends the plugin copy the CLI already rotated', async () => {
+  const keychain = new FakeKeychain()
+  const service = 'Claude Code-credentials-03abf0ee'
+  const source: ClaudeCodeSource = { kind: 'keychain', service, account: 'halp' }
+  const store = darwinStore(keychain)
+  const sent: string[] = []
+  const locked: string[] = []
+  const options = {
+    configDirs: ['/Users/test/.claude-work'],
+    lock: async <T>(dir: string, work: () => Promise<T>) => { locked.push(dir); return work() },
+    configEmail: () => undefined,
+  }
+  const doRefresh = async (session: ClaudeSession): Promise<ClaudeSession> => {
+    sent.push(session.refreshToken)
+    return { ...session, accessToken: 'at-personal-3', refreshToken: 'rt-personal-3', expiresAt: Date.now() + HOUR, emailAddress: 'me@example.com' }
+  }
+  const stale: ClaudeSession = {
+    accessToken: 'at-personal', refreshToken: 'rt-personal', expiresAt: Date.now() - 1,
+    scopes: '', emailAddress: 'me@example.com', keychainBound: true, claudeCodeSource: source,
+  }
+  // The CLI rotated, then that token expired too; the profile lookup cannot vouch for it.
+  keychain.put(service, 'halp', blob('at-personal-2', 'rt-personal-2', Date.now() - 1))
+  const next = await refreshClaudeSynced(stale, doRefresh, store, async () => undefined, options)
+  assert.deepEqual(sent, ['rt-personal-2'], 'the newest token is spent, not the rotated-away copy')
+  assert.deepEqual(locked, ['/Users/test/.claude-work'])
+  assert.equal(next.refreshToken, 'rt-personal-3')
+  assert.equal(JSON.parse(keychain.get(service, 'halp')!).claudeAiOauth.refreshToken, 'rt-personal-3')
+})
+
+test('the CLI refresh lock serializes holders and takes over a stale one', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'claude-lock-'))
+  try {
+    const order: string[] = []
+    const hold = (name: string, ms: number) => withClaudeCodeRefreshLock(dir, async () => {
+      order.push(`${name}+`); await new Promise(resolve => setTimeout(resolve, ms)); order.push(`${name}-`)
+    })
+    await Promise.all([hold('a', 30), hold('b', 30)])
+    assert.equal(order[1], `${order[0][0]}-`, 'the second holder waits for the first to release')
+    const stale = join(dir, '.oauth_refresh.lock')
+    mkdirSync(stale)
+    const old = new Date(Date.now() - 120_000)
+    utimesSync(stale, old, old)
+    assert.equal(await withClaudeCodeRefreshLock(dir, async () => 'ran'), 'ran')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('a login past its time limit fails as permanent without a network round trip', async () => {
+  const expired: ClaudeSession = {
+    accessToken: 'at', refreshToken: 'rt', expiresAt: Date.now() - 1, scopes: '', refreshTokenExpiresAt: Date.now() - 1,
+  }
+  await assert.rejects(refreshClaude(expired), (error: unknown) => isClaudePermanentRefreshError(error))
 })
 
 test('renameAccount moves the session and keeps the old key resolving', async () => {

@@ -16,6 +16,7 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir, userInfo } from 'node:os'
+import { claudeCodeConfigDir, withClaudeCodeRefreshLock } from './claude-code-lock.js'
 import { dirname, join } from 'node:path'
 import type { ClaudeCodeSource, ClaudeSession } from './store.js'
 
@@ -28,6 +29,7 @@ interface RawCreds {
   accessToken?: string
   refreshToken?: string
   expiresAt?: number
+  refreshTokenExpiresAt?: number
   scopes?: string[] | string
   subscriptionType?: string
   emailAddress?: string
@@ -54,6 +56,8 @@ function toSession(data: RawCreds): ClaudeSession | undefined {
     refreshToken: data.refreshToken,
     expiresAt: Math.trunc(data.expiresAt),
     scopes,
+    ...typeof data.refreshTokenExpiresAt === 'number' && Number.isFinite(data.refreshTokenExpiresAt)
+      ? { refreshTokenExpiresAt: data.refreshTokenExpiresAt } : {},
     ...typeof data.emailAddress === 'string' ? { emailAddress: data.emailAddress } : {},
     ...typeof data.subscriptionType === 'string' ? { subscriptionType: data.subscriptionType } : {},
   }
@@ -269,6 +273,7 @@ function mergeIntoBlob(existingRaw: string, next: ClaudeSession): string | undef
   target.accessToken = next.accessToken
   target.refreshToken = next.refreshToken
   target.expiresAt = next.expiresAt
+  if (next.refreshTokenExpiresAt !== undefined) target.refreshTokenExpiresAt = next.refreshTokenExpiresAt
   return JSON.stringify(parsed)
 }
 
@@ -293,13 +298,39 @@ function sameIdentity(left: string | undefined, right: string | undefined): bool
 }
 
 /**
- * Refresh an imported Claude session against its own Claude Code store.
+ * The account email Claude Code recorded for a config dir, without any
+ * network: `~/.claude.json` for the default dir, `<dir>/.claude.json` otherwise.
+ */
+export function claudeCodeConfigEmail(configDir: string): string | undefined {
+  const file = configDir === join(homedir(), '.claude') ? join(homedir(), '.claude.json') : join(configDir, '.claude.json')
+  try {
+    const email = (JSON.parse(readFileSync(file, 'utf8')) as { oauthAccount?: { emailAddress?: unknown } }).oauthAccount?.emailAddress
+    return typeof email === 'string' && email.length > 0 ? email : undefined
+  } catch {
+    return undefined
+  }
+}
+
+export interface ClaudeSyncedRefreshOptions {
+  /** Extra `CLAUDE_CONFIG_DIR` values, to map hashed Keychain items back to their dir. */
+  configDirs?: readonly string[]
+  /** Test seam for the CLI refresh lock. */
+  lock?: <T>(configDir: string, work: () => Promise<T>) => Promise<T>
+  /** Test seam for the CLI's recorded account email. */
+  configEmail?: (configDir: string) => string | undefined
+}
+
+/**
+ * Refresh an imported Claude session against its own Claude Code store,
+ * holding the `claude` CLI's refresh lock so the two never spend the same
+ * rotating refresh token.
  *
- * The store may already hold a fresher token (the `claude` CLI rotated it).
- * That token is adopted only when it still belongs to the same account: a
- * `/login` to a different account in that config dir must not relabel this
- * one. A store that switched accounts detaches this session, which then
- * refreshes standalone, and the next sync imports the new login.
+ * Under the lock the store is read again. Its token is adopted when it still
+ * belongs to this account: a `/login` to a different account in that config
+ * dir must not relabel this one, so a store that switched accounts detaches
+ * this session, which then refreshes standalone. When the owner cannot be
+ * told, the store's (newest) refresh token is the one spent, never a copy the
+ * CLI may already have rotated, and the token response's account settles it.
  * @param session - the session TokenManager wants refreshed.
  * @param doRefresh - the OAuth refresh-token grant.
  * @param store - the Claude Code credential stores.
@@ -311,25 +342,63 @@ export async function refreshClaudeSynced(
   doRefresh: (session: ClaudeSession) => Promise<ClaudeSession>,
   store: ClaudeCodeCredentialStore = defaultStore,
   identify?: ClaudeIdentify,
+  options: ClaudeSyncedRefreshOptions = {},
 ): Promise<ClaudeSession> {
   const source = sourceOf(session)
   if (source === undefined) return doRefresh(session)
+  const configDir = claudeCodeConfigDir(source, options.configDirs)
+  const run = () => refreshAgainstSource(session, source, configDir, doRefresh, store, identify, options)
+  if (configDir === undefined) return run()
+  return (options.lock ?? withClaudeCodeRefreshLock)(configDir, run)
+}
+
+async function refreshAgainstSource(
+  session: ClaudeSession,
+  source: ClaudeCodeSource,
+  configDir: string | undefined,
+  doRefresh: (session: ClaudeSession) => Promise<ClaudeSession>,
+  store: ClaudeCodeCredentialStore,
+  identify: ClaudeIdentify | undefined,
+  options: ClaudeSyncedRefreshOptions,
+): Promise<ClaudeSession> {
+  const bind = (next: ClaudeSession): ClaudeSession => ({ ...next, keychainBound: true, claudeCodeSource: source })
   const fromSource = store.read(source)
-  let base = session
-  if (fromSource !== undefined && fromSource.accessToken !== session.accessToken) {
-    const owner = session.emailAddress === undefined || identify === undefined
-      ? session.emailAddress
-      : await identify(fromSource.accessToken).catch(() => undefined)
-    if (session.emailAddress === undefined || sameIdentity(owner, session.emailAddress)) {
-      base = { ...session, accessToken: fromSource.accessToken, refreshToken: fromSource.refreshToken, expiresAt: fromSource.expiresAt }
-    } else if (owner !== undefined) {
-      return detach(await doRefresh(session))
+  // An empty store (the CLI logged out, or blanked a login it saw rejected): refresh our own copy.
+  if (fromSource === undefined) return doRefresh(session)
+  const sameLogin = fromSource.accessToken === session.accessToken || fromSource.refreshToken === session.refreshToken
+  let owner: string | undefined
+  if (!sameLogin && session.emailAddress !== undefined) {
+    owner = fromSource.emailAddress
+      ?? (configDir === undefined ? undefined : (options.configEmail ?? claudeCodeConfigEmail)(configDir))
+    if (owner === undefined && identify !== undefined && fromSource.expiresAt > Date.now()) {
+      owner = await identify(fromSource.accessToken).catch(() => undefined)
     }
+    if (owner !== undefined && !sameIdentity(owner, session.emailAddress)) return detach(await doRefresh(session))
   }
-  if (base.expiresAt > Date.now() + 60_000) return base
-  const next = { ...await doRefresh(base), keychainBound: true, claudeCodeSource: source }
+  const verified = sameLogin || owner !== undefined || session.emailAddress === undefined
+  // An unconfirmed store token is never adopted as is: only a refresh, whose response names its account, can vouch for it.
+  if (!verified && session.expiresAt > Date.now() + 60_000) return session
+  const base: ClaudeSession = fromSource.accessToken === session.accessToken ? session : { ...session, ...pickTokens(fromSource) }
+  if (verified && base.expiresAt > Date.now() + 60_000) return bind(base)
+  const next = await doRefresh(base)
   store.writeBack(source, next, base.accessToken)
-  return next
+  if (owner === undefined && session.emailAddress !== undefined && next.emailAddress !== undefined
+    && !sameIdentity(next.emailAddress, session.emailAddress)) {
+    // The store held someone else's login. Its rotation was written back so
+    // that login keeps working; this account refreshes its own token, unbound.
+    return detach(await doRefresh(session))
+  }
+  const emailAddress = session.emailAddress ?? next.emailAddress
+  return bind(emailAddress === undefined ? next : { ...next, emailAddress })
+}
+
+function pickTokens(from: ClaudeSession): Pick<ClaudeSession, 'accessToken' | 'refreshToken' | 'expiresAt' | 'refreshTokenExpiresAt'> {
+  return {
+    accessToken: from.accessToken,
+    refreshToken: from.refreshToken,
+    expiresAt: from.expiresAt,
+    ...from.refreshTokenExpiresAt === undefined ? {} : { refreshTokenExpiresAt: from.refreshTokenExpiresAt },
+  }
 }
 
 /** Drop a session's binding to its Claude Code store. */

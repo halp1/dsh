@@ -207,7 +207,9 @@ interface ClaudeTokenResponse {
   access_token?: string
   refresh_token?: string
   expires_in?: number
+  refresh_token_expires_in?: number
   scope?: string
+  account?: { email_address?: string }
 }
 
 /** Best-effort account profile; login must not fail when this does. */
@@ -257,11 +259,16 @@ async function claudeSession(
     throw new Error('claude token endpoint returned no usable expiry')
   }
   const profile = withProfile ? await fetchClaudeProfile(tokens.access_token) : {}
+  const tokenEmail = tokens.account?.email_address
+  const refreshLifetime = tokens.refresh_token_expires_in
   return {
     accessToken: tokens.access_token,
     refreshToken,
     expiresAt: Date.now() + tokens.expires_in * 1000,
     scopes: tokens.scope ?? CLAUDE_SCOPE,
+    ...typeof refreshLifetime === 'number' && refreshLifetime > 0
+      ? { refreshTokenExpiresAt: Date.now() + refreshLifetime * 1000 } : {},
+    ...typeof tokenEmail === 'string' && tokenEmail.length > 0 ? { emailAddress: tokenEmail } : {},
     ...profile,
   }
 }
@@ -302,6 +309,10 @@ export async function exchangeClaudeCode(
  * @returns the fresh session to store.
  */
 export async function refreshClaude(session: ClaudeSession): Promise<ClaudeSession> {
+  // Past the login's time limit every grant is rejected; skip the round trip.
+  if (session.refreshTokenExpiresAt !== undefined && session.refreshTokenExpiresAt <= Date.now()) {
+    throw new OAuthEndpointError('claude token endpoint error: refresh token expired (login time limit reached)', 400, 'invalid_grant')
+  }
   const response = await proxiedFetch(CLAUDE_TOKEN_URL, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -314,10 +325,15 @@ export async function refreshClaude(session: ClaudeSession): Promise<ClaudeSessi
   })
   if (!response.ok) throw await oauthEndpointError(response, 'claude')
   const next = await claudeSession(await response.json() as ClaudeTokenResponse, session.refreshToken, false)
+  // The login's time limit never extends on rotation, so the earlier limit wins.
+  const limit = [session.refreshTokenExpiresAt, next.refreshTokenExpiresAt].filter((at): at is number => at !== undefined)
+  const { needsLogin: _dead, ...kept } = session
   return {
+    ...kept,
     ...next,
-    ...session.emailAddress === undefined ? {} : { emailAddress: session.emailAddress },
-    ...session.subscriptionType === undefined ? {} : { subscriptionType: session.subscriptionType },
+    ...limit.length > 0 ? { refreshTokenExpiresAt: Math.min(...limit) } : {},
+    // The token response names the account it was issued to; Claude Code reads the same field.
+    ...next.emailAddress === undefined && session.emailAddress !== undefined ? { emailAddress: session.emailAddress } : {},
   }
 }
 

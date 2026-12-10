@@ -944,7 +944,7 @@ export function apply(ctx: Context, config: Config): void {
             // Only keychain-imported accounts sync with Claude Code's own
             // credential store; OAuth accounts refresh standalone so several
             // accounts never fight over the Keychain entry.
-            refresh: session => refreshClaudeSynced(session, refreshClaude, claudeCodeStore, identifyClaude),
+            refresh: session => refreshClaudeSynced(session, refreshClaude, claudeCodeStore, identifyClaude, { configDirs: config.claudeConfigDirs ?? [] }),
             isPermanent: isClaudePermanentRefreshError,
           }),
           onAccountRemoved: account => { authChanged('claude', account) },
@@ -955,6 +955,7 @@ export function apply(ctx: Context, config: Config): void {
           store: claudeCodeStore,
           identify: identifyClaude,
           refresh: refreshClaude,
+          configDirs: config.claudeConfigDirs ?? [],
           dismissals: fileDismissals(),
           accounts: {
             list: () => listAccounts('claude'),

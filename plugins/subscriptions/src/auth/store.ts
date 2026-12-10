@@ -61,6 +61,8 @@ export interface ClaudeSession extends SessionFlags {
   scopes: string
   emailAddress?: string
   subscriptionType?: string
+  /** Epoch ms after which the refresh token stops working however often it rotates (Claude's login time limit). */
+  refreshTokenExpiresAt?: number
   /**
    * True when this account was imported from Claude Code's own credential
    * store (Keychain/file): only bound accounts sync refreshes back to it.
