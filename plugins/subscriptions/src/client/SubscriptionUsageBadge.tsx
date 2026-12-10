@@ -22,14 +22,14 @@
  */
 import { quotaPercent, quotaText, quotaIsStale, quotaUnavailableText, UsageFreshness, useQuotaClock } from './quota-display.js'
 import { readUsageCache, subscribeUsage, failUsage } from './usage-cache.js'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { ComponentType, CSSProperties } from 'react'
 import { subscriptionChromeCss } from './provider-settings-styles.js'
 import { createPortal } from 'react-dom'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { ConnectionHandle } from '@deepseek-ai/dsh-api-remotes/client'
 import * as primitives from '@deepseek-ai/dsh-client-ui-primitives'
-import { useAnchoredPosition, useDismissOnOutsidePointer } from '@deepseek-ai/dsh-client-ui-primitives'
+import { useDismissOnOutsidePointer } from '@deepseek-ai/dsh-client-ui-primitives'
 import { callSubscriptionsAuth, usageBarColor } from './SubscriptionsSection.js'
 import type { AccountStatus, ProviderStatus, ProviderUsage, SubscriptionProvider, UsageWindow } from './SubscriptionsSection.js'
 import type { ModelDirectoriesLike } from './SpeedSelect.js'
@@ -54,12 +54,6 @@ const USAGE_POLL_INTERVAL_MS = 15 * 60_000
 
 /** How often the badge re-reads the session's current model (model switches arrive only by asking). */
 const MODEL_POLL_INTERVAL_MS = 3000
-
-/** Distance between the trigger's top edge and the dialog's bottom (host stat dialogs use the same). */
-const PANEL_GAP = 8
-
-/** Distance kept between the dialog and each viewport edge. */
-const PANEL_MARGIN = 12
 
 /** Injected dependencies (slot `inject`, session-bound). */
 export interface SubscriptionUsageBadgeInjected {
@@ -462,7 +456,10 @@ export function SubscriptionUsageBadge({ rpc, currentModel, t }: SubscriptionUsa
     }
   }, [])
 
-  const pos = useAnchoredPosition({ open, anchorRef: rootRef, panelRef, side: 'top', gap: PANEL_GAP, margin: PANEL_MARGIN })
+  // The panel is portaled, so it shares a unique CSS anchor name with the
+  // badge instead of measuring it (dsh 0.2.2 removed the JS positioning hook;
+  // see test/host-api-removals.spec.ts).
+  const anchorVar = { '--dsh-subscription-usage-anchor': `--dsh-subscription-usage-${useId().replaceAll(':', '')}` } as CSSProperties
   useDismissOnOutsidePointer(rootRef, open, setOpen, panelRef)
   useEffect(() => {
     if (!open) return
@@ -514,7 +511,7 @@ export function SubscriptionUsageBadge({ rpc, currentModel, t }: SubscriptionUsa
   }
 
   const pill = (
-    <span ref={rootRef} style={styles.anchor}>
+    <span ref={rootRef} className="dsh-subscription-usage-pill-anchor" style={{ ...styles.anchor, ...anchorVar }}>
       <style>{subscriptionChromeCss}</style>
       <button
         type="button"
@@ -537,7 +534,7 @@ export function SubscriptionUsageBadge({ rpc, currentModel, t }: SubscriptionUsa
           role="dialog"
           aria-label={title}
           className="dsh-subscription-usage-panel"
-          style={{ ...styles.panel, ...(pos ?? MEASURE_STYLE) }}
+          style={{ ...styles.panel, ...anchorVar }}
         >
           <div style={styles.title}>
             <span style={styles.titleLabel}>
@@ -659,12 +656,6 @@ function WindowRow({ label, window: w, translate }: { label: string; window: Usa
     </>
   )
 }
-
-/**
- * Unplaced portal panel: hidden but laid out so the clamp measures real
- * dimensions (the `useAnchoredPosition` measure pass).
- */
-const MEASURE_STYLE: CSSProperties = { visibility: 'hidden', left: 0, top: 0 }
 
 const styles: Record<string, CSSProperties> = {
   seat: { display: 'none' },

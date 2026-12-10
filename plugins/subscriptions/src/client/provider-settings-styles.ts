@@ -234,9 +234,23 @@ ${formScope} summary:hover {
 /** Composer controls retain their own geometry, separate from settings forms. */
 export const subscriptionChromeCss = `
 .dsh-subscription-usage-pill { corner-shape: round; }
+.dsh-subscription-usage-pill-anchor { anchor-name: var(--dsh-subscription-usage-anchor); }
 .dsh-subscription-usage-panel {
   --dsw-elevation-stroke-color: var(--dsw-alias-border-l1);
   backdrop-filter: var(--dsw-menu-backdrop-filter, none);
+  /* CSS anchors place the portaled panel 8px above the badge, kept 12px inside
+     the window (same placement as the host stat dialogs). */
+  position-anchor: var(--dsh-subscription-usage-anchor);
+  position-area: none;
+  top: max(12px, var(--dsh-frame-overlay-top, 12px));
+  bottom: max(12px, calc(anchor(top) + 8px));
+  left: max(12px, anchor(left));
+  right: 12px;
+  align-self: end;
+  justify-self: start;
+  height: fit-content;
+  min-height: 0;
+  margin: 0;
 }
 .dsh-subscription-speed button:hover:not(:disabled) {
   --dsh-subscription-speed-hover: var(--dsw-alias-interactive-bg-hover);
