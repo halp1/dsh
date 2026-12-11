@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { apply, FIRA_CODE_PATH, MOBILE_ENTER_NEWLINE_SCRIPT } from '../src/index.js';
+import { apply, FIRA_CODE_PATH, IDLE_ANIMATIONS_SCRIPT, IDLE_ATTRIBUTE, MOBILE_ENTER_NEWLINE_SCRIPT } from '../src/index.js';
 
 function load(config) {
   const table = [];
@@ -113,10 +113,13 @@ test('each patch can be disabled independently and rejects an invalid switch', (
   assert.doesNotMatch(indexRows({ hideComposerPricing: false })[0].text, /billing-live-cost/);
   assert.match(indexRows({ hideComposerPricing: false })[0].text, /\.cu-dock/);
   assert.doesNotMatch(indexRows({ hideCursorStats: false })[0].text, /\.cu-dock|dcp-cursor-context/);
-  assert.deepEqual(load({ hideComposerPricing: false, hideCursorStats: false, firaCode: false, mobileEnterNewline: false }), { table: [], routes: new Map() });
-  assert.ok(indexRows().some((row) => row.kind === 'script'));
-  assert.ok(!indexRows({ mobileEnterNewline: false }).some((row) => row.kind === 'script'));
-  for (const config of [{ hideComposerPricing: 'false' }, { hideCursorStats: 'off' }, { firaCode: 1 }, { mobileEnterNewline: 'no' }]) {
+  assert.deepEqual(load({ hideComposerPricing: false, hideCursorStats: false, firaCode: false, mobileEnterNewline: false, pauseIdleAnimations: false }), { table: [], routes: new Map() });
+  const scripts = (config) => indexRows(config).filter((row) => row.kind === 'script').map((row) => row.text);
+  assert.deepEqual(scripts(), [MOBILE_ENTER_NEWLINE_SCRIPT, IDLE_ANIMATIONS_SCRIPT]);
+  assert.deepEqual(scripts({ mobileEnterNewline: false }), [IDLE_ANIMATIONS_SCRIPT]);
+  assert.deepEqual(scripts({ pauseIdleAnimations: false }), [MOBILE_ENTER_NEWLINE_SCRIPT]);
+  assert.doesNotMatch(indexRows({ pauseIdleAnimations: false })[0].text, new RegExp(IDLE_ATTRIBUTE));
+  for (const config of [{ hideComposerPricing: 'false' }, { hideCursorStats: 'off' }, { firaCode: 1 }, { mobileEnterNewline: 'no' }, { pauseIdleAnimations: 0 }]) {
     assert.throws(() => indexRows(config), TypeError);
   }
 });
@@ -164,5 +167,51 @@ test('mobile Enter reaches the browser as a line break instead of the submit key
     } finally {
       dom.window.close();
     }
+  }
+});
+
+test('running-state animations freeze only while the window is unfocused or hidden', () => {
+  // Class names match the host's hashed CSS-module output for the state dot and row shimmer.
+  const dom = new JSDOM(`<!doctype html><html><head></head><body>
+    <svg><g class="_spinnerMotion_1i3xo_42"><circle class="_spinnerArc_1i3xo_48"></circle></g></svg>
+    <span class="_sweep_1rdzk_34"><span class="_content_1rdzk_11 _highlight_1rdzk_54">Running</span></span>
+    <span class="_dot_1i3xo_2" data-state="done"></span>
+    <div class="other_spinner" style="animation: spin 1s infinite"></div>
+  </body></html>`, { runScripts: 'outside-only', pretendToBeVisual: true });
+  try {
+    const { window } = dom;
+    const { document } = window;
+    for (const row of indexRows({ hideComposerPricing: false, hideCursorStats: false, firaCode: false })) {
+      if (row.kind === 'style') {
+        const style = document.createElement('style');
+        style.textContent = row.text;
+        document.head.append(style);
+      }
+    }
+    let focused = true;
+    let hidden = false;
+    window.document.hasFocus = () => focused;
+    Object.defineProperty(document, 'hidden', { get: () => hidden });
+    window.eval(IDLE_ANIMATIONS_SCRIPT);
+
+    const paused = (selector) => window.getComputedStyle(document.querySelector(selector)).animationPlayState === 'paused';
+    const host = ['._spinnerMotion_1i3xo_42', '._spinnerArc_1i3xo_48', '._sweep_1rdzk_34', '._highlight_1rdzk_54'];
+    const cases = [
+      ['focused and visible', true, false, false],
+      ['behind another app', false, false, true],
+      ['minimized while focused', true, true, true],
+      ['focused again', true, false, false],
+    ];
+    for (const [name, nextFocused, nextHidden, expectPaused] of cases) {
+      focused = nextFocused;
+      hidden = nextHidden;
+      window.dispatchEvent(new window.Event(nextFocused ? 'focus' : 'blur'));
+      document.dispatchEvent(new window.Event('visibilitychange'));
+      for (const selector of host) assert.equal(paused(selector), expectPaused, `${name}: ${selector}`);
+      assert.equal(paused('._dot_1i3xo_2'), false, `${name}: static dot`);
+      assert.equal(paused('.other_spinner'), false, `${name}: unrelated animation`);
+    }
+  } finally {
+    dom.window.close();
   }
 });

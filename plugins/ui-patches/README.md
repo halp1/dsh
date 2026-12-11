@@ -26,6 +26,10 @@ On phones and tablets, the return key inserts a line break in the composer inste
 
 The shell submits on plain Enter on every device. On mobile, a head script stops plain Enter from reaching the composer's keydown handlers but keeps the key's default action. The browser then emits `insertParagraph`, which the plain-text editor already turns into a line break. Enter still picks a highlighted slash or `@` suggestion, and IME composition and modified chords are left alone. The device test matches the shell's own mobile check.
 
+## Idle animations
+
+Freezes the host's running-state spinners and shimmer text while the window is unfocused or hidden, and resumes them on focus. They loop at 60fps forever, and Chrome only throttles hidden tabs. So a visible DSH window behind another app kept the renderer and GPU process at a constant 15 to 30% CPU, which was the largest single battery drain on a MacBook. The frozen frame still shows which sessions are running.
+
 ## Install
 
 ```sh
@@ -43,6 +47,7 @@ To turn a patch off, disable the plugin or set this profile override:
     hideCursorStats: false
     firaCode: false
     mobileEnterNewline: false
+    pauseIdleAnimations: false
 ```
 
 ## Test

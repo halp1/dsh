@@ -65,6 +65,26 @@ export const MOBILE_ENTER_NEWLINE_SCRIPT = `(() => {
   }, true);
 })();`;
 
+// The host's running-state spinners and shimmer text loop forever at 60fps.
+// Chrome stops animations in hidden tabs, but a visible window that is behind
+// another app keeps repainting them, which cost a constant 15-30% CPU in the
+// renderer and GPU process. Freeze them while the window is not focused. The
+// spinner and shimmer stay on screen, so running state is still visible.
+export const IDLE_ATTRIBUTE = 'data-ui-patches-idle';
+const IDLE_ANIMATIONS_CSS = `
+:root[${IDLE_ATTRIBUTE}] :is([class*="_spinnerMotion_"], [class*="_spinnerArc_"], [class*="_sweep_"], [class*="_sweep_"] [class*="_highlight_"]) {
+  animation-play-state: paused !important;
+}
+`;
+export const IDLE_ANIMATIONS_SCRIPT = `(() => {
+  const root = document.documentElement;
+  const sync = () => root.toggleAttribute(${JSON.stringify(IDLE_ATTRIBUTE)}, document.hidden || !document.hasFocus());
+  window.addEventListener("focus", sync);
+  window.addEventListener("blur", sync);
+  document.addEventListener("visibilitychange", sync);
+  sync();
+})();`;
+
 function booleanOption(config, key) {
   const value = config[key] ?? true;
   if (typeof value !== 'boolean') {
@@ -98,6 +118,7 @@ export function apply(ctx, config = {}) {
   const hideCursorStats = booleanOption(config, 'hideCursorStats');
   const firaCode = booleanOption(config, 'firaCode');
   const mobileEnterNewline = booleanOption(config, 'mobileEnterNewline');
+  const pauseIdleAnimations = booleanOption(config, 'pauseIdleAnimations');
 
   if (firaCode) {
     ctx.effect(
@@ -106,10 +127,16 @@ export function apply(ctx, config = {}) {
     );
   }
 
-  const css = [hideComposerPricing && COMPOSER_PRICING_CSS, hideCursorStats && CURSOR_STATS_CSS, firaCode && FIRA_CODE_CSS].filter(Boolean).join('');
+  const css = [
+    hideComposerPricing && COMPOSER_PRICING_CSS,
+    hideCursorStats && CURSOR_STATS_CSS,
+    firaCode && FIRA_CODE_CSS,
+    pauseIdleAnimations && IDLE_ANIMATIONS_CSS,
+  ].filter(Boolean).join('');
   const rows = [
     css !== '' && { kind: 'style', text: css },
     mobileEnterNewline && { kind: 'script', placement: 'head', text: MOBILE_ENTER_NEWLINE_SCRIPT },
+    pauseIdleAnimations && { kind: 'script', placement: 'head', text: IDLE_ANIMATIONS_SCRIPT },
   ].filter(Boolean);
   if (rows.length === 0) return;
 
