@@ -1,0 +1,364 @@
+// AgyAdapter — turns one DSH model call into an agy process/ACP session,
+// maps its event stream onto StreamChunks, and binds DSH sessions to agy
+// conversations for multi-turn continuity (spec §3, ADR-4/ADR-7).
+import { diagnoseBridge, type BridgeDiagnostic } from '../common/bridge-tools.ts'
+import { homedir } from 'node:os'
+import { LlmAdapter, LlmError, type GenerateOptions, type LlmModelInfo, type LlmProviderInfo, type LlmResolvedModelInfo, type StreamChunk } from '@deepseek-ai/dsh-llm'
+import { withBridgeStep } from './bridge-steps.ts'
+import type { AgyGenerateOptions, BridgeLease } from '../common/protocol.ts'
+import { resolveCallContext, effectivePermissionMode } from '../provider/call-context.ts'
+import { purposePolicy } from '../provider/purpose-policy.ts'
+import { driveSpan as driveSpanImpl } from '../provider/span.ts'
+import { EffortPolicy, resolveAttemptEffort } from '../provider/effort-policy.ts'
+import { FailoverBudget } from '../provider/failover-budget.ts'
+import { SpawnLimiter } from '../provider/spawn-limiter.ts'
+import { listAvailableModels, resolveModelInfo, type ModelResolutionDeps } from '../provider/model-resolution.ts'
+import { providerRetryPolicyFor, streamWithEffortRetry, countRoutingSlots } from '../provider/retry-policy.ts'
+import { deliverContext } from '../provider/context-delivery.ts'
+export { calcPromptTokens, mergeSentImageIds } from '../provider/finalize.ts'
+import { selectSessionAccountWithWait } from '../provider/session-selection.ts'
+import { StatusNoticeBlock } from '../provider/notices.ts'
+import { buildPromptPlan } from '../provider/prompt.ts'
+import { promptIdentity } from '../provider/prompt-identity.ts'
+import { logOnce } from '../provider/log-once.ts'
+export { hasNewHumanTask } from '../provider/prompt-identity.ts'
+import { buildAgyArgs } from '../provider/attempt.ts'
+import { runAgyAttempt } from '../provider/attempt-outcome.ts'
+export { STATUS_NOTICE_BLOCK_INDEX, StatusNoticeBlock, awaitWithNotices } from '../provider/notices.ts'
+export { AGY_PROMPT_SAFE_BYTES, AGY_SINGLE_MESSAGE_MAX_BYTES, buildDigest, collectUnsentImageRefs, elideMiddle, isRealUserMessage, isSyntheticHarnessMessage, latestUserMessageAny, latestUserTaskText, utf8Bytes } from '../provider/prompt-text.ts'
+import { routingPoolSharesSingleEgress, PROVIDER_ID, type PluginConfig, type RouteTier } from '../common/types.ts'
+import { isAgyLinkNoticeSource } from '../common/agy-link-source.ts'
+import { ActiveRunTracker, type LiveSessionAccount } from './active-runs.ts'
+import type { RunRecording } from './recording.ts'
+import { findEntry, resolveModelSlug } from './models.ts'
+import { detectSystemProxy } from './wincred.ts'
+import { classifyPlanToolContinuation, isGoalToolContinuation, isPlanMode, resolveGoalContext } from './dsh-goal.ts'
+import { classifyAskToolContinuation } from './dsh-ask.ts'
+import { resolveBridgeToolSupport } from './host-tools.ts'
+import {
+  acquireSessionOwnership,
+  buildAttemptDispatch,
+  reserveRateLimitSpacing,
+  tryResumeContinuation,
+  type ActiveSessionPromptEntry,
+} from './adapter-stream.ts'
+
+import type { AgyAdapterDeps } from '../provider/adapter-contract.ts'
+export type { AgyAdapterDeps } from '../provider/adapter-contract.ts'
+export { parseEffortUnsupported, parseModelNotRecognized } from '../provider/effort-policy.ts'
+import { detectContinuation } from '../provider/continuation.ts'
+export { detectContinuation, toolCallIdOf } from '../provider/continuation.ts'
+
+export class AgyAdapter extends LlmAdapter {
+  private readonly recentlyCompactedSessions = new Map<string, number>()
+  /** Effort-refusal cache (learned from agy refusals; issue #67). */
+  private readonly effortPolicy: EffortPolicy
+  /** Failover / rate-limit / network-streak retry budgets. */
+  private readonly failover = new FailoverBudget()
+
+  bridgeDiagnostic: BridgeDiagnostic | null = null
+  private readonly warnedKeys = new Set<string>()
+  /** sessionKey -> in-flight run + pre-spawn pending account assignment. */
+  private readonly activeRuns = new ActiveRunTracker()
+  /** sessionKey -> canonical prompt + in-flight flag for duplicate debounce/steer. */
+  private readonly activeSessionPrompts = new Map<string, ActiveSessionPromptEntry>()
+  /** accountId -> timestamp of last spawn for spacing throttling */
+  private readonly lastAccountSpawnTime = new Map<string, number>()
+  private readonly minSpawnIntervalMs = 500
+  private readonly spawnLimiter = new SpawnLimiter()
+  private readonly lastSessionRouteTier = new Map<string, RouteTier>()
+
+  constructor(private readonly deps: AgyAdapterDeps) {
+    super()
+    deps.pool?.setCatalog?.(deps.catalog)
+    this.effortPolicy = new EffortPolicy(
+      () => this.deps.effortUnsupported?.(),
+      this.deps.log,
+      this.deps.onEffortUnsupported,
+    )
+  }
+
+  /** Models currently known to reject `--effort` (persisted seed + learned). */
+  effortUnsupportedModels(): string[] {
+    return this.effortPolicy.unsupportedModels()
+  }
+
+  /** In-flight recording for a session (used by /agy btw to inspect live turn progress). */
+  activeRun(sessionKey: string): RunRecording | undefined {
+    return this.activeRuns.get(sessionKey)
+  }
+
+  /** Live in-flight recording for `sessionKey`, if any. */
+  getActiveRun(sessionKey: string): RunRecording | undefined {
+    return this.activeRuns.get(sessionKey)
+  }
+
+  /** Turns in flight: boot probes yield to real work instead of competing. */
+  activeRunCount(): number {
+    return this.activeRuns.size
+  }
+
+  /** Live in-flight (or pre-spawn pending) account for `sessionKey`, if any. */
+  activeAccountForSession(sessionKey: string): LiveSessionAccount | undefined {
+    return this.activeRuns.activeAccountFor(sessionKey)
+  }
+
+  /** True when `--effort` must not be passed to this model. */
+  isEffortUnsupported(model: string): boolean {
+    return this.effortPolicy.isUnsupported(model)
+  }
+
+  /** Learn a refusal: remember it, tell the host to persist + refresh the picker. */
+  learnEffortUnsupported(model: string): void {
+    this.effortPolicy.learn(model)
+  }
+
+  private warnOnce(key: string, msg: string): void {
+    logOnce(this.warnedKeys, key, () => this.deps.log?.('WARNING: ' + msg))
+  }
+
+  private noteNetworkFailure(sessionKey: string): number {
+    return this.failover.noteNetworkFailure(sessionKey)
+  }
+
+  private clearNetworkStreak(sessionKey: string): void {
+    this.failover.clearNetworkStreak(sessionKey)
+  }
+
+  /**
+   * Whether every enabled account leaves through the same proxy.
+   *
+   * A shared egress makes a transport failure a property of the machine's
+   * network, not of the account: rotating the sticky pointer repoints the
+   * session for nothing and spends the rotation budget a real quota or
+   * eligibility hop needs (live 2026-10-21: one flapping proxy produced EOFs
+   * on every account and the turn still rotated the pool).
+   */
+  private sharesSingleEgress(): boolean {
+    const cfg = this.deps.getConfig()
+    return routingPoolSharesSingleEgress({
+      authMode: cfg.authMode,
+      accounts: this.deps.pool?.getAccounts() ?? [],
+      ...(this.deps.geminiKeys ? { keys: this.deps.geminiKeys.getPool().keys } : {}),
+      globalProxy: (cfg.proxyUrl ?? '').trim() || (detectSystemProxy() ?? ''),
+      geminiBaseUrl: cfg.geminiBaseUrl,
+    })
+  }
+
+  /** Mark a session prompt as no longer in flight so retries are not debounced. */
+  private clearInFlightPrompt(sessionKey: string, prompt: string): void {
+    if (sessionKey === '') return
+    const ap = this.activeSessionPrompts.get(sessionKey)
+    if (ap === undefined || ap.prompt !== promptIdentity(prompt)) return
+    this.activeSessionPrompts.set(sessionKey, { ...ap, inFlight: false })
+  }
+
+  private claimFailover(sessionKey: string, code: string | undefined): boolean {
+    return this.failover.claim(sessionKey, code, {
+      enabledAccounts: () => countRoutingSlots(this.deps.pool, this.deps.geminiKeys, this.deps.getConfig()),
+      sharesSingleEgress: () => this.sharesSingleEgress(),
+    })
+  }
+
+  /** Retry policy: fail fast on auth/abort, retry transient/account-scoped failures. */
+  override providerRetryPolicy(_provider: string) {
+    return providerRetryPolicyFor(this.deps.pool, this.deps.geminiKeys, this.deps.getConfig())
+  }
+
+  override providerInfo(_provider: string): LlmProviderInfo {
+    return { id: PROVIDER_ID, name: 'Antigravity (agy CLI)' }
+  }
+
+  private modelDeps(): ModelResolutionDeps {
+    return {
+      catalog: this.deps.catalog,
+      pool: this.deps.pool,
+      ...(this.deps.geminiKeys === undefined ? {} : { geminiKeys: this.deps.geminiKeys }),
+      getConfig: () => this.deps.getConfig(),
+      isEffortUnsupported: (model: string) => this.isEffortUnsupported(model),
+      warnOnce: (key: string, msg: string) => this.warnOnce(key, msg),
+    }
+  }
+
+  override async listModels(_provider: string): Promise<readonly LlmModelInfo[]> {
+    return listAvailableModels(this.modelDeps())
+  }
+
+  override async resolveModel(_provider: string, model: string, _signal?: AbortSignal): Promise<LlmResolvedModelInfo> {
+    return resolveModelInfo(this.modelDeps(), model)
+  }
+
+  /**
+   * Bind exact model metadata and dispatch to ONE adapter generation.
+   * Required by dsh-llm >= 0.1.1-rc.2: LlmRuntime.prepareCall calls
+   * registration.adapter.prepareCall(provider, model, signal) unconditionally,
+   * so an adapter compiled against the old base class (no prepareCall) crashed
+   * with "registration.adapter.prepareCall is not a function" on new hosts.
+   * Implemented explicitly here so both old and new runtimes work: the old
+   * runtime never calls it, the new runtime gets the capability-bound handle.
+   * Declared without `override`/imported types on purpose: the plugin still
+   * typechecks against dsh-llm ^0.1.0-rc.6 (no prepareCall in the base), while
+   * the runtime contract matches the 0.1.1-rc.2 PreparedAdapterCall shape
+   * { model: LlmResolvedModelInfo; stream(options): AsyncIterable<StreamChunk> }.
+   */
+  async prepareCall(provider: string, model: string, signal?: AbortSignal): Promise<{
+    model: LlmResolvedModelInfo
+    stream(options: GenerateOptions): AsyncIterable<StreamChunk>
+  }> {
+    if (signal?.aborted) throw signal.reason ?? new LlmError('aborted', 'ABORTED')
+    const modelInfo = await this.resolveModel(provider, model, signal)
+    return {
+      model: modelInfo,
+      stream: (options) => this.stream({ ...options, signal: options.signal ?? signal }),
+    }
+  }
+
+  buildArgs(opts: Parameters<typeof buildAgyArgs>[0]): string[] {
+    return buildAgyArgs(opts)
+  }
+
+  /** Effort, model, and aux-quota self-healing wrapper around streamAttempt (issue #67, PR #100). */
+  override async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+    let effective = options as AgyGenerateOptions
+    if (this.deps.getConfig().mcpBridge && this.deps.waitForBridgeReady) {
+      await this.deps.waitForBridgeReady(effective.signal)
+    }
+    if (effective.purpose === 'compaction' && effective.sessionId !== undefined && this.deps.sessionPendingModel) {
+      const pending = this.deps.sessionPendingModel(String(effective.sessionId))
+      if (pending && pending !== '' && pending !== effective.model) {
+        effective = { ...effective, model: pending }
+      }
+    }
+    yield* streamWithEffortRetry({
+      streamAttempt: (opts, suppressEffort) => {
+        const cfg = this.deps.getConfig()
+        return withBridgeStep(cfg.mcpBridge ? this.deps.enterBridgeStep?.(opts) : undefined,
+          lease => this.streamAttempt(opts, cfg, suppressEffort, lease))
+      },
+      learnEffortUnsupported: (model) => this.learnEffortUnsupported(model),
+      catalogAdvertisesEffort: (model) => this.deps.catalog.advertisedEfforts(model).length > 0,
+      pool: this.deps.pool,
+      ...(this.deps.geminiKeys === undefined ? {} : { geminiKeys: this.deps.geminiKeys }),
+      getConfig: () => this.deps.getConfig(),
+      defaultModel: () => this.deps.getConfig().defaultModel,
+    }, effective)
+  }
+
+  private noteSessionRouteTier(key: string, tier: RouteTier): RouteTier | undefined {
+    const prev = this.lastSessionRouteTier.get(key)
+    if (this.lastSessionRouteTier.size >= 512 && !this.lastSessionRouteTier.has(key)) {
+      const oldest = this.lastSessionRouteTier.keys().next().value
+      if (oldest !== undefined) this.lastSessionRouteTier.delete(oldest)
+    }
+    this.lastSessionRouteTier.set(key, tier)
+    return prev
+  }
+
+  private async *streamAttempt(options: AgyGenerateOptions, cfg: PluginConfig, suppressEffort: boolean, lease?: BridgeLease): AsyncIterable<StreamChunk> {
+    const ctx = resolveCallContext({
+      options, cfg, bin: this.deps.bin(),
+      ...(this.deps.sessionCwd === undefined ? {} : { sessionCwd: (id: string) => this.deps.sessionCwd?.(id) }),
+      warnOnce: (key: string, message: string) => this.warnOnce(key, message),
+    })
+    const { isTitle, isCompaction, isAux, permissionMode, sessionKey, isCodeMode, hasToolSupport } = ctx
+    if (!isAux) this.bridgeDiagnostic = diagnoseBridge(cfg, options.tools, (key, msg, level) =>
+      logOnce(this.warnedKeys, key, () => this.deps.log?.(msg, level)))
+    const policy = purposePolicy(ctx)
+    if (!isAux && (isGoalToolContinuation(options.messages) || classifyPlanToolContinuation(options.messages) === 'dismissed'
+      || classifyAskToolContinuation(options.messages) === 'pending')) {
+      yield { type: 'finish', reason: { kind: 'stop' } }
+      return
+    }
+
+    const liveGoal = !isAux && sessionKey !== '' && this.deps.sessionGoal ? this.deps.sessionGoal(sessionKey) : undefined
+    const goalContext = !isAux ? resolveGoalContext(options.messages, liveGoal) : null
+    const livePlanMode = !isAux && sessionKey !== '' && this.deps.sessionPlanMode ? this.deps.sessionPlanMode(sessionKey) : undefined
+    const bridgeTools = resolveBridgeToolSupport(options.tools, options.system, { planActive: !isAux && isPlanMode(options.messages, options.system, livePlanMode), aux: isAux })
+    const continuation = isAux ? null : detectContinuation(options.messages)
+    if (continuation !== null && (yield* tryResumeContinuation({
+      deps: this.deps, continuation, mirrorTools: policy.mirrorTools, hasToolSupport, isCodeMode,
+      goalContext, bridgeTools, signal: options.signal, sessionKey, lease,
+      claimFailover: (k, c) => this.claimFailover(k, c),
+      sharesSingleEgress: () => this.sharesSingleEgress(),
+      warnOnce: (k, m) => this.warnOnce(k, m),
+    }))) return
+
+    const forcedPlan = !isAux && sessionKey !== '' && (this.deps.consumeForcedPlanMode?.(sessionKey) ?? false)
+    const agyPermissionMode = effectivePermissionMode(permissionMode, Boolean(bridgeTools.planExit) || forcedPlan, isAux)
+    const model = resolveModelSlug(options.model)
+    const effort = resolveAttemptEffort({
+      model, cfg, entry: findEntry(this.deps.catalog.get(), model),
+      requestedEffort: options.reasoningEffort, suppressEffort, pinLowEffort: policy.pinLowEffort,
+      isEffortUnsupported: (m) => this.isEffortUnsupported(m),
+    })
+
+    if (!isAux) await reserveRateLimitSpacing(this.spawnLimiter, cfg.rateLimitPerMinute, options.signal)
+
+    const noticeBlock = new StatusNoticeBlock()
+    const selection = yield* selectSessionAccountWithWait({
+      deps: this.deps, cfg, options, model, isAux, isCompaction, isTitle, sessionKey,
+      warnOnce: (key: string, message: string) => this.warnOnce(key, message),
+      noteSessionRouteTier: (key, tier) => this.noteSessionRouteTier(key, tier),
+      noticeBlock,
+    })
+    cfg = selection.effectiveCfg ?? cfg
+    const account = selection.account
+    const { family, activeModel } = selection
+    if (account && !isAux && !options.agyQuotaModel && (selection.routeTier === undefined || selection.routeTier === 'pool_free')) {
+      this.deps.pool?.markAccountActive(account.id, family)
+    }
+    if (typeof options.agyOnAccount === 'function' && account) {
+      try { options.agyOnAccount({ id: account.id, home: account.dir || process.env.HOME || homedir() }) } catch { /* contained */ }
+    }
+
+    const planPrompt = (fresh = false) => buildPromptPlan({
+      bridgeServer: lease?.serverName, routingTools: lease?.bridgeTools, options, cfg, ctx, policy, account, model, activeModel,
+      deps: {
+        store: this.deps.store,
+        ...(this.deps.readImage === undefined ? {} : { readImage: this.deps.readImage }),
+        getActiveRun: (key: string) => this.activeRuns.promptView(key),
+        recentlyCompactedSessions: this.recentlyCompactedSessions,
+        deliverContext: (digest: string, key: string, extraAddDirs: string[], opts?: import('../provider/context-delivery.ts').DeliverContextOptions) =>
+          deliverContext(digest, key, extraAddDirs, cfg, opts),
+      },
+    }, fresh)
+    const plan = await planPrompt()
+    let { prompt, binding } = plan
+    if (!isAux && sessionKey !== '') {
+      const owned = yield* acquireSessionOwnership({
+        deps: this.deps, activeSessionPrompts: this.activeSessionPrompts, activeRuns: this.activeRuns,
+        noticeBlock, cfg, messages: options.messages, account, plan, prompt, binding, sessionKey, isAux,
+        mirrorTools: policy.mirrorTools, hasToolSupport, isCodeMode, goalContext, bridgeTools,
+        signal: options.signal, lease, warnOnce: (k, m) => this.warnOnce(k, m),
+      })
+      if (owned.handled) return
+      prompt = owned.prompt
+      binding = owned.binding
+    }
+    if (!isAux && sessionKey !== '') {
+      const lastUser = [...options.messages].reverse().find((m) => m.role === 'user') as { source?: { kind?: unknown; form?: unknown } } | undefined
+      if (!isAgyLinkNoticeSource(lastUser?.source)) this.deps.backgroundObserver?.onHumanTurn?.(sessionKey)
+      this.deps.backgroundObserver?.onAttemptStart?.(sessionKey)
+    }
+
+    const { attemptDeps, attemptInput } = buildAttemptDispatch({
+      deps: this.deps, activeRuns: this.activeRuns, failover: this.failover, spawnLimiter: this.spawnLimiter,
+      lastAccountSpawnTime: this.lastAccountSpawnTime, minSpawnIntervalMs: this.minSpawnIntervalMs,
+      sharesSingleEgress: () => this.sharesSingleEgress(),
+      clearInFlightPrompt: (key: string, p: string) => this.clearInFlightPrompt(key, p),
+      options, cfg, ctx, agyPermissionMode, account, model, activeModel, effort,
+      family, ...(selection.routeTier === undefined ? {} : { routeTier: selection.routeTier }),
+      prompt, binding, plan, planPrompt, lease,
+    })
+    const pendingToken = !isAux && sessionKey !== '' && account !== undefined
+      ? this.activeRuns.setPending(sessionKey, account.id, family, selection.routeTier) : undefined
+    try {
+      const rec = yield* runAgyAttempt(attemptDeps, attemptInput, noticeBlock)
+      yield* noticeBlock.close()
+      yield* driveSpanImpl(this.deps, rec, 0, policy.mirrorTools && hasToolSupport, isCodeMode, goalContext, bridgeTools, options.signal, plan.compactionNotice, false, sessionKey, noticeBlock.nextBlockIndex)
+      if (!rec.isSettled && !rec.isAbortRequested && !options.signal?.aborted) lease?.hold?.(rec.whenSettled())
+    } finally {
+      if (pendingToken !== undefined) this.activeRuns.clearPending(sessionKey, pendingToken)
+    }
+  }
+}
