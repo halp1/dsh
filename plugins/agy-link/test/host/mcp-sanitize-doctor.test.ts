@@ -159,7 +159,7 @@ rl.on('line', (line) => {
     'utf8',
   )
   const shim = join(process.cwd(), 'src/host/mcp-sanitize-shim.ts')
-  const child = spawn(NODE, ['--experimental-transform-types', shim], {
+  const child = spawn(NODE, ['--import', 'tsx', shim], {
     env: {
       ...process.env,
       [SANITIZE_TARGET_ENV]: JSON.stringify({ command: NODE, args: [fixture], env: {} }),

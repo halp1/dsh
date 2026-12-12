@@ -253,7 +253,7 @@ console.log('')
 const start = Date.now()
 const res = spawnSync(
   'node',
-  ['--experimental-transform-types', '--test', ...targets],
+  ['--import', 'tsx', '--test', ...targets],
   { cwd: ROOT, stdio: 'inherit' },
 )
 

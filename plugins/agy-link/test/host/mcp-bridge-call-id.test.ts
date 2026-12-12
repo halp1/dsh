@@ -7,7 +7,7 @@ test('bridge tool calls keep distinct persisted IDs across process restarts', ()
   const fixture = fileURLToPath(new URL('../fixtures/bridge-call-ids.mjs', import.meta.url))
   const ids: string[] = []
   for (let boot = 0; boot < 3; boot++) {
-    const out = execFileSync(process.execPath, ['--experimental-transform-types', fixture], { encoding: 'utf8' })
+    const out = execFileSync(process.execPath, ['--import', 'tsx', fixture], { encoding: 'utf8' })
     const calls: string[] = JSON.parse(out)
     assert.equal(calls.length, 2)
     for (const id of calls) assert.match(id, /^agy-mcp-.+/)

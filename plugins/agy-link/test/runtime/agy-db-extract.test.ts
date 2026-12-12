@@ -13,7 +13,7 @@ function extractBounded(payloads: Buffer[]): Array<string | null> {
     console.log(JSON.stringify(inputs.map(hex => extractStepThoughts(Buffer.from(hex, 'hex')))));
   `
   const result = spawnSync(process.execPath, [
-    '--experimental-transform-types', '--input-type=module', '-e', script,
+    '--import', 'tsx', '--input-type=module', '-e', script,
   ], {
     input: JSON.stringify(payloads.map((payload) => payload.toString('hex'))),
     encoding: 'utf8',
