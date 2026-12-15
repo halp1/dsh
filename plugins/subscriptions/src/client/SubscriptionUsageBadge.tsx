@@ -21,7 +21,7 @@
  * 'settings.subscriptions' namespace.
  */
 import { quotaPercent, quotaText, quotaIsStale, quotaUnavailableText, UsageFreshness, useQuotaClock } from './quota-display.js'
-import { readUsageCache, subscribeUsage, failUsage } from './usage-cache.js'
+import { readUsageCache, subscribeUsage, subscribeStatus, failUsage, type StatusSnapshot } from './usage-cache.js'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { ComponentType, CSSProperties } from 'react'
 import { subscriptionChromeCss } from './provider-settings-styles.js'
@@ -292,7 +292,7 @@ export function SubscriptionUsageBadge({ rpc, currentModel, t }: SubscriptionUsa
   const namesRevision = useRef(0)
   const recentNames = useRef(new Map<SubscriptionProvider, { revision: number; name: string }>())
 
-  const statusRef = useRef<{ providers: Record<SubscriptionProvider, ProviderStatus> }>()
+  const statusRef = useRef<StatusSnapshot>()
   const refresh = useCallback(async (cacheOnly = false): Promise<void> => {
     if (rpc === undefined) return
     if (inflightRef.current) {
@@ -403,8 +403,14 @@ export function SubscriptionUsageBadge({ rpc, currentModel, t }: SubscriptionUsa
     if (!rpc || displayMode === 'hidden') return
     const sync = () => { void refresh(true) }
     const unsubscribe = subscribeUsage(rpc, sync)
+    // Reordering in Settings re-reads status; adopt its roster without another quota poll.
+    const unsubscribeStatus = subscribeStatus(rpc, status => {
+      if (status === statusRef.current) return
+      statusRef.current = status
+      sync()
+    })
     window.addEventListener('focus', sync)
-    return () => { unsubscribe(); window.removeEventListener('focus', sync) }
+    return () => { unsubscribe(); unsubscribeStatus(); window.removeEventListener('focus', sync) }
   }, [rpc, displayMode, refresh])
 
   useEffect(() => {
@@ -552,7 +558,6 @@ export function SubscriptionUsageBadge({ rpc, currentModel, t }: SubscriptionUsa
                 </span>
                 {d.accounts.length === 1 && <AccountMeta account={d.accounts[0]!} translate={translate} />}
               </div>
-              <p style={{ ...styles.providerMeta, whiteSpace: 'normal', overflow: 'visible' }}>{translate('quotaAccountsHint')}</p>
               <CodexExhaustionNotice display={d} translate={translate} />
               {d.accounts.map((account, accountIndex) => (
                 <div key={account.key} style={accountIndex === 0 ? undefined : styles.accountBlock}>
