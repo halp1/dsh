@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { quotaPercent, quotaText, quotaIsStale } from '../src/client/quota-display.js'
 import { en, zh } from '../src/client/locales.js'
 import { callSubscriptionsAuth } from '../src/client/subscriptions-rpc.js'
-import { readUsageCache, subscribeUsage } from '../src/client/usage-cache.js'
+import { readUsageCache, subscribeStatus, subscribeUsage } from '../src/client/usage-cache.js'
 import type { ConnectionHandle } from '@deepseek-ai/dsh-api-remotes/client'
 
 test('used/remaining handles bounds and unknown telemetry without inventing allowance', () => {
@@ -50,10 +50,14 @@ test('shared usage reads and notifications do not issue RPCs; failures retain me
   failed = false
   await callSubscriptionsAuth(rpc, 'usage', request)
   assert.equal(readUsageCache(rpc, 'codex:synthetic')?.refreshFailed, undefined)
+  const rosters: unknown[] = []
+  const unsubscribeStatus = subscribeStatus(rpc, status => { rosters.push(status.providers.codex.accounts) })
   await callSubscriptionsAuth(rpc, 'status', {})
   assert.equal(readUsageCache(rpc, 'codex:synthetic'), undefined)
+  assert.deepEqual(rosters, [[]], 'a reorder elsewhere reaches the usage badge through the status read')
   assert.equal(calls, 4)
   unsubscribe()
+  unsubscribeStatus()
 })
 
 test('freshness messages distinguish unsupported, empty, failed and legacy data in both locales', async () => {

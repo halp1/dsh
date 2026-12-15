@@ -1,4 +1,4 @@
-import { publishUsage, failUsage, retainUsageAccounts } from './usage-cache.js'
+import { publishUsage, publishStatus, failUsage, retainUsageAccounts, type StatusSnapshot } from './usage-cache.js'
 import type { ProviderUsage, ProviderStatus } from './SubscriptionsSection.js'
 import type { ConnectionHandle, RpcResult } from '@deepseek-ai/dsh-api-remotes/client'
 
@@ -47,9 +47,10 @@ export async function callSubscriptionsAuth<T>(rpc: ConnectionHandle['rpc'], end
     publishUsage(rpc, usageKey, value as ProviderUsage)
   }
   if (endpoint === 'status') {
-    const status = result.value as { providers: Record<string, ProviderStatus> }
+    const status = result.value as StatusSnapshot
     retainUsageAccounts(rpc, new Set(Object.entries(status.providers).flatMap(([provider, state]) =>
-      state.accounts.map(account => `${provider}:${account.key}`))))
+      (state as ProviderStatus).accounts.map(account => `${provider}:${account.key}`))))
+    publishStatus(rpc, status)
   }
   return value as T
 }
