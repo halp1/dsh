@@ -1,0 +1,5 @@
+# Mounts the node half (two host routes) and lets the client-modules scanner
+# serve the browser half, which adds "Change folder…" to the Workspace menu.
+- insert:
+    - id: workspace-relink
+      name: dsh-plugin-workspace-relink

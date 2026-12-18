@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Workspace relink",
+    "description": "Adds Change folder to the workspace menu. Pick the folder a project now lives in, and the workspace and all of its sessions follow it, so renaming a project folder keeps its conversation history."
+  }
+}
