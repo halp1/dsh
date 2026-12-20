@@ -28,12 +28,13 @@ DSH already switches the sidebar to a drawer below 768px. On touch screens narro
 - resizes the layout when the on-screen keyboard opens (`interactive-widget=resizes-content`)
 - keeps text fields at 16px or larger so iOS does not zoom when you focus one
 - gives buttons a 32px minimum hit area
+- keeps the session list scrollable by touch, which DSH locks until the sidebar's outer viewport reports its end
 - keeps an opaque `theme-color` matching the app background, so the status bar stays dark under a transparent theme such as `dsh-plugin-background`
 - opens the drawer with a right swipe from the left edge, and closes it with a left swipe
 
 Swipes that start inside a horizontally scrolling block, such as code or a table, are left to that block. Mobile Enter behavior comes from `dsh-plugin-ui-patches`.
 
-The CSS keys on DSH's `data-sidebar-drawer` and `data-shell-bottom` attributes. The composer padding also matches the `_composerSeat` class suffix, which a DSH rename could break, so check it after DSH updates.
+The CSS keys on DSH's `data-sidebar-drawer`, `data-shell-bottom`, `data-sidebar-scrollport`, and `data-sidebar-list-area` attributes. The composer padding also matches the `_composerSeat` class suffix, which a DSH rename could break, so check it after DSH updates.
 
 ## Setup
 

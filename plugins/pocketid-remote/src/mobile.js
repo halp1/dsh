@@ -88,6 +88,12 @@ export const MOBILE_CSS = `@media ${PHONE_MEDIA} {
     font-size: max(16px, 1em);
   }
   [data-sidebar-drawer] button:not([class*="_chip"]) { min-height: 32px; min-width: 32px; }
+  /* DSH locks the session list until its scroll-state query sees the outer
+     viewport at its end, which a touch drag at a fractional pixel ratio never
+     reaches. Desktop has a wheel hand-off for this; touch has none. */
+  [data-sidebar-drawer] [data-sidebar-scrollport] [data-sidebar-list-area] {
+    overflow-y: auto !important;
+  }
 }`;
 
 /** @returns {Array<{ kind: 'style', text: string } | { kind: 'script', placement: 'body', text: string }>} */
