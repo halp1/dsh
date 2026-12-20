@@ -13,7 +13,7 @@ phone ── https://dsh.haelp.dev ── cloudflared ── 127.0.0.1:3081 (thi
 The plugin runs its own listener on `127.0.0.1:3081`, and the tunnel points there instead of at DSH.
 
 1. A request whose `Host` is not the public host gets 421, which blocks DNS rebinding of the loopback port.
-2. Without a session, a page load goes to `/auth/login` and every other request gets 401. The install manifest and app icons stay public because browsers fetch them without cookies.
+2. Without a session, a page load goes to `/auth/login` and every other request gets 401. The install manifest and app icons stay public because browsers fetch them without cookies. The manifest's `theme_color` and `background_color` are rewritten to `manifestColor`, because Chrome on Android paints an installed app's navigation bar from the manifest and ignores the page's dark theme there.
 3. `/auth/login` starts an authorization-code flow with PKCE, a state value tied to the browser through a short-lived `__Host-dsh-oidc` cookie, and a nonce. `/auth/callback` validates the ID token and checks the `groups` claim, then sets a `__Host-dsh-remote` session cookie (Secure, HttpOnly, SameSite=Lax).
 4. Signed-in requests and WebSocket upgrades are forwarded to DSH. The plugin swaps the browser's cookies for a DSH browser cookie it minted for itself through the launch-token exchange, rewrites `Host` and `Origin` to the loopback origin, and strips forwarding headers. DSH auth cookies are never sent back to the browser.
 5. A remote page normally runs as a guest, which hides the configuration surfaces in Settings. Index pages get `__DSH_TRANSPORT__.ownsHost = true` so that a signed-in owner sees the full Settings. Set `hostMode: false` to turn this off.
@@ -28,6 +28,7 @@ DSH already switches the sidebar to a drawer below 768px. On touch screens narro
 - resizes the layout when the on-screen keyboard opens (`interactive-widget=resizes-content`)
 - keeps text fields at 16px or larger so iOS does not zoom when you focus one
 - gives buttons a 32px minimum hit area
+- keeps an opaque `theme-color` matching the app background, so the status bar stays dark under a transparent theme such as `dsh-plugin-background`
 - opens the drawer with a right swipe from the left edge, and closes it with a left swipe
 
 Swipes that start inside a horizontally scrolling block, such as code or a table, are left to that block. Mobile Enter behavior comes from `dsh-plugin-ui-patches`.
@@ -64,6 +65,7 @@ The CSS keys on DSH's `data-sidebar-drawer` and `data-shell-bottom` attributes. 
     sessionDays: 30
     hostMode: true
     mobile: true
+    manifestColor: '#151517'                # or false to serve DSH's manifest unchanged
 ```
 
 A same-id patch replaces the whole `config`, so restate `publicUrl` in any override.

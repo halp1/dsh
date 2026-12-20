@@ -29,6 +29,7 @@ const DEFAULTS = {
   sessionDays: 30,
   hostMode: true,
   mobile: true,
+  manifestColor: '#151517',
 };
 
 /** Validate the row config, filling defaults. Throws on anything unusable. */
@@ -54,6 +55,7 @@ export function resolveConfig(config = {}) {
   if (!Number.isInteger(merged.listen.port) || merged.listen.port < 1 || merged.listen.port > 65535) fail('listen.port must be a TCP port');
   if (!(Number.isFinite(merged.sessionDays) && merged.sessionDays > 0 && merged.sessionDays <= 365)) fail('sessionDays must be between 0 and 365');
   for (const key of ['hostMode', 'mobile']) if (typeof merged[key] !== 'boolean') fail(`${key} must be true or false`);
+  if (merged.manifestColor !== false && !/^#[0-9a-f]{6}$/i.test(String(merged.manifestColor))) fail('manifestColor must be a #rrggbb color or false');
   return { ...merged, publicUrl: publicUrl.origin };
 }
 
@@ -102,6 +104,7 @@ export function apply(ctx, rawConfig) {
     }),
     innerAuth: createInnerAuth({ origin: upstream, authenticatedUrl: (base) => ctx.connection.authenticatedUrl(base) }),
     hostMode: config.hostMode,
+    manifestColor: config.manifestColor === false ? undefined : config.manifestColor,
     sessionMaxAgeMs: config.sessionDays * DAY_MS,
     logger,
   });

@@ -8,9 +8,11 @@ import { request as httpRequest } from 'node:http';
 export const SESSION_COOKIE = '__Host-dsh-remote';
 export const LOGIN_COOKIE = '__Host-dsh-oidc';
 
+const MANIFEST_PATH = '/manifest.webmanifest';
+
 /** Files browsers fetch without cookies (install manifest, icons). */
 const PUBLIC_PATHS = new Set([
-  '/manifest.webmanifest',
+  MANIFEST_PATH,
   '/apple-touch-icon.png',
   '/icon-192.png',
   '/icon-512.png',
@@ -54,6 +56,18 @@ export function injectHostMode(html) {
   return `${html.slice(0, at)}${HOST_MODE_SCRIPT}${html.slice(at)}`;
 }
 
+/** Paint the installed app's system bars and launch screen with `color`. Malformed bodies pass through. */
+export function recolorManifest(text, color) {
+  let manifest;
+  try {
+    manifest = JSON.parse(text);
+  } catch {
+    return text;
+  }
+  if (typeof manifest !== 'object' || manifest === null || Array.isArray(manifest)) return text;
+  return JSON.stringify({ ...manifest, theme_color: color, background_color: color }, null, 2);
+}
+
 function isNavigation(req) {
   const mode = req.headers['sec-fetch-mode'];
   if (typeof mode === 'string') return mode === 'navigate';
@@ -76,11 +90,12 @@ function plainPage(res, status, title, linkHref, linkText) {
  *   oidc: ReturnType<import('./oidc.js').createOidc>,
  *   innerAuth: ReturnType<import('./inner-auth.js').createInnerAuth>,
  *   hostMode: boolean,
+ *   manifestColor?: string,
  *   sessionMaxAgeMs: number,
  *   logger?: { info(...a: unknown[]): void, warn(...a: unknown[]): void },
  * }} options
  */
-export function createGate({ publicUrl, upstream, sessions, oidc, innerAuth, hostMode, sessionMaxAgeMs, logger = console }) {
+export function createGate({ publicUrl, upstream, sessions, oidc, innerAuth, hostMode, manifestColor, sessionMaxAgeMs, logger = console }) {
   const publicOrigin = new URL(publicUrl).origin;
   const publicHost = new URL(publicUrl).host.toLowerCase();
 
@@ -119,7 +134,8 @@ export function createGate({ publicUrl, upstream, sessions, oidc, innerAuth, hos
   const forward = async (req, res, { retried = false } = {}) => {
     const { target, headers } = await upstreamHeaders(req);
     const wantsHtml = isNavigation(req) || String(req.headers.accept ?? '').includes('text/html');
-    if (hostMode && wantsHtml) headers['accept-encoding'] = 'identity';
+    const manifest = manifestColor !== undefined && new URL(req.url ?? '/', publicOrigin).pathname === MANIFEST_PATH;
+    if ((hostMode && wantsHtml) || manifest) headers['accept-encoding'] = 'identity';
     const bodyless = req.method === 'GET' || req.method === 'HEAD';
 
     await new Promise((resolve) => {
@@ -154,11 +170,14 @@ export function createGate({ publicUrl, upstream, sessions, oidc, innerAuth, hos
         }
         const html = String(upstreamRes.headers['content-type'] ?? '').startsWith('text/html');
         const encoded = (upstreamRes.headers['content-encoding'] ?? 'identity') !== 'identity';
-        if (hostMode && html && !encoded && upstreamRes.statusCode === 200 && req.method === 'GET') {
+        const rewrite = manifest ? (text) => recolorManifest(text, manifestColor)
+          : hostMode && html ? injectHostMode
+            : undefined;
+        if (rewrite !== undefined && !encoded && upstreamRes.statusCode === 200 && req.method === 'GET') {
           const chunks = [];
           upstreamRes.on('data', (chunk) => chunks.push(chunk));
           upstreamRes.on('end', () => {
-            const body = Buffer.from(injectHostMode(Buffer.concat(chunks).toString('utf8')), 'utf8');
+            const body = Buffer.from(rewrite(Buffer.concat(chunks).toString('utf8')), 'utf8');
             delete responseHeaders['content-length'];
             delete responseHeaders.etag;
             res.writeHead(200, { ...responseHeaders, 'content-length': body.length, 'cache-control': 'no-store' });

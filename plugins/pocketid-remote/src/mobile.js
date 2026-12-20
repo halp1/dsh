@@ -19,6 +19,55 @@ export const VIEWPORT_SCRIPT = `(() => {
   meta.content = parts.join(', ');
 })();`;
 
+/**
+ * Keeps an opaque `theme-color` ahead of the theme presenter's, which copies
+ * the body background and turns transparent under dsh-plugin-background.
+ * Chrome ignores a translucent theme-color and paints the system bars with
+ * the manifest's white instead.
+ * @param {Window} win
+ * @param {string} media
+ */
+export function installThemeColor(win, media) {
+  const doc = win.document;
+  const META_ID = 'dsh-mobile-theme-color';
+  const FALLBACK = { dark: 'rgb(21, 21, 23)', light: 'rgb(255, 255, 255)' };
+  const query = win.matchMedia(media);
+
+  const opaqueBase = () => {
+    const probe = doc.createElement('span');
+    probe.style.cssText = 'position:absolute;width:0;height:0;visibility:hidden;background-color:var(--dsw-alias-bg-base)';
+    doc.body.append(probe);
+    const color = win.getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    const m = /^rgba?\(\s*([\d.]+)[ ,]+([\d.]+)[ ,]+([\d.]+)(?:[ ,/]+([\d.]+))?\s*\)$/.exec(color ?? '');
+    if (m === null || (m[4] !== undefined && Number(m[4]) < 1)) return undefined;
+    return `rgb(${m[1]}, ${m[2]}, ${m[3]})`;
+  };
+
+  const refresh = () => {
+    let meta = doc.getElementById(META_ID);
+    if (!query.matches) {
+      meta?.remove();
+      return;
+    }
+    const color = opaqueBase() ?? FALLBACK[doc.body.hasAttribute('data-ds-dark-theme') ? 'dark' : 'light'];
+    if (meta === null) {
+      meta = doc.createElement('meta');
+      meta.id = META_ID;
+      meta.name = 'theme-color';
+    }
+    if (meta.content !== color) meta.content = color;
+    if (doc.head.firstChild !== meta) doc.head.prepend(meta);
+  };
+
+  refresh();
+  new win.MutationObserver(refresh).observe(doc.body, { attributes: true, attributeFilter: ['data-ds-dark-theme', 'style', 'class'] });
+  new win.MutationObserver(refresh).observe(doc.head, { childList: true });
+  query.addEventListener('change', refresh);
+}
+
+export const THEME_COLOR_SCRIPT = `(${installThemeColor.toString()})(window, ${JSON.stringify(PHONE_MEDIA)});`;
+
 export const MOBILE_CSS = `@media ${PHONE_MEDIA} {
   html, body, #root { height: 100dvh; }
   html, body { overscroll-behavior: none; }
@@ -45,6 +94,7 @@ export const MOBILE_CSS = `@media ${PHONE_MEDIA} {
 export function mobileRows() {
   return [
     { kind: 'script', placement: 'body', text: VIEWPORT_SCRIPT },
+    { kind: 'script', placement: 'body', text: THEME_COLOR_SCRIPT },
     { kind: 'style', text: MOBILE_CSS },
   ];
 }

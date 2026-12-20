@@ -38,6 +38,10 @@ function startUpstream() {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'set-cookie': [`${DSH_COOKIE}=leak; Path=/`, 'other=1; Path=/'] });
       return res.end('<!doctype html><html><head><meta charset="utf-8"><script src="app.js"></script></head><body></body></html>');
     }
+    if (url.pathname === '/manifest.webmanifest') {
+      res.writeHead(200, { 'content-type': 'application/manifest+json' });
+      return res.end(JSON.stringify({ name: 'DSH', theme_color: '#ffffff', background_color: '#ffffff' }));
+    }
     if (url.pathname === '/api/echo') {
       let body = '';
       req.on('data', (c) => { body += c; });
@@ -113,6 +117,7 @@ before(async () => {
     }),
     innerAuth: createInnerAuth({ origin: () => upstreamOrigin, authenticatedUrl: (base) => `${base}?token=launch` }),
     hostMode: true,
+    manifestColor: '#151517',
     sessionMaxAgeMs: 60_000,
     logger: { info() {}, warn: (message) => { warnings.push(String(message)); } },
   });
@@ -201,6 +206,13 @@ test('a signed-in browser reaches DSH with the gate cookie, host mode, and no DS
   assert.equal(crossOrigin.status, 403);
   const crossSite = await send('/api/echo', { method: 'POST', body: 'x', headers: { cookie, 'sec-fetch-site': 'cross-site' } });
   assert.equal(crossSite.status, 403);
+});
+
+test('the install manifest is public and paints the system bars with the dark base', async () => {
+  const res = await send('/manifest.webmanifest', { headers: { 'accept-encoding': 'gzip' } });
+  assert.equal(res.status, 200);
+  assert.deepEqual(JSON.parse(res.text), { name: 'DSH', theme_color: '#151517', background_color: '#151517' });
+  assert.equal(seen.at(-1).headers['accept-encoding'], 'identity');
 });
 
 test('WebSocket upgrades require a session and the public origin', async () => {
