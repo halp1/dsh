@@ -28,6 +28,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import { UsageBilling } from './UsageBilling.tsx'
 import { NativeSettingsSection } from './NativeSettingsSection.tsx'
+import { NavIcon } from './nav-icon.tsx'
 import type { ModelHealth, UsageBillingInjected } from './domain/types.ts'
 import type { CatalogModel } from './pricing.ts'
 import { LiveCostBar, LiveCostChip } from './live-cost.tsx'
@@ -196,6 +197,10 @@ export function apply(ctx: Context): void {
       dispose()
     }
   })
+  ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
+    name: 'settings.section.icon',
+    id: 'usage-billing',
+  }, NavIcon))
 
   ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
     name: 'sidebar.footer.action',

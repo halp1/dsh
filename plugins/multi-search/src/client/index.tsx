@@ -1,4 +1,5 @@
 import type { Context } from '@deepseek-ai/cordis';
+import { NavIcon } from './nav-icon.tsx';
 import { MultiSearchSettingsTab } from './settings-tab.tsx';
 
 export const name = 'multi-search-settings';
@@ -18,5 +19,8 @@ export function apply(ctx: Context): void {
       },
       MultiSearchSettingsTab,
     ),
+  ));
+  ctx.effect(() => slots.inject('settings.section.icon', () =>
+    slots.register({ name: 'settings.section.icon', id: 'multi-search' }, NavIcon),
   ));
 }

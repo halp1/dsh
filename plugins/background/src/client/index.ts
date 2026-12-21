@@ -16,6 +16,7 @@ import { createController, type Controller } from './controller.ts'
 import { BackgroundTab, type BackgroundTabProps } from './settings-tab.tsx'
 import { Stage } from './stage.ts'
 import { createStateClient, type StateClient } from './state-client.ts'
+import { NavIcon } from './nav-icon.tsx'
 import { injectTabStyles } from './styles.ts'
 import { Transparency } from './transparency.ts'
 
@@ -71,6 +72,10 @@ export function apply(ctx: Context): void {
     label: 'Background',
     inject: () => ({ client }),
   }, BackgroundTab as ComponentType<BackgroundTabProps> as ComponentType<never>))
+  slots.inject('settings.section.icon', () => slots.register({
+    name: 'settings.section.icon',
+    id: 'background',
+  }, NavIcon as ComponentType<never>))
 
   ctx.effect(() => {
     const target = window as unknown as Record<string, unknown>

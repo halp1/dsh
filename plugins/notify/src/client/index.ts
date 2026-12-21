@@ -8,6 +8,7 @@ import type { ComponentType } from 'react'
 import { createApi } from './api.ts'
 import { createDevice, watchSessionLinks } from './device.ts'
 import { NotifySettings, type SettingsProps } from './settings.tsx'
+import { NavIcon } from './nav-icon.tsx'
 import { injectStyles } from './styles.ts'
 import { NotifyToggle } from './toggle.tsx'
 
@@ -62,6 +63,10 @@ export function apply(ctx: Context): void {
     label: 'Notifications',
     inject: () => ({ api, device }),
   }, NotifySettings as ComponentType<SettingsProps> as ComponentType<never>))
+  slots.inject('settings.section.icon', () => slots.register({
+    name: 'settings.section.icon',
+    id: 'notify',
+  }, NavIcon as ComponentType<never>))
 
   slots.inject('sidebar.footer.action', () => slots.register({
     name: 'sidebar.footer.action',

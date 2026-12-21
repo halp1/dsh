@@ -10,6 +10,7 @@ import type { PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots'
 import { HostClient, previewBridge, type NativeBridge } from './host-client.ts'
 import { MiniSessions } from './session-controller.ts'
 import { MiniRoot, Settings } from './ui.tsx'
+import { NavIcon } from './nav-icon.tsx'
 import { installStyles } from './styles.ts'
 import { syncReadState, type StatusStore } from './read-sync.ts'
 
@@ -69,6 +70,7 @@ export function apply(ctx: Context) {
   ctx.effect(() => client.start(), 'mini-window: settings transport')
   ctx.effect(() => installStyles(document), 'mini-window: styles')
   ctx.effect(() => slots.inject('settings.section', () => slots.register({ name: 'settings.section', id: 'mini-window', order: 55, label: 'Mini Window', inject: () => ({ client, workspaces: ctx.get('workspaces') as unknown as IWorkspaces }) }, Settings)), 'mini-window: settings tab')
+  ctx.effect(() => slots.inject('settings.section.icon', () => slots.register({ name: 'settings.section.icon', id: 'mini-window' }, NavIcon)), 'mini-window: settings icon')
   const native = window.dshMiniWindow?.version === 1 ? window.dshMiniWindow : location.hash === '#dsh-mini-preview' ? previewBridge() : undefined
   if (!native) {
     // The ordinary DSH window: clear unread dots for chats already read in the mini window.
