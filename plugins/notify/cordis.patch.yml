@@ -1,0 +1,14 @@
+# Bundle self-activation patch: mounts the node half (push routes, event
+# observers, presence polling) when the package is installed into a profile via
+#   dsh plugin --profile web add file:/Users/halp/code/dsh/plugins/notify
+#
+# Override from the profile's own cordis.patch.yml, for example
+#
+#   - id: notify
+#     config:
+#       contact: mailto:me@example.com
+#       interactionGraceMs: 5000
+#
+- insert:
+    - id: notify
+      name: dsh-plugin-notify
