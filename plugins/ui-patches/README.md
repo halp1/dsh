@@ -30,13 +30,19 @@ The shell submits on plain Enter on every device. On mobile, a head script stops
 
 Freezes the host's running-state spinners and shimmer text while the window is unfocused or hidden, and resumes them on focus. They loop at 60fps forever, and Chrome only throttles hidden tabs. So a visible DSH window behind another app kept the renderer and GPU process at a constant 15 to 30% CPU, which was the largest single battery drain on a MacBook. The frozen frame still shows which sessions are running.
 
+## Settings order
+
+Lists every plugin page in Settings alphabetically by its label, after the built-in Account, General, Models, Built-in plugins, and Agent presets pages. Those keep their shipped order. Each plugin otherwise picks its own position number, so the list had no visible order. The order follows the active language.
+
+A small client module wraps the slot registry's `entries` for `settings.section` only and returns copies with new positions. Registrations and page contents are unchanged.
+
 ## Install
 
 ```sh
 dsh plugin --profile web add file:/Users/halp/code/dsh/plugins/ui-patches
 ```
 
-Refresh each open browser after installing or changing the patch. No build step is required.
+Restart DSH after installing or changing the plugin, then refresh each open browser. No build step is required.
 
 To turn a patch off, disable the plugin or set this profile override:
 
@@ -48,6 +54,7 @@ To turn a patch off, disable the plugin or set this profile override:
     firaCode: false
     mobileEnterNewline: false
     pauseIdleAnimations: false
+    sortSettingsSections: false
 ```
 
 ## Test

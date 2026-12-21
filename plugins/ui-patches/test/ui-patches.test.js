@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { apply, FIRA_CODE_PATH, IDLE_ANIMATIONS_SCRIPT, IDLE_ATTRIBUTE, MOBILE_ENTER_NEWLINE_SCRIPT } from '../src/index.js';
+import { apply, FIRA_CODE_PATH, IDLE_ANIMATIONS_SCRIPT, IDLE_ATTRIBUTE, MOBILE_ENTER_NEWLINE_SCRIPT, SORT_SETTINGS_SCRIPT } from '../src/index.js';
 
 function load(config) {
   const table = [];
@@ -113,13 +113,13 @@ test('each patch can be disabled independently and rejects an invalid switch', (
   assert.doesNotMatch(indexRows({ hideComposerPricing: false })[0].text, /billing-live-cost/);
   assert.match(indexRows({ hideComposerPricing: false })[0].text, /\.cu-dock/);
   assert.doesNotMatch(indexRows({ hideCursorStats: false })[0].text, /\.cu-dock|dcp-cursor-context/);
-  assert.deepEqual(load({ hideComposerPricing: false, hideCursorStats: false, firaCode: false, mobileEnterNewline: false, pauseIdleAnimations: false }), { table: [], routes: new Map() });
+  assert.deepEqual(load({ hideComposerPricing: false, hideCursorStats: false, firaCode: false, mobileEnterNewline: false, pauseIdleAnimations: false, sortSettingsSections: false }), { table: [], routes: new Map() });
   const scripts = (config) => indexRows(config).filter((row) => row.kind === 'script').map((row) => row.text);
-  assert.deepEqual(scripts(), [MOBILE_ENTER_NEWLINE_SCRIPT, IDLE_ANIMATIONS_SCRIPT]);
-  assert.deepEqual(scripts({ mobileEnterNewline: false }), [IDLE_ANIMATIONS_SCRIPT]);
-  assert.deepEqual(scripts({ pauseIdleAnimations: false }), [MOBILE_ENTER_NEWLINE_SCRIPT]);
+  assert.deepEqual(scripts(), [MOBILE_ENTER_NEWLINE_SCRIPT, IDLE_ANIMATIONS_SCRIPT, SORT_SETTINGS_SCRIPT]);
+  assert.deepEqual(scripts({ mobileEnterNewline: false, sortSettingsSections: false }), [IDLE_ANIMATIONS_SCRIPT]);
+  assert.deepEqual(scripts({ pauseIdleAnimations: false, sortSettingsSections: false }), [MOBILE_ENTER_NEWLINE_SCRIPT]);
   assert.doesNotMatch(indexRows({ pauseIdleAnimations: false })[0].text, new RegExp(IDLE_ATTRIBUTE));
-  for (const config of [{ hideComposerPricing: 'false' }, { hideCursorStats: 'off' }, { firaCode: 1 }, { mobileEnterNewline: 'no' }, { pauseIdleAnimations: 0 }]) {
+  for (const config of [{ hideComposerPricing: 'false' }, { hideCursorStats: 'off' }, { firaCode: 1 }, { mobileEnterNewline: 'no' }, { pauseIdleAnimations: 0 }, { sortSettingsSections: 'yes' }]) {
     assert.throws(() => indexRows(config), TypeError);
   }
 });

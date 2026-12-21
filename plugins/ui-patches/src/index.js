@@ -85,6 +85,9 @@ export const IDLE_ANIMATIONS_SCRIPT = `(() => {
   sync();
 })();`;
 
+// The browser half reads this flag, because client modules receive no Host config.
+export const SORT_SETTINGS_SCRIPT = 'window.__dshUiPatches = Object.assign(window.__dshUiPatches ?? {}, { sortSettingsSections: true });';
+
 function booleanOption(config, key) {
   const value = config[key] ?? true;
   if (typeof value !== 'boolean') {
@@ -119,6 +122,7 @@ export function apply(ctx, config = {}) {
   const firaCode = booleanOption(config, 'firaCode');
   const mobileEnterNewline = booleanOption(config, 'mobileEnterNewline');
   const pauseIdleAnimations = booleanOption(config, 'pauseIdleAnimations');
+  const sortSettingsSections = booleanOption(config, 'sortSettingsSections');
 
   if (firaCode) {
     ctx.effect(
@@ -137,6 +141,7 @@ export function apply(ctx, config = {}) {
     css !== '' && { kind: 'style', text: css },
     mobileEnterNewline && { kind: 'script', placement: 'head', text: MOBILE_ENTER_NEWLINE_SCRIPT },
     pauseIdleAnimations && { kind: 'script', placement: 'head', text: IDLE_ANIMATIONS_SCRIPT },
+    sortSettingsSections && { kind: 'script', placement: 'head', text: SORT_SETTINGS_SCRIPT },
   ].filter(Boolean);
   if (rows.length === 0) return;
 
