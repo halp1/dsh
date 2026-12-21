@@ -215,6 +215,13 @@ test('the install manifest is public and paints the system bars with the dark ba
   assert.equal(seen.at(-1).headers['accept-encoding'], 'identity');
 });
 
+test('the notification service worker and badge are reachable without a session', async () => {
+  for (const path of ['/notify-sw.js', '/notify/badge.png']) {
+    await send(path);
+    assert.equal(seen.at(-1).path, path, `${path} is forwarded`);
+  }
+});
+
 test('WebSocket upgrades require a session and the public origin', async () => {
   const { session } = await signIn();
   const upgrade = (headers) => new Promise((resolve) => {

@@ -10,7 +10,11 @@ export const LOGIN_COOKIE = '__Host-dsh-oidc';
 
 const MANIFEST_PATH = '/manifest.webmanifest';
 
-/** Files browsers fetch without cookies (install manifest, icons). */
+/**
+ * Files browsers fetch without cookies or after the session expired (install
+ * manifest, icons, and dsh-plugin-notify's service worker and badge, which
+ * must keep updating and rendering while signed out).
+ */
 const PUBLIC_PATHS = new Set([
   MANIFEST_PATH,
   '/apple-touch-icon.png',
@@ -19,6 +23,8 @@ const PUBLIC_PATHS = new Set([
   '/icon-maskable-512.png',
   '/favicon.svg',
   '/favicon-dark.svg',
+  '/notify-sw.js',
+  '/notify/badge.png',
 ]);
 
 const HOP_BY_HOP = new Set([
