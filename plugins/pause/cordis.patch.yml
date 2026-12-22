@@ -1,0 +1,5 @@
+# Mounts the node half (the gate and its two API routes) and lets the
+# client-modules scanner serve the browser half, which draws the button.
+- insert:
+    - id: pause
+      name: dsh-plugin-pause

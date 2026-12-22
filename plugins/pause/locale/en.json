@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Pause",
+    "description": "Adds a pause button joined to Stop in the composer. Pausing holds the running session and its subagents without ending the turn, and the button becomes Resume. Tools that already started keep running until they finish."
+  }
+}

@@ -16,6 +16,7 @@ Plugins for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness),
 | [mini-window](plugins/mini-window) | tsdown |
 | [notify](plugins/notify) | tsdown |
 | [open-in-editor](plugins/open-in-editor) | none |
+| [pause](plugins/pause) | none |
 | [push](plugins/push) | tsdown |
 | [quickswitcher](plugins/quickswitcher) | tsdown |
 | [schedule-send](plugins/schedule-send) | tsdown |
