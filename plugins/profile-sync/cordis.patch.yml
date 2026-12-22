@@ -1,0 +1,45 @@
+- insert:
+    - id: profile-sync
+      name: dsh-plugin-profile-sync
+      config:
+        target: desktop
+        # Every other web bundle stays web only.
+        bundles:
+          - dsh-plugin-subscriptions
+          - dsh-cursor-integration
+          - dsh-bundle-antigravity-acp
+          - '@opencode2dsh/dsh-plugin'
+          - dsh-plugin-auto-limit
+          - dsh-plugin-lid-pause
+          - dsh-plugin-multi-search
+          - dsh-plugin-mcp-discovery
+          - '@local/claude-usage-mcp'
+          - dsh-builtin-browser
+          - '@anionex/dsh-computer-use'
+          - '@nagi-ovo/dsh-visualize'
+          - '@tt-a1i/archify-dsh'
+          - '@deepseek-ai/dsh-experimental-auto-review'
+          - dsh-plugin-jev-reviewer
+          - dsh-plugin-ask
+          - dsh-plugin-latex
+          - dsh-plugin-wakatime
+        # Host rows to share, besides the rows of the bundles above and all MCP servers.
+        rows:
+          - web
+          - web-deepseek-api
+          - web-search-deepseek
+          - web-fetch-http
+          - agent-default-model
+          - llm-deepseek
+          - llm-deepseek-account
+          - llm-pi-ai
+          - llm-retry
+          - subagent
+          - subagent-model-selection-settings
+          - permission
+          - approval
+          - sandbox-policy
+          - auto-review
+          - session-log-deepseek
+        # DS Bot on the desktop can rewrite this row to a provider web does not have.
+        oneWay: [web]

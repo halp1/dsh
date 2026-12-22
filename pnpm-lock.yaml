@@ -744,6 +744,19 @@ importers:
         specifier: ^26.1.0
         version: 26.1.0
 
+  plugins/profile-sync:
+    dependencies:
+      yaml:
+        specifier: ^2.9.1
+        version: 2.9.1
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: 'catalog:'
+        version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
+      '@deepseek-ai/dsh-atomic-write':
+        specifier: catalog:dsh
+        version: 0.2.2-rc.1(@deepseek-ai/cordis@4.1.0)
+
   plugins/push:
     devDependencies:
       '@deepseek-ai/cordis':
@@ -855,6 +868,9 @@ importers:
       '@deepseek-ai/dsh-api-remotes':
         specifier: catalog:dsh
         version: 0.2.2-rc.1(@deepseek-ai/cordis@4.1.0)(@deepseek-ai/dsh-scope@0.2.2-rc.1(@deepseek-ai/cordis@4.1.0))
+      '@deepseek-ai/dsh-atomic-write':
+        specifier: catalog:dsh
+        version: 0.2.2-rc.1(@deepseek-ai/cordis@4.1.0)
       '@deepseek-ai/dsh-attachment':
         specifier: catalog:dsh
         version: 0.2.2-rc.1(@deepseek-ai/cordis@4.1.0)(@deepseek-ai/dsh-brand@0.2.2-rc.1(@deepseek-ai/cordis@4.1.0))
