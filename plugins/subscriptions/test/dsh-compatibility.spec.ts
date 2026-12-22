@@ -17,6 +17,7 @@ const supportedRange = '>=0.2.0-rc.2 || >=0.2.1-0'
 
 test('all DSH peers share the minimum-only compatibility policy without an engines override', () => {
   assert.deepEqual(peers.map(([name]) => name).sort(), [
+    '@deepseek-ai/dsh-atomic-write',
     '@deepseek-ai/dsh-attachment',
     '@deepseek-ai/dsh-home-paths',
     '@deepseek-ai/dsh-llm',

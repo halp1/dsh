@@ -17,6 +17,7 @@ import { createHash } from 'node:crypto'
 import { decodeJwtPayload } from './jwt.js'
 import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
+import { withFileLock } from '@deepseek-ai/dsh-atomic-write'
 import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
 import { parseJsonText } from '../json-text.js'
 
@@ -485,9 +486,35 @@ async function writeStore(store: SessionMap, path: string): Promise<void> {
  */
 const writeChains = new Map<string, Promise<unknown>>()
 
+/** Longest wait for another DSH process to finish writing the store. */
+const STORE_LOCK_WAIT_MS = 10_000
+/** Longest wait for another DSH process to finish refreshing the same account. */
+const REFRESH_LOCK_WAIT_MS = 60_000
+
+/**
+ * Hold one account's refresh across every DSH process sharing the store.
+ * Refresh tokens are single use, so two hosts must never spend the same one.
+ * @param provider - the provider route.
+ * @param account - the account key.
+ * @param work - the refresh, which must re-read the store first.
+ * @param path - store file path; defaults to {@link authFilePath}.
+ * @returns whatever `work` returns.
+ */
+export async function withAccountRefreshLock<T>(
+  provider: ProviderId,
+  account: string,
+  work: () => Promise<T>,
+  path = authFilePath(),
+): Promise<T> {
+  await mkdir(dirname(path), { recursive: true })
+  const id = createHash('sha256').update(`${provider}/${account}`).digest('hex').slice(0, 16)
+  return withFileLock(`${path}.refresh-${id}`, work, { waitMs: REFRESH_LOCK_WAIT_MS })
+}
+
 /**
  * Run one read-modify-write of a store path after every write already queued
- * for it. Callers join the chain synchronously, so call order is write order.
+ * for it, excluding other DSH processes. Callers join the chain synchronously,
+ * so call order is write order.
  * @param path - the store file being mutated.
  * @param action - the read-modify-write to run.
  * @returns whatever `action` returns.
@@ -495,7 +522,11 @@ const writeChains = new Map<string, Promise<unknown>>()
 async function serialize<T>(path: string, action: () => Promise<T>): Promise<T> {
   const previous = writeChains.get(path) ?? Promise.resolve()
   // Both handlers: a failed write must not strand everything queued behind it.
-  const next = previous.then(action, action)
+  const locked = async () => {
+    await mkdir(dirname(path), { recursive: true })
+    return withFileLock(path, action, { waitMs: STORE_LOCK_WAIT_MS })
+  }
+  const next = previous.then(locked, locked)
   const tail = next.then(() => undefined, () => undefined)
   writeChains.set(path, tail)
   try {

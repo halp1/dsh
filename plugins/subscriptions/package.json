@@ -58,6 +58,7 @@
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.0.1 || 4.0.5-alpha.1 || 4.0.5-alpha.2",
+    "@deepseek-ai/dsh-atomic-write": ">=0.2.0-rc.2 || >=0.2.1-0",
     "@deepseek-ai/dsh-attachment": ">=0.2.0-rc.2 || >=0.2.1-0",
     "@deepseek-ai/dsh-home-paths": ">=0.2.0-rc.2 || >=0.2.1-0",
     "@deepseek-ai/dsh-llm": ">=0.2.0-rc.2 || >=0.2.1-0",
@@ -69,6 +70,7 @@
     "@deepseek-ai/cordis": "catalog:",
     "@deepseek-ai/dsh-agent": "catalog:dsh",
     "@deepseek-ai/dsh-api-remotes": "catalog:dsh",
+    "@deepseek-ai/dsh-atomic-write": "catalog:dsh",
     "@deepseek-ai/dsh-attachment": "catalog:dsh",
     "@deepseek-ai/dsh-client-connection": "catalog:dsh",
     "@deepseek-ai/dsh-client-locale": "catalog:dsh",

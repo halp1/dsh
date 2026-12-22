@@ -342,6 +342,8 @@ export interface TokenManagerOptions<S extends TimedSession> {
   refresh(session: S): Promise<S>
   /** Whether a refresh failure is permanent (re-login required). */
   isPermanent(error: unknown): boolean
+  /** Exclude other processes sharing the store while one refresh runs. */
+  exclusive?<T>(work: () => Promise<T>): Promise<T>
   /** Called after a permanent refresh failure retired the stored session. */
   onRemoved?(): void
 }
@@ -401,7 +403,8 @@ export class TokenManager<S extends TimedSession> {
     if (!forceRefresh && session.expiresAt - Date.now() > this.options.preemptMs) {
       return session
     }
-    this.inflight ??= this.doRefresh(session).finally(() => {
+    const refresh = () => this.doRefresh(session)
+    this.inflight ??= (this.options.exclusive?.(refresh) ?? refresh()).finally(() => {
       this.inflight = undefined
     })
     try {

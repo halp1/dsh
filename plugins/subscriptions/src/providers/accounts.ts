@@ -20,6 +20,7 @@ import {
   markAccountNeedsLogin,
   saveAccountSession,
   resolveAccountKey,
+  withAccountRefreshLock,
 } from '../auth/store.js'
 import type { AccountEntry, ProviderId } from '../auth/store.js'
 
@@ -129,6 +130,8 @@ export interface AccountStoreIo<S> {
   markNeedsLogin?(account: string): Promise<unknown>
   /** Resolve a legacy alias to the canonical account key. */
   resolve?(account: string): Promise<string>
+  /** Run one account's refresh while no other process refreshes it. */
+  exclusive?<T>(account: string, work: () => Promise<T>): Promise<T>
 }
 
 export interface AccountTokenManagerOptions<S extends TimedSession> {
@@ -136,7 +139,7 @@ export interface AccountTokenManagerOptions<S extends TimedSession> {
   /** Human-readable provider name for error messages. */
   displayName: string
   /** Provider hooks shared by every account (load/save/remove are bound per account). */
-  makeOptions: (account: string) => Omit<TokenManagerOptions<S>, 'load' | 'save' | 'remove' | 'onRemoved' | 'displayName'>
+  makeOptions: (account: string) => Omit<TokenManagerOptions<S>, 'load' | 'save' | 'remove' | 'exclusive' | 'onRemoved' | 'displayName'>
   /** Called after a permanent refresh failure flagged one account for re-login. */
   onAccountRemoved?: (account: string) => void
   /** Store backend; defaults to the durable auth store. */
@@ -158,6 +161,7 @@ export class AccountTokenManager<S extends TimedSession> {
       remove: account => deleteAccountSession(provider, account),
       markNeedsLogin: account => markAccountNeedsLogin(provider, account),
       resolve: account => resolveAccountKey(provider, account),
+      exclusive: (account, work) => withAccountRefreshLock(provider, account, work),
     }
   }
 
@@ -240,6 +244,7 @@ export class AccountTokenManager<S extends TimedSession> {
           if (io.markNeedsLogin === undefined) await io.remove(boundAccount)
           else await io.markNeedsLogin(boundAccount)
         },
+        exclusive: work => io.exclusive?.(boundAccount, work) ?? work(),
         onRemoved: () => { this.options.onAccountRemoved?.(boundAccount) },
       })
       this.managers.set(account, manager)

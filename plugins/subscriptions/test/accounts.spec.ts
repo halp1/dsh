@@ -6,8 +6,12 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { LlmError } from '@deepseek-ai/dsh-llm'
 import { AccountTokenManager } from '../src/providers/accounts.js'
+import { withAccountRefreshLock } from '../src/auth/store.js'
 import type { AccountEntry, ProviderId } from '../src/auth/store.js'
 
 interface TestSession {
@@ -256,4 +260,37 @@ test('a permanently rejected login stays listed for re-login and its dead token 
   assert.equal(refreshes, 1, 'no second grant with the rejected token')
   stored.delete('a2')
   await assert.rejects(tokens.session(), expired)
+})
+
+test('two hosts sharing a store spend a refresh token once', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'refresh-lock-'))
+  try {
+    let stored = session('old', 0)
+    const spent: string[] = []
+    const host = () => new AccountTokenManager<TestSession>({
+      provider: 'codex',
+      displayName: 'Test',
+      makeOptions: () => ({
+        preemptMs: 60_000,
+        refresh: async (current) => {
+          spent.push(current.refreshToken)
+          await new Promise(resolve => setTimeout(resolve, 50))
+          return session('new')
+        },
+        isPermanent: () => false,
+      }),
+      io: {
+        list: () => Promise.resolve([{ key: 'a', session: stored }]),
+        get: () => Promise.resolve(stored),
+        save: (_account, next) => { stored = next; return Promise.resolve() },
+        remove: () => Promise.resolve(),
+        exclusive: (account, work) => withAccountRefreshLock('codex', account, work, join(dir, 'auth.json')),
+      },
+    })
+    const served = await Promise.all([host().session('a'), host().session('a')])
+    assert.deepEqual(served.map(entry => entry.accessToken), ['new', 'new'])
+    assert.deepEqual(spent, ['old-rt'])
+  } finally {
+    await rm(dir, { recursive: true })
+  }
 })
