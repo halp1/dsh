@@ -28,7 +28,7 @@ Requires Node.js **24.9 or later**, the DSH LLM interface **0.2.1-rc.3 or later*
 
 DSH call steps, SDK sends, creates/rebuilds, checkpoint recoveries and DSH automatic retries are counted separately. SDK internal retries show "Not counted" when they cannot be observed. All four token types are measured the same way at the SDK entry point. Older records whose source or measurement cannot be confirmed are listed separately and excluded from the calibrated total, and original session files are never rewritten. These stats are not an official itemized bill.
 
-Image support must be declared explicitly. Undeclared models are treated as text only. Once you confirm a model supports images, you can enable it in Settings.
+Models accept image input by default, because the Cursor catalog does not report modalities. For a text-only model, clear Image in Settings or set `inputModalities` to `[text]`.
 
 ## Configuration
 
@@ -44,7 +44,7 @@ Image support must be declared explicitly. Undeclared models are treated as text
         models:
           - id: your-model-id
             name: Your model
-            inputModalities:
+            inputModalities: # optional, defaults to text and image
               - text
               - image
 ```

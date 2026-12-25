@@ -277,11 +277,10 @@ export function mountSettings(ctx) {
           discovered?modelCapabilities(discovered):null,
           h('div',{className:'ci-inline'},
             ...['text','image'].map(type=>h('label',{key:type},
-              h('input',{type:'checkbox',disabled:disabled||type==='text',checked:type==='text'||row.inputModalities?.includes('image')===true,
+              h('input',{type:'checkbox',disabled:disabled||type==='text',checked:type==='text'||(row.inputModalities?.includes('image')??true),
                 onChange:event=>editModel(row.id,{inputModalities:event.target.checked?['text','image']:['text']})}),
               type==='text'?'Text':'Image')),
             h('label',null,h('input',{type:'checkbox',disabled,checked:row.fast===true,onChange:event=>editModel(row.id,{fast:event.target.checked})}),'Fast')),
-          !row.inputModalities?h('small',null,'Image input is not declared, so this model is treated as text only.'):null,
           h('div',{className:'ci-inline'},h('button',{type:'button',disabled,
             onClick:()=>{change({models:config.models.filter(model=>model.id!==row.id)});setExpandedModel(null);}},'Remove')),
           ]:[])));

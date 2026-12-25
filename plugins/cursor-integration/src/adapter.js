@@ -70,6 +70,8 @@ export function modelSelection(identifier, models, effort, fast, budget) {
 }
 const configured = (profile,id) => profile.models?.find(m => typeof m === 'object' && m.id === id) ??
   profile.models?.find(m => typeof m === 'object' && m.id === id.split('@')[0]);
+// Cursor's catalog does not report modalities, and its current models accept images.
+const inputModalities = row => [...(row?.inputModalities ?? ['text','image'])];
 const displayName = value => /^Cursor(?:\s|$)/i.test(value) ? value : 'Cursor '+value;
 
 function configuredSelection(id,models,profile,effort) {
@@ -158,7 +160,7 @@ export function defineAdapter(dependencies) {
         modelSelection(row.id,models);
         return [{
           provider:'cursor',id:row.id,name:row.name || displayName(model.displayName || row.id),
-          ...(row.inputModalities ? {inputModalities:[...row.inputModalities]} : {}),
+          inputModalities:inputModalities(row),
         }];
       });
     }
@@ -169,7 +171,7 @@ export function defineAdapter(dependencies) {
       const efforts = reasoning(entry)?.values;
       return {
         provider,id,name:custom?.name || displayName(entry.displayName || id),
-        ...(custom?.inputModalities ? {inputModalities:[...custom.inputModalities]} : {}),
+        inputModalities:inputModalities(custom),
         ...(capacity ? {context:{contextWindow:capacity}} : {}),
         ...(efforts?.length ? {reasoning:{efforts:efforts.map(v=>({id:v.value,name:v.displayName ?? v.value}))}} : {}),
       };

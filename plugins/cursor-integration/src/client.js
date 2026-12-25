@@ -21151,14 +21151,13 @@ function mountSettings(ctx) {
                     h4("input", {
                       type: "checkbox",
                       disabled: disabled || type === "text",
-                      checked: type === "text" || row.inputModalities?.includes("image") === true,
+                      checked: type === "text" || (row.inputModalities?.includes("image") ?? true),
                       onChange: (event) => editModel(row.id, { inputModalities: event.target.checked ? ["text", "image"] : ["text"] })
                     }),
                     type === "text" ? "Text" : "Image"
                   )),
                   h4("label", null, h4("input", { type: "checkbox", disabled, checked: row.fast === true, onChange: (event) => editModel(row.id, { fast: event.target.checked }) }), "Fast")
                 ),
-                !row.inputModalities ? h4("small", null, "Image input is not declared, so this model is treated as text only.") : null,
                 h4("div", { className: "ci-inline" }, h4("button", {
                   type: "button",
                   disabled,
