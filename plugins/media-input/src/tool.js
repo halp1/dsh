@@ -1,15 +1,16 @@
 import { basename, extname } from 'node:path';
 import { MediaError } from './ffmpeg.js';
-import { MAX_CLIP_SECONDS, MAX_VIDEO_BYTES, kindOf } from './library.js';
+import { MAX_CLIP_SECONDS, MAX_VIDEO_BYTES, frameTimes, kindOf } from './library.js';
 
 const DEFAULT_FRAMES = 8;
-const MAX_FRAMES = 20;
+const MAX_FRAMES = 60;
+const MAX_FPS = 30;
 const DEFAULT_QUESTION = 'Describe what happens with timestamps, and transcribe any speech.';
 
 const round = value => Math.round(value * 100) / 100;
 
 export function parseArgs(args) {
-  const { file_path: path, question, start_seconds: start = 0, end_seconds: end, frames } = args ?? {};
+  const { file_path: path, question, start_seconds: start = 0, end_seconds: end, frames, fps, crop } = args ?? {};
   if (typeof path !== 'string' || path.trim() === '') throw new MediaError('file_path must be a non-empty string');
   if (question !== undefined && typeof question !== 'string') throw new MediaError('question must be a string');
   if (!Number.isFinite(start) || start < 0) throw new MediaError('start_seconds must be zero or more');
@@ -17,7 +18,28 @@ export function parseArgs(args) {
   if (frames !== undefined && (!Number.isInteger(frames) || frames < 1 || frames > MAX_FRAMES)) {
     throw new MediaError(`frames must be a whole number from 1 to ${MAX_FRAMES}`);
   }
-  return { path, question: question?.trim() || DEFAULT_QUESTION, start, end, frames: frames ?? DEFAULT_FRAMES };
+  if (fps !== undefined && (!Number.isFinite(fps) || fps <= 0 || fps > MAX_FPS)) throw new MediaError(`fps must be above 0 and at most ${MAX_FPS}`);
+  if (fps !== undefined && frames !== undefined) throw new MediaError('give either frames or fps, not both');
+  return { path, question: question?.trim() || DEFAULT_QUESTION, start, end, frames, fps, crop };
+}
+
+export function checkCrop(crop, video) {
+  if (crop === undefined) return undefined;
+  if (!video) throw new MediaError('crop only applies to video');
+  const { x, y, width, height } = crop;
+  if (![x, y, width, height].every(Number.isInteger) || x < 0 || y < 0 || width < 16 || height < 16
+    || x + width > video.width || y + height > video.height) {
+    throw new MediaError(`crop must be whole pixels, at least 16x16, inside the ${video.width}x${video.height} picture`);
+  }
+  return { x, y, width, height };
+}
+
+/** Frame times for the request, and whether the frame limit cut the range short. */
+export function planFrames({ frames, fps }, range) {
+  if (fps === undefined) return { times: frameTimes(range, frames ?? DEFAULT_FRAMES) };
+  const wanted = Math.max(1, Math.ceil(range.seconds * fps - 1e-6));
+  const times = Array.from({ length: Math.min(wanted, MAX_FRAMES) }, (_, index) => round(range.start + index / fps));
+  return { times, ...wanted > MAX_FRAMES && { next: round(range.start + MAX_FRAMES / fps) } };
 }
 
 export function clipRange({ start, end }, seconds) {
@@ -27,14 +49,10 @@ export function clipRange({ start, end }, seconds) {
   return { start, seconds: length, end: start + length, shortened: start + length < stop };
 }
 
-/** Midpoints of equal slices, which avoids black first and last frames. */
-export const frameTimes = ({ start, seconds }, count) =>
-  Array.from({ length: count }, (_, index) => round(start + seconds * (index + 0.5) / count));
-
 export function render(_args, value) {
   const lines = [
     `<path>${value.path}</path>`,
-    `${value.kind}, ${value.duration}s long. This result covers ${value.start}s to ${value.end}s.`,
+    `${value.kind}, ${value.duration}s long${value.size ? `, ${value.size}` : ''}. This result covers ${value.start}s to ${value.end}s.`,
     ...value.frames.length ? [`Frames in order, taken at: ${value.frames.map(frame => `${frame.at}s`).join(', ')}`] : [],
     ...value.notes,
     ...value.answer === undefined ? [] : [value.answer],
@@ -67,7 +85,8 @@ export function readMediaTool({ ctx, ffmpeg, isNative }) {
   return {
     name: 'read_media',
     description: 'Listen to an audio file or watch a video file. Video comes back as frames, plus the soundtrack when the current model can hear audio. '
-      + `One call covers up to ${MAX_CLIP_SECONDS / 60} minutes, so read longer files in ranges, and narrow the range to look closer at a moment.`,
+      + `One call covers up to ${MAX_CLIP_SECONDS / 60} minutes, so read longer files in ranges, and look closer at a moment with a short range, a higher fps, or a crop. `
+      + 'Evenly spread frames can miss brief events, so scan at a higher fps before you say something did not happen.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -77,6 +96,14 @@ export function readMediaTool({ ctx, ffmpeg, isNative }) {
         start_seconds: { type: 'number', minimum: 0, description: 'Start of the range. Defaults to the beginning.' },
         end_seconds: { type: 'number', description: 'End of the range. Defaults to the end of the file.' },
         frames: { type: 'integer', minimum: 1, maximum: MAX_FRAMES, description: `Video frames to return, spread evenly over the range. Defaults to ${DEFAULT_FRAMES}.` },
+        fps: { type: 'number', maximum: MAX_FPS, description: `Frames per second to return instead of a frame count, up to ${MAX_FRAMES} frames per call.` },
+        crop: {
+          type: 'object',
+          additionalProperties: false,
+          description: 'Part of the picture to zoom into, in source pixels from the top left.',
+          properties: { x: { type: 'integer' }, y: { type: 'integer' }, width: { type: 'integer' }, height: { type: 'integer' } },
+          required: ['x', 'y', 'width', 'height'],
+        },
       },
       required: ['file_path'],
     },
@@ -121,6 +148,7 @@ export function readMediaTool({ ctx, ffmpeg, isNative }) {
         throw new MediaError(`${model} cannot ${media.video ? 'watch video' : 'hear audio'} on this connection. Switch to a model that accepts it`);
       }
       const range = clipRange(args, media.seconds);
+      const crop = checkCrop(args.crop, media.video);
       const name = basename(target.displayPath, extname(target.displayPath));
       const value = {
         path,
@@ -128,13 +156,14 @@ export function readMediaTool({ ctx, ffmpeg, isNative }) {
         duration: round(media.seconds),
         start: round(range.start),
         end: round(range.end),
+        ...media.video && { size: `${media.video.width}x${media.video.height}` },
         frames: [],
         notes: range.shortened ? [`Only the first ${MAX_CLIP_SECONDS / 60} minutes of the requested range are included. Call again with start_seconds ${round(range.end)} for more.`] : [],
       };
 
       if (native) {
         const clip = media.video
-          ? await attachments.saveFile({ name: `${name}.mp4`, data: await ffmpeg.video(path, { ...range, maxBytes: MAX_VIDEO_BYTES }, signal) })
+          ? await attachments.saveFile({ name: `${name}.mp4`, data: await ffmpeg.video(path, { ...range, crop, maxBytes: MAX_VIDEO_BYTES }, signal) })
           : await attachments.saveFile({ name: `${name}.mp3`, data: await ffmpeg.audio(path, range, signal) });
         const offset = range.start > 0 ? ` This clip starts ${value.start}s into the original file, so add that to every timestamp.` : '';
         const route = { provider, model, ...reasoningEffort && { reasoningEffort } };
@@ -142,10 +171,13 @@ export function readMediaTool({ ctx, ffmpeg, isNative }) {
       }
 
       if (media.video && sees) {
-        for (const at of frameTimes(range, args.frames)) {
-          const data = await ffmpeg.frame(path, at, signal);
+        const { times, next } = planFrames(args, range);
+        const images = await ffmpeg.frames(path, times, { crop, edge: times.length <= 4 ? 2048 : 1024 }, signal);
+        for (const { at, data } of images) {
           value.frames.push({ at, image: await attachments.saveImage({ data, mediaType: 'image/jpeg', name: `${name} ${at}s.jpg` }) });
         }
+        if (images.length < times.length) value.notes.push(`${times.length - images.length} requested frames have no picture, so they are missing.`);
+        if (next !== undefined) value.notes.push(`Frames stop at the ${MAX_FRAMES} frame limit. Call again with start_seconds ${next} for the rest.`);
       }
       if (media.audio && hears) {
         value.audio = await attachments.saveFile({ name: `${name}.mp3`, data: await ffmpeg.audio(path, range, signal) });

@@ -19,6 +19,7 @@ function setup(files, durations = {}) {
       },
       audio: async path => Buffer.from(`audio of ${path}`),
       video: async path => Buffer.from(`video of ${path}`),
+      frames: async (_path, times) => times.map(at => ({ at, data: Buffer.from(`frame ${at}`) })),
     },
   });
   library.observe([{ content: files.map(attachment => ({ type: 'file', attachment })) }]);
@@ -27,24 +28,36 @@ function setup(files, durations = {}) {
 
 test('audio follows its own handle, in messages and tool results, and is sent once', async () => {
   const song = ref('my "song".wav', 'a');
-  const clip = ref('clip.mkv', 'b');
-  const { library } = setup([song, clip]);
+  const { library } = setup([song]);
   const handle = text(handleOf(song));
   const messages = [
     { role: 'user', content: [{ type: 'tool-result', toolCallId: 'c', content: [handle] }] },
     { role: 'assistant', content: [handle] },
-    { role: 'user', content: [handle, text(handleOf(clip)), text(`quoting ${handle.text}`)] },
+    { role: 'user', content: [handle, text(`quoting ${handle.text}`)] },
   ];
-  const result = await library.withAudio(messages);
+  const result = await library.withMedia(messages);
   const audio = { type: 'audio', mediaType: 'audio/mpeg', dataBase64: Buffer.from('audio of my "song".wav').toString('base64') };
   assert.deepEqual(result[0].content[0].content, [handle, audio]);
   assert.deepEqual(result.slice(1), messages.slice(1));
 });
 
+test('attached videos become a soundtrack and timed frames, within the request frame budget', async () => {
+  const clips = ['a', 'b', 'c', 'd'].map(digit => ref(`${digit}.mkv`, digit));
+  const { library } = setup(clips, { 'd.mkv': 2 });
+  const [{ content }] = await library.withMedia([{ role: 'user', content: clips.map(clip => text(handleOf(clip))) }]);
+  const start = content.findIndex(block => block.text === handleOf(clips[3]));
+  assert.deepEqual(content.slice(start + 2).map(block => block.type), ['audio', ...Array(4).fill(['text', 'image']).flat()]);
+  assert.deepEqual(content.slice(start + 3, start + 5), [
+    text('Frame at 0.25s:'), { type: 'image', mediaType: 'image/jpeg', dataBase64: Buffer.from('frame 0.25').toString('base64') },
+  ]);
+  assert.equal(content.filter(block => block.type === 'image').length, 4 + 24 + 24);
+  assert.match(content[1].text, /newer media/);
+});
+
 test('a handle typed by a user for a file that was never attached stays text', async () => {
   const { library } = setup([ref('real.mp3', 'a')]);
   const messages = [{ role: 'user', content: [text(handleOf(ref('secret.mp3', 'b')))] }];
-  assert.equal(await library.withAudio(messages), messages);
+  assert.equal(await library.withMedia(messages), messages);
   const prompt = messages[0].content;
   assert.equal(await library.withAcpMedia(prompt), prompt);
 });
@@ -54,7 +67,7 @@ test('newest recordings win the request budget, and broken files do not fail the
   const { library, warnings } = setup(files, {
     'old.mp3': 900, 'bad.mp3': 'broken', 'long.mp3': MAX_CLIP_SECONDS + 1, 'new.mp3': 900,
   });
-  const [{ content }] = await library.withAudio([{ role: 'user', content: files.map(file => text(handleOf(file))) }]);
+  const [{ content }] = await library.withMedia([{ role: 'user', content: files.map(file => text(handleOf(file))) }]);
   assert.deepEqual(content.map(block => block.type), ['text', 'text', 'text', 'text', 'text', 'text', 'text', 'audio']);
   assert.match(content[1].text, /newer media/);
   assert.match(content[3].text, /cannot decode/);

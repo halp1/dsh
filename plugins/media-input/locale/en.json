@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Media input",
-    "description": "Lets models hear audio and watch video, from files you attach or files they open with read_media. Gemini through Antigravity gets both natively. GPT-6.3 Astra through ChatGPT gets native audio, with video sent as frames plus the soundtrack. Other image-capable models get video frames only. Needs ffmpeg."
+    "description": "Lets models hear audio and watch video, from files you attach or files they open with read_media. Gemini through Antigravity gets both natively. GPT-6.3 Astra through ChatGPT gets native audio, and sees video as timed frames plus the soundtrack. Other image-capable models get video frames only. Needs ffmpeg."
   }
 }

@@ -29,7 +29,7 @@ export interface ResolvedAudioPart {
 
 /** The `mediaInput` service of dsh-plugin-media-input. */
 export interface MediaInput {
-  withAudio: (messages: readonly TranslatableMessage[]) => Promise<readonly TranslatableMessage[]>
+  withMedia: (messages: readonly TranslatableMessage[]) => Promise<readonly TranslatableMessage[]>
 }
 
 /** Translator input block: a harness block, with images pre-resolved. */

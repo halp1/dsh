@@ -33,6 +33,6 @@ export async function apply(ctx, config = {}) {
     library.observe(options.messages);
     return next();
   });
-  ctx.provide('mediaInput', { withAudio: messages => library.withAudio(messages) });
+  ctx.provide('mediaInput', { withMedia: messages => library.withMedia(messages) });
   ctx.tools.register(readMediaTool({ ctx, ffmpeg, isNative: provider => native && provider === ANTIGRAVITY }));
 }

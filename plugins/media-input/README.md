@@ -6,10 +6,11 @@ text and images, and turns every other attachment into a file path.
 | Route | Attached audio | Attached video | `read_media` |
 | --- | --- | --- | --- |
 | Gemini through `dsh-bundle-antigravity-acp` | native | native | answers from the native clip |
-| ChatGPT models that list audio, such as GPT-6.3 Astra | native | through `read_media` | frames and native audio |
+| ChatGPT models that list audio, such as GPT-6.3 Astra | native | up to 24 frames and native audio | frames and native audio |
 | Other models that accept images, including Cursor and Claude | file path only | through `read_media` | frames only |
 
-`read_media` takes a path, an optional question, a time range, and a frame count.
+`read_media` takes a path, an optional question, a time range, a frame count or
+`fps`, and a `crop` to zoom in. One call returns up to 60 frames.
 
 ## Requirements
 
@@ -33,5 +34,6 @@ text and images, and turns every other attachment into a file path.
 - Gemini accepts 20 MB per file. Larger videos and formats other than MP4 and
   MOV are re-encoded.
 - The ChatGPT subscription backend rejects the `video_read` tool of the OpenAI
-  API, so its video is sampled frames.
+  API, so its video is sampled frames. `fps` and `crop` give the model the same
+  controls. One request holds up to 72 frames from attached videos.
 - The Cursor SDK accepts images only.

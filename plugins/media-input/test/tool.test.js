@@ -69,6 +69,31 @@ test('returned media follows what the model accepts', { skip }, async () => {
   await assert.rejects(run({ ...args, start_seconds: 9, end_seconds: 10 }, { modalities: ['text', 'image'] }), /past the end/);
 });
 
+test('fps and crop return exact moments and regions, and say where to continue', { skip }, async () => {
+  const model = { modalities: ['text', 'image'] };
+  const zoomed = await run({ file_path: video, start_seconds: 1, end_seconds: 1.4, fps: 10, crop: { x: 10, y: 10, width: 64, height: 32 } }, model);
+  assert.deepEqual(zoomed.value.frames.map(frame => frame.at), [1, 1.1, 1.2, 1.3]);
+  const image = join(directory, 'crop.jpg');
+  writeFileSync(image, zoomed.saved[0].data);
+  assert.equal(spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', image]).stdout.toString().trim(), '64,32');
+
+  const cut = await run({ file_path: video, fps: 30 }, model);
+  assert.equal(cut.value.frames.length, 60);
+  assert.match(cut.content[0].text, /start_seconds 2 for the rest/);
+  await assert.rejects(run({ file_path: video, crop: { x: 300, y: 0, width: 64, height: 64 } }, model), /inside the 322x242/);
+  await assert.rejects(run({ file_path: video, fps: 2, frames: 2 }, model), /not both/);
+});
+
+test('sideways recordings and sound that outlasts the picture still give frames', { skip }, async () => {
+  const phone = join(directory, 'phone.mp4');
+  const made = spawnSync('ffmpeg', ['-v', 'error', '-display_rotation', '90', '-i', video, '-f', 'lavfi', '-i', 'sine=d=8',
+    '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', phone]);
+  assert.equal(made.status, 0, made.stderr.toString());
+  assert.deepEqual((await ffmpeg.probe(phone)).video, { width: 242, height: 322 });
+  const { value } = await run({ file_path: phone, frames: 4 }, { modalities: ['text', 'image'] });
+  assert.deepEqual(value.frames.map(frame => frame.at), [1, 3]);
+});
+
 test('providers that take media only in prompts answer from a clip', { skip }, async () => {
   const { asked, saved, content } = await run({ file_path: video, start_seconds: 2, question: 'What is it?' }, { native: true });
   const [{ messages: [message], purpose }] = asked;

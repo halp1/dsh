@@ -1102,7 +1102,7 @@ export class CodexAdapter extends LlmAdapter {
     let messages = await resolveImages(projectCodexMessages(options.messages), this.options.resolveAttachments?.(), signal)
     const media = this.options.resolveMedia?.()
     if (media !== undefined && (await this.resolveOwnModel(options.provider, options.model, account)).inputModalities?.includes('audio') === true) {
-      messages = await media.withAudio(messages)
+      messages = await media.withMedia(messages)
     }
     const fast = this.options.speedFor !== undefined
       && await this.options.speedFor(options.sessionId, options.model)

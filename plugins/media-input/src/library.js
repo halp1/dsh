@@ -12,11 +12,19 @@ export const MAX_VIDEO_BYTES = 19_000_000;
 const MAX_PROMPT_BYTES = 38_000_000;
 const MAX_HANDLES = 4096;
 const MAX_CACHED = 12;
+/** Frames sent for one attached video, and for all of them in one request. */
+const CLIP_FRAMES = 24;
+const REQUEST_FRAMES = 72;
+const CLIP_FPS = 2;
 
 export const kindOf = (name) => {
   const extension = extname(name).toLowerCase();
   return AUDIO.has(extension) ? 'audio' : VIDEO.has(extension) ? 'video' : undefined;
 };
+
+/** Midpoints of equal slices, which avoids black first and last frames. */
+export const frameTimes = ({ start = 0, seconds }, count) =>
+  Array.from({ length: count }, (_, index) => Math.round((start + seconds * (index + 0.5) / count) * 100) / 100);
 
 const digestOf = ref => String(ref.attachmentId).slice('sha256:'.length, 'sha256:'.length + 8);
 const omitted = (ref, reason) => `[${JSON.stringify(ref.name)} was not sent with this request: ${reason} Use read_media on its saved path if you need it.]`;
@@ -78,6 +86,15 @@ export class MediaLibrary {
     if (!path) throw new Error('its saved copy is not available');
     const { seconds, video, audio } = await this.ffmpeg.probe(path);
     if (seconds > MAX_CLIP_SECONDS) return { reason: `it is longer than ${MAX_CLIP_SECONDS / 60} minutes.` };
+    if (kind === 'frames' && video) {
+      const times = frameTimes({ seconds }, Math.min(CLIP_FRAMES, Math.max(1, Math.ceil(seconds * CLIP_FPS))));
+      const frames = await this.ffmpeg.frames(path, times, { edge: 768 });
+      return {
+        seconds,
+        frames: frames.map(({ at, data }) => ({ at, data: data.toString('base64') })),
+        ...audio && { sound: (await this.ffmpeg.audio(path, { seconds })).toString('base64') },
+      };
+    }
     if (kind === 'video' && video) {
       const mediaType = PASSTHROUGH[extname(ref.name).toLowerCase()];
       const data = mediaType && ref.bytes <= MAX_VIDEO_BYTES
@@ -106,13 +123,13 @@ export class MediaLibrary {
   }
 
   /**
-   * For adapters whose model hears audio: follow each attached recording's text
-   * with `{type: 'audio', mediaType, dataBase64}`. Accepts nested tool results.
+   * For adapters whose model hears audio but takes no video file: follow each
+   * attached file's text with its sound, and for video its frames, as
+   * `{type: 'audio' | 'image', mediaType, dataBase64}`. Accepts nested tool results.
    */
-  async withAudio(messages) {
+  async withMedia(messages) {
     const refOf = (block) => {
-      const ref = block.type === 'text' ? this.#handles.get(block.text) : undefined;
-      return ref && kindOf(ref.name) === 'audio' ? ref : undefined;
+      return block.type === 'text' ? this.#handles.get(block.text) : undefined;
     };
     const refs = [];
     const collect = (block) => {
@@ -123,7 +140,8 @@ export class MediaLibrary {
     for (const message of messages) if (eligible(message)) message.content.forEach(collect);
     if (refs.length === 0) return messages;
 
-    const selected = await this.#select(refs, () => 'audio', MAX_CLIP_SECONDS, media => media.seconds);
+    const selected = await this.#select(refs, ref => kindOf(ref.name) === 'video' ? 'frames' : 'audio', 1,
+      media => Math.max(media.seconds / MAX_CLIP_SECONDS, (media.frames?.length ?? 0) / REQUEST_FRAMES));
     const sent = new Set();
     const expand = (block) => {
       if (block.type === 'tool-result') return [{ ...block, content: block.content.flatMap(expand) }];
@@ -131,9 +149,17 @@ export class MediaLibrary {
       if (!ref || sent.has(ref.attachmentId)) return [block];
       sent.add(ref.attachmentId);
       const media = selected.get(ref.attachmentId);
-      return [block, media.reason
-        ? { type: 'text', text: omitted(ref, media.reason) }
-        : { type: 'audio', mediaType: media.mediaType, dataBase64: media.data }];
+      if (media.reason) return [block, { type: 'text', text: omitted(ref, media.reason) }];
+      if (!media.frames) return [block, { type: 'audio', mediaType: media.mediaType, dataBase64: media.data }];
+      return [
+        block,
+        { type: 'text', text: `${JSON.stringify(ref.name)} is ${Math.round(media.seconds * 100) / 100}s long. Its ${media.sound ? 'full soundtrack and ' : ''}${media.frames.length} sampled frames follow. Use read_media on its saved path to see any moment at a higher frame rate or zoomed in.` },
+        ...media.sound ? [{ type: 'audio', mediaType: 'audio/mpeg', dataBase64: media.sound }] : [],
+        ...media.frames.flatMap(({ at, data }) => [
+          { type: 'text', text: `Frame at ${at}s:` },
+          { type: 'image', mediaType: 'image/jpeg', dataBase64: data },
+        ]),
+      ];
     };
     return messages.map(message => eligible(message) ? { ...message, content: message.content.flatMap(expand) } : message);
   }

@@ -9,6 +9,9 @@ const INPUT_GUARD = [
   '-format_whitelist', 'mov,matroska,webm,avi,flv,mpeg,mpegts,asf,mp3,wav,w64,aiff,flac,ogg,aac,caf,amr',
 ];
 const TIMEOUT_MS = 5 * 60_000;
+const PARALLEL_FRAMES = 6;
+
+const cropFilter = crop => crop ? `crop=${crop.width}:${crop.height}:${crop.x}:${crop.y},` : '';
 
 export class MediaError extends Error {
   name = 'MediaError';
@@ -47,7 +50,11 @@ export class Ffmpeg {
     const seconds = [info.format?.duration, ...streams.map(stream => stream.duration)].map(Number).find(value => value > 0);
     if (!video && !audio) throw new MediaError('this file has no audio or video');
     if (!seconds) throw new MediaError('this file does not report a duration');
-    return { seconds, audio, ...video && { video: { width: video.width, height: video.height } } };
+    if (!video) return { seconds, audio };
+    // ffmpeg applies the rotation phones record, so report the size it decodes to.
+    const sideways = (video.side_data_list ?? []).some(data => Math.abs(data.rotation ?? 0) % 180 === 90);
+    const [width, height] = sideways ? [video.height, video.width] : [video.width, video.height];
+    return { seconds, audio, video: { width, height } };
   }
 
   /** Mono MP3, the one format every audio route accepts. */
@@ -58,18 +65,33 @@ export class Ffmpeg {
     ], signal);
   }
 
-  async frame(path, at, signal) {
+  async #frame(path, at, { edge, crop }, signal) {
     const data = await this.#run(this.ffmpegPath, [
       '-v', 'error', '-nostdin', ...INPUT_GUARD, '-ss', String(at), '-i', path, '-frames:v', '1',
-      '-vf', "scale='min(1024,iw)':'min(1024,ih)':force_original_aspect_ratio=decrease",
+      '-vf', `${cropFilter(crop)}scale='min(${edge},iw)':'min(${edge},ih)':force_original_aspect_ratio=decrease`,
       '-q:v', '4', '-c:v', 'mjpeg', '-f', 'image2pipe', 'pipe:1',
     ], signal);
-    if (data.length === 0) throw new MediaError(`no frame could be decoded at ${at.toFixed(2)}s`);
-    return data;
+    return data.length === 0 ? undefined : { at, data };
+  }
+
+  /** JPEG frames as `{at, data}`. Times that do not decode are left out, since sound can outlast the picture. */
+  async frames(path, times, { edge = 1024, crop } = {}, signal) {
+    const frames = [];
+    let failure = new MediaError('no frames could be decoded in this range');
+    for (let index = 0; index < times.length; index += PARALLEL_FRAMES) {
+      frames.push(...await Promise.all(times.slice(index, index + PARALLEL_FRAMES)
+        .map(at => this.#frame(path, at, { edge, crop }, signal).catch((error) => {
+          signal?.throwIfAborted();
+          failure = error;
+        }))));
+    }
+    const decoded = frames.filter(Boolean);
+    if (decoded.length === 0) throw failure;
+    return decoded;
   }
 
   /** MP4 sized to stay below maxBytes. */
-  async video(path, { start = 0, seconds, maxBytes }, signal) {
+  async video(path, { start = 0, seconds, maxBytes, crop }, signal) {
     const directory = await mkdtemp(join(tmpdir(), 'dsh-media-'));
     try {
       const output = join(directory, 'clip.mp4');
@@ -79,7 +101,7 @@ export class Ffmpeg {
       await this.#run(this.ffmpegPath, [
         '-v', 'error', '-nostdin', ...INPUT_GUARD, '-ss', String(start), '-i', path, '-t', String(seconds),
         '-map', '0:v:0', '-map', '0:a:0?',
-        '-vf', `fps=${long ? 4 : 24},scale='min(${edge},iw)':'min(${edge},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2`,
+        '-vf', `${cropFilter(crop)}fps=${long ? 4 : 24},scale='min(${edge},iw)':'min(${edge},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2`,
         '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p',
         '-b:v', String(bitrate), '-maxrate', String(bitrate), '-bufsize', String(bitrate * 2),
         '-c:a', 'aac', '-ac', '1', '-b:a', '48k', '-movflags', '+faststart', output,
