@@ -1,0 +1,10 @@
+# Registers read_media and the mediaInput service. Optional config:
+#
+#   - id: media-input
+#     config:
+#       ffmpegPath: /opt/homebrew/bin/ffmpeg
+#       ffprobePath: /opt/homebrew/bin/ffprobe
+#
+- insert:
+    - id: media-input
+      name: dsh-plugin-media-input

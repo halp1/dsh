@@ -13,6 +13,7 @@ Plugins for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness),
 | [latex](plugins/latex) | none |
 | [lid-pause](plugins/lid-pause) | swiftc |
 | [mcp-discovery](plugins/mcp-discovery) | none |
+| [media-input](plugins/media-input) | none |
 | [mini-window](plugins/mini-window) | tsdown |
 | [notify](plugins/notify) | tsdown |
 | [open-in-editor](plugins/open-in-editor) | none |

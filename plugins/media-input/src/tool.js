@@ -1,0 +1,159 @@
+import { basename, extname } from 'node:path';
+import { MediaError } from './ffmpeg.js';
+import { MAX_CLIP_SECONDS, MAX_VIDEO_BYTES, kindOf } from './library.js';
+
+const DEFAULT_FRAMES = 8;
+const MAX_FRAMES = 20;
+const DEFAULT_QUESTION = 'Describe what happens with timestamps, and transcribe any speech.';
+
+const round = value => Math.round(value * 100) / 100;
+
+export function parseArgs(args) {
+  const { file_path: path, question, start_seconds: start = 0, end_seconds: end, frames } = args ?? {};
+  if (typeof path !== 'string' || path.trim() === '') throw new MediaError('file_path must be a non-empty string');
+  if (question !== undefined && typeof question !== 'string') throw new MediaError('question must be a string');
+  if (!Number.isFinite(start) || start < 0) throw new MediaError('start_seconds must be zero or more');
+  if (end !== undefined && (!Number.isFinite(end) || end <= start)) throw new MediaError('end_seconds must be greater than start_seconds');
+  if (frames !== undefined && (!Number.isInteger(frames) || frames < 1 || frames > MAX_FRAMES)) {
+    throw new MediaError(`frames must be a whole number from 1 to ${MAX_FRAMES}`);
+  }
+  return { path, question: question?.trim() || DEFAULT_QUESTION, start, end, frames: frames ?? DEFAULT_FRAMES };
+}
+
+export function clipRange({ start, end }, seconds) {
+  if (start >= seconds) throw new MediaError(`start_seconds is past the end of this ${round(seconds)}s file`);
+  const stop = Math.min(end ?? seconds, seconds);
+  const length = Math.min(stop - start, MAX_CLIP_SECONDS);
+  return { start, seconds: length, end: start + length, shortened: start + length < stop };
+}
+
+/** Midpoints of equal slices, which avoids black first and last frames. */
+export const frameTimes = ({ start, seconds }, count) =>
+  Array.from({ length: count }, (_, index) => round(start + seconds * (index + 0.5) / count));
+
+export function render(_args, value) {
+  const lines = [
+    `<path>${value.path}</path>`,
+    `${value.kind}, ${value.duration}s long. This result covers ${value.start}s to ${value.end}s.`,
+    ...value.frames.length ? [`Frames in order, taken at: ${value.frames.map(frame => `${frame.at}s`).join(', ')}`] : [],
+    ...value.notes,
+    ...value.answer === undefined ? [] : [value.answer],
+  ];
+  return [
+    { type: 'text', text: lines.join('\n') },
+    ...value.frames.map(frame => ({ type: 'image', attachment: frame.image })),
+    ...value.audio ? [{ type: 'file', attachment: value.audio }] : [],
+  ];
+}
+
+async function ask(llm, route, ref, question, signal) {
+  const answer = [];
+  const stream = llm.stream({
+    ...route,
+    purpose: 'read-media',
+    signal,
+    messages: [{ role: 'user', content: [{ type: 'file', attachment: ref }, { type: 'text', text: question }] }],
+  });
+  for await (const chunk of stream) {
+    if (chunk.type === 'block-end' && chunk.block.type === 'text') answer.push(chunk.block.text);
+    if (chunk.type === 'finish' && chunk.reason.failure) throw new MediaError(chunk.reason.failure.message);
+  }
+  if (answer.length === 0) throw new MediaError('the model returned no answer about this file');
+  return answer.join('\n');
+}
+
+/** @param isNative whether a provider takes media in prompts but not in tool results. */
+export function readMediaTool({ ctx, ffmpeg, isNative }) {
+  return {
+    name: 'read_media',
+    description: 'Listen to an audio file or watch a video file. Video comes back as frames, plus the soundtrack when the current model can hear audio. '
+      + `One call covers up to ${MAX_CLIP_SECONDS / 60} minutes, so read longer files in ranges, and narrow the range to look closer at a moment.`,
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        file_path: { type: 'string', description: 'Path to the audio or video file.' },
+        question: { type: 'string', description: 'What to find out. Some models answer this directly instead of returning the media.' },
+        start_seconds: { type: 'number', minimum: 0, description: 'Start of the range. Defaults to the beginning.' },
+        end_seconds: { type: 'number', description: 'End of the range. Defaults to the end of the file.' },
+        frames: { type: 'integer', minimum: 1, maximum: MAX_FRAMES, description: `Video frames to return, spread evenly over the range. Defaults to ${DEFAULT_FRAMES}.` },
+      },
+      required: ['file_path'],
+    },
+    output: {
+      schema: { type: 'object', additionalProperties: true },
+      render,
+      presentationMeta: (_args, value) => ({ path: value.path }),
+    },
+    timeoutMs: 15 * 60_000,
+    isConcurrencySafe: () => true,
+    presentCall: args => ({
+      card: 'generic',
+      title: `Read media ${args?.file_path ?? ''}`,
+      kind: 'read',
+      ...typeof args?.file_path === 'string' && { locations: [{ path: args.file_path }] },
+    }),
+    async execute(rawArgs, exec) {
+      const args = parseArgs(rawArgs);
+      const { signal } = exec;
+      if (!kindOf(args.path)) throw new MediaError(`${extname(args.path) || 'this file type'} is not a supported audio or video format`);
+
+      const routed = exec.agent?.session.requestHeader()?.config ?? exec.agent?.options;
+      if (!routed?.provider || !routed.model) throw new MediaError('the current model could not be determined');
+      const { provider, model, reasoningEffort } = routed;
+      const llm = ctx.get('llm');
+      const attachments = ctx.get('attachments');
+      const { inputModalities = [] } = await llm.resolveModelInfo(provider, model, signal);
+      const native = isNative(provider);
+      const hears = native || inputModalities.includes('audio');
+      const sees = native || inputModalities.includes('image');
+
+      const cwd = exec.agent && await ctx.get('workingDirectory')?.ensure(exec.agent, signal);
+      const target = await ctx.fs.resolve(args.path, { ...cwd && { cwd }, signal });
+      const info = await ctx.fs.stat(target, signal);
+      if (info?.type !== 'file') throw new MediaError(`cannot read "${target.displayPath}": ${info ? 'not a regular file' : 'not found'}`);
+      // ffmpeg opens the path itself, so let the filesystem policy refuse it first.
+      await ctx.fs.readByteRange(target, { offset: 0, length: 1 }, signal);
+      const path = ctx.fs.processPath(target);
+
+      const media = await ffmpeg.probe(path, signal);
+      if (!hears && !(sees && media.video)) {
+        throw new MediaError(`${model} cannot ${media.video ? 'watch video' : 'hear audio'} on this connection. Switch to a model that accepts it`);
+      }
+      const range = clipRange(args, media.seconds);
+      const name = basename(target.displayPath, extname(target.displayPath));
+      const value = {
+        path,
+        kind: media.video ? 'Video' : 'Audio',
+        duration: round(media.seconds),
+        start: round(range.start),
+        end: round(range.end),
+        frames: [],
+        notes: range.shortened ? [`Only the first ${MAX_CLIP_SECONDS / 60} minutes of the requested range are included. Call again with start_seconds ${round(range.end)} for more.`] : [],
+      };
+
+      if (native) {
+        const clip = media.video
+          ? await attachments.saveFile({ name: `${name}.mp4`, data: await ffmpeg.video(path, { ...range, maxBytes: MAX_VIDEO_BYTES }, signal) })
+          : await attachments.saveFile({ name: `${name}.mp3`, data: await ffmpeg.audio(path, range, signal) });
+        const offset = range.start > 0 ? ` This clip starts ${value.start}s into the original file, so add that to every timestamp.` : '';
+        const route = { provider, model, ...reasoningEffort && { reasoningEffort } };
+        return { ...value, answer: await ask(llm, route, clip, args.question + offset, signal) };
+      }
+
+      if (media.video && sees) {
+        for (const at of frameTimes(range, args.frames)) {
+          const data = await ffmpeg.frame(path, at, signal);
+          value.frames.push({ at, image: await attachments.saveImage({ data, mediaType: 'image/jpeg', name: `${name} ${at}s.jpg` }) });
+        }
+      }
+      if (media.audio && hears) {
+        value.audio = await attachments.saveFile({ name: `${name}.mp3`, data: await ffmpeg.audio(path, range, signal) });
+        value.notes.push('The sound for this range is attached as audio.');
+      } else if (media.audio) {
+        value.notes.push(`The file has sound, but ${model} cannot hear audio on this connection, so nothing about the sound is known.`);
+      }
+      return value;
+    },
+  };
+}
