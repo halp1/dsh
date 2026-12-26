@@ -162,6 +162,9 @@ export function toResponsesInput(
           // An unresolved ImageBlock carries only an attachment reference; the
           // adapter resolves images before translation, so this is skipped.
           break
+        case 'audio':
+          content.push({ type: 'input_audio', audio_url: `data:${block.mediaType};base64,${block.dataBase64}` })
+          break
         default:
           // reasoning's text form is not replayed (encrypted replay rides
           // reasoningFor), unknown blocks.

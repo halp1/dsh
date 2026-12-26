@@ -20,8 +20,20 @@ export interface ResolvedImagePart {
   dataBase64: string
 }
 
+/** An attached recording, inlined by the optional media-input plugin. */
+export interface ResolvedAudioPart {
+  type: 'audio'
+  mediaType: string
+  dataBase64: string
+}
+
+/** The `mediaInput` service of dsh-plugin-media-input. */
+export interface MediaInput {
+  withAudio: (messages: readonly TranslatableMessage[]) => Promise<readonly TranslatableMessage[]>
+}
+
 /** Translator input block: a harness block, with images pre-resolved. */
-export type TranslatableBlock = Exclude<ContentBlock, ToolResultBlock> | ResolvedImagePart | ResolvedToolResultBlock
+export type TranslatableBlock = Exclude<ContentBlock, ToolResultBlock> | ResolvedImagePart | ResolvedAudioPart | ResolvedToolResultBlock
 
 /** Tool results may themselves carry attachment-backed images. */
 export interface ResolvedToolResultBlock extends Omit<ToolResultBlock, 'content'> {
@@ -35,6 +47,9 @@ export interface ResolvedToolResultBlock extends Omit<ToolResultBlock, 'content'
  * image message must not interrupt their tool-call/output pairing.
  */
 export function withToolResultImages(messages: readonly TranslatableMessage[]): TranslatableMessage[] {
+  const isMedia = (part: TranslatableBlock): part is ResolvedImagePart | ResolvedAudioPart =>
+    part.type === 'audio' || (part.type === 'image' && 'dataBase64' in part)
+  const label = (parts: readonly TranslatableBlock[]): string => parts.some(part => part.type === 'audio') ? 'Media' : 'Images'
   const out: TranslatableMessage[] = []
   let images: TranslatableBlock[] = []
   const flush = (): void => {
@@ -45,16 +60,16 @@ export function withToolResultImages(messages: readonly TranslatableMessage[]): 
     if (message.role === 'assistant') flush()
     out.push(message)
     if (message.role === 'tool') {
-      const parts = message.content.filter((part): part is ResolvedImagePart => part.type === 'image' && 'dataBase64' in part)
+      const parts = message.content.filter(isMedia)
       if (parts.length > 0) {
-        images.push({ type: 'text', text: `Images from tool result ${String(message.toolCallId)}:` }, ...parts)
+        images.push({ type: 'text', text: `${label(parts)} from tool result ${String(message.toolCallId)}:` }, ...parts)
       }
     }
     for (const block of message.content) {
       if (block.type !== 'tool-result') continue
-      const parts = block.content.filter((part): part is ResolvedImagePart => part.type === 'image' && 'dataBase64' in part)
+      const parts = block.content.filter(isMedia)
       if (parts.length > 0) {
-        images.push({ type: 'text', text: `Images from tool result ${String(block.toolCallId)}:` }, ...parts)
+        images.push({ type: 'text', text: `${label(parts)} from tool result ${String(block.toolCallId)}:` }, ...parts)
       }
     }
   }

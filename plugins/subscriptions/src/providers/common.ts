@@ -567,7 +567,7 @@ export interface DiscoveredModel {
     defaultEffort?: ReasoningEffortId
   }
   /** Accepted request modalities the endpoint advertised (e.g. Copilot's vision support flag). */
-  inputModalities?: ('text' | 'image')[]
+  inputModalities?: ('text' | 'image' | 'audio')[]
   /** Claude-specific: which extended-thinking wire shape this model accepts. */
   thinkingType?: 'enabled' | 'adaptive'
   /** Codex-specific: the catalog advertises a fast (priority) service tier. */

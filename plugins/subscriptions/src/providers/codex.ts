@@ -22,6 +22,7 @@ import type { ProviderId } from '../auth/store.js'
 import type { PoolAdapter } from './pool.js'
 import type { AttachmentStore } from '@deepseek-ai/dsh-attachment'
 import { resolveImages } from '../translate/resolved.js'
+import type { MediaInput } from '../translate/resolved.js'
 import { streamResponses, toResponsesInput, toResponsesTools } from '../translate/responses.js'
 import type { ResponsesRequestInput } from '../translate/responses.js'
 import {
@@ -488,6 +489,7 @@ interface CodexWireModel {
   default_reasoning_level?: string | null
   service_tiers?: { id?: string; name?: string; description?: string }[]
   additional_speed_tiers?: string[]
+  input_modalities?: string[]
   visibility?: string
   priority?: number
 }
@@ -570,6 +572,7 @@ export async function fetchCodexModels(
         ? { reasoning: { efforts, ...defaultEffort === undefined ? {} : { defaultEffort } } }
         : {},
       ...supportsFastTier(entry) ? { fastTier: true } : {},
+      ...entry.input_modalities?.includes('audio') === true ? { inputModalities: [...CODEX_MODALITIES, 'audio'] } : {},
     }
     discovered.push(model)
   }
@@ -602,6 +605,8 @@ export interface CodexAdapterOptions {
   fetchFn?: FetchFn
   /** Resolve the attachment service per request; absent means image requests fail loudly. */
   resolveAttachments?: () => AttachmentStore | undefined
+  /** Resolve the optional media-input service per request. */
+  resolveMedia?: () => MediaInput | undefined
   /** Durable catalog store seeding capability metadata across restarts. */
   catalogStore?: CatalogPersistence
   onCatalogChanged?: () => void
@@ -846,7 +851,7 @@ export class CodexAdapter extends LlmAdapter {
       id: model.id,
       name: model.name,
       ...model.description === undefined ? {} : { description: model.description },
-      inputModalities: CODEX_MODALITIES,
+      inputModalities: model.inputModalities ?? CODEX_MODALITIES,
       ...model.priority === undefined ? {} : { priority: model.priority },
     } as LlmModelInfo))
   }
@@ -1032,7 +1037,7 @@ export class CodexAdapter extends LlmAdapter {
       id: model,
       name: discovered?.name ?? configured?.name ?? model,
       ...discovered?.description === undefined ? {} : { description: discovered.description },
-      inputModalities: configured?.inputModalities ?? CODEX_MODALITIES,
+      inputModalities: configured?.inputModalities ?? discovered?.inputModalities ?? CODEX_MODALITIES,
       context: { contextWindow: await this.contextWindowFor(model, account) },
       defaultMaxTokens: configured?.maxTokens ?? CODEX_DEFAULT_MAX_TOKENS,
       ...(reasoning === undefined ? {} : { reasoning }),
@@ -1070,11 +1075,11 @@ export class CodexAdapter extends LlmAdapter {
     const watchdog = idleWatchdog(options.signal, this.options.streamIdleTimeoutMs)
     try {
       let session = await this.options.tokens.session(account)
-      let response = await this.request(options, session, watchdog.signal)
+      let response = await this.request(options, session, watchdog.signal, account)
       if (response.status === 401) {
         // One forced refresh + retry on an unexpired-but-rejected token.
         session = await this.options.tokens.session(account, true)
-        response = await this.request(options, session, watchdog.signal)
+        response = await this.request(options, session, watchdog.signal, account)
       }
       if (!response.ok) {
         throw await httpLlmError(response, 'codex API', {
@@ -1093,8 +1098,12 @@ export class CodexAdapter extends LlmAdapter {
     }
   }
 
-  private async request(options: GenerateOptions, session: CodexSession, signal: AbortSignal): Promise<Response> {
-    const messages = await resolveImages(projectCodexMessages(options.messages), this.options.resolveAttachments?.(), signal)
+  private async request(options: GenerateOptions, session: CodexSession, signal: AbortSignal, account?: string): Promise<Response> {
+    let messages = await resolveImages(projectCodexMessages(options.messages), this.options.resolveAttachments?.(), signal)
+    const media = this.options.resolveMedia?.()
+    if (media !== undefined && (await this.resolveOwnModel(options.provider, options.model, account)).inputModalities?.includes('audio') === true) {
+      messages = await media.withAudio(messages)
+    }
     const fast = this.options.speedFor !== undefined
       && await this.options.speedFor(options.sessionId, options.model)
     const body = codexRequestBody(options, toResponsesInput(messages, options.system), fast)

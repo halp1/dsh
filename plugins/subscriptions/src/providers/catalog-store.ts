@@ -102,7 +102,7 @@ function sanitizeModel(value: unknown): DiscoveredModel | undefined {
   const inputModalities = raw.inputModalities
   if (inputModalities !== undefined
     && (!Array.isArray(inputModalities) || inputModalities.length === 0
-      || inputModalities.some(modality => modality !== 'text' && modality !== 'image'))) return undefined
+      || inputModalities.some(modality => modality !== 'text' && modality !== 'image' && modality !== 'audio'))) return undefined
   return {
     id: raw.id,
     name: raw.name,
@@ -116,7 +116,7 @@ function sanitizeModel(value: unknown): DiscoveredModel | undefined {
     ...fastTier === undefined ? {} : { fastTier },
     ...copilotWire === undefined ? {} : { copilotWire: copilotWire as 'chat-completions' | 'responses' },
     ...copilotResponses === undefined ? {} : { copilotResponses },
-    ...inputModalities === undefined ? {} : { inputModalities: [...inputModalities] as ('text' | 'image')[] },
+    ...inputModalities === undefined ? {} : { inputModalities: [...inputModalities] as ('text' | 'image' | 'audio')[] },
   }
 }
 

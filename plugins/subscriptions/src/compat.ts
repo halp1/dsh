@@ -16,6 +16,12 @@
 import * as llm from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, Message as HostMessage } from '@deepseek-ai/dsh-llm'
 
+declare module '@deepseek-ai/dsh-llm' {
+  interface ModelModalityMap {
+    audio: 'audio'
+  }
+}
+
 /** Tool-result blocks used by older hosts and imported histories. */
 export interface LegacyToolResultBlock {
   type: 'tool-result'

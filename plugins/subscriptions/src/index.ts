@@ -7,6 +7,7 @@
  * @module dsh-plugin-subscriptions
  */
 
+import type { MediaInput } from './translate/resolved.js'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { errorChain } from '@deepseek-ai/dsh-llm'
@@ -927,6 +928,7 @@ export function apply(ctx: Context, config: Config): void {
           discovery: !overridden.has('codex'),
           onWarn,
           resolveAttachments,
+          resolveMedia: () => ctx.get('mediaInput') as MediaInput | undefined,
           // Durable catalog: capability metadata (reasoning efforts) survives
           // restarts, so a resumed session's selected effort keeps resolving.
           catalogStore: catalogStore('codex'),
