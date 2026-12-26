@@ -1,5 +1,7 @@
 # dsh-visualize
 
+> Fork of [Nagi-ovo/dsh-visualize](https://github.com/Nagi-ovo/dsh-visualize) 0.1.11. Cards are placed inside the reply and never scroll on their own.
+
 ![dsh-visualize](assets/social-preview.jpg)
 
 <p align="center">
@@ -33,11 +35,11 @@ dsh plugin --profile web add @nagi-ovo/dsh-visualize
 
 GitHub also works: `dsh plugin --profile web add github:Nagi-ovo/dsh-visualize`. Run `dsh --profile web --dump-config` to confirm that the plugin is present in the final configuration. For local development, clone the repository and run `dsh plugin --profile web add .` from its root; committed build output means no separate build step is required. Users of the community [plugin-registry](https://github.com/dsh-external/plugin-registry) can also install it from Settings → Plugins.
 
-Compatible with DSH 0.1.1-rc.2 through 0.3.0-alpha.1.
+Requires DSH 0.2.2-rc.2 or later.
 
 ## Use it
 
-Tell the model what you want to explore, for example, “make an adjustable visualization of a sorting algorithm.” The model calls `visualize` with the whole HTML fragment as its `fragment` argument (plus an optional `title` and `mode`), and the card starts rendering while the model is still writing it. Side-by-side comparisons can use `mode: "wide"`. To correct a card it already drew, the model calls `action: "update"` with the card's `path` and one exact `old_str` → `new_str` replacement instead of resending the markup; `path` is only used by `update`.
+Tell the model what you want to explore, for example, “make an adjustable visualization of a sorting algorithm.” The model calls `visualize` with the whole HTML fragment as its `fragment` argument (plus an optional `title` and `mode`), and a preview renders above the composer while the model is still writing it. Side-by-side comparisons can use `mode: "wide"`. To correct a card it already drew, the model calls `action: "update"` with the card's `path` and one exact `old_str` → `new_str` replacement instead of resending the markup; `path` is only used by `update`.
 
 When the thing to build is bigger than a chat card, such as a dashboard with filters, a multi-view tool, a full-screen simulation, or a complete desktop mockup, the model builds a standalone page with `mode: "page"`. The conversation shows a launcher card with the title, a one-line description (the `summary` argument), a live thumbnail of the page, and an **Open page** button that opens the page full-size in a new tab. If the browser blocks the tab, **Show here** displays the page in the conversation instead. After an `update`, a tab you already opened keeps the old version; click **Open page** again to see the change.
 
@@ -47,7 +49,15 @@ A copy of each card's fragment is saved to `~/.dsh/visualize/sessions/<session i
 
 Cards can show images they could not load on their own: a figure the agent just saved in the workspace (a matplotlib PNG, a paper figure) or any public web image. The model writes `<img data-viz-src="figs/loss.png">` or `<img data-viz-src="https://…">`, and when the call runs the plugin reads the file or downloads the image, checks that it really is a PNG, JPEG, GIF, WebP, or SVG (at most 5 MB each, 12 MB and 16 images per card), and stores it next to the card under `~/.dsh/visualize/sessions/<session id>/images/`. The card fetches it from there when it renders, so neither the model's context nor the session log carries the image bytes; the log only records a short reference per image. An image that fails shows a placeholder box with its alt text, the rest of the card still renders, and the tool result tells the model which image failed and why so it can fix the path. Patching a card reuses downloaded images and reads workspace files again, so a regenerated figure shows up after the next patch. This needs DSH 0.1.7 or later; on older versions the card shows placeholders and the result says why.
 
-By default DSH folds a finished turn's tool process. While it does, the turn's cards also appear under the final answer, so you see them without opening the process; with Work details set to Verbose they stay in place only.
+The model places each card in its reply with a short fenced block that the tool result hands it:
+
+````markdown
+```visualize
+sorting-steps-1a2b3c4d.whale.html
+```
+````
+
+The card renders at that spot, between the paragraphs it belongs to, and the tool process keeps only a one-line row. A card the reply leaves out appears under it. Inline and wide cards show at their full height, so only the conversation scrolls.
 
 Cards can hand something back to the conversation. When you click a button in a quiz, a choice, or a form, the card puts a sentence such as "I picked B — explain why A is wrong" into the composer. Nothing is sent for you: edit it and send it, or don't. Changing your pick replaces the sentence the card wrote before; if the composer holds anything you typed or edited, the card leaves it alone and shows a notice instead. This needs DSH 0.1.7 or later and does not work in a card opened in a new window, where the card hides those buttons.
 

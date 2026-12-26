@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 
 /**
- * A card still streaming has no persisted meta, so its style comes from the
+ * A nested call logs no persisted meta, so its card's style comes from the
  * page: the node half writes the configured style into every page the web
- * server renders (style.spec.ts), and the browser half renders live cards in
- * it. Without that value it falls back to the last card created on the page —
- * never to an update, which keeps its card's original style.
+ * server renders (style.spec.ts). Without that value it falls back to the last
+ * card created on the page, never to an update, which keeps its card's
+ * original style.
  */
 
 import { act } from 'react'
@@ -25,7 +25,7 @@ function render(block: unknown): string {
   return container.querySelector('iframe')?.getAttribute('srcdoc') ?? ''
 }
 
-const running = { argsRaw: JSON.stringify({ fragment: FRAGMENT }) }
+const nested = { kind: 'result', isError: false, content: [], call: { argsRaw: JSON.stringify({ fragment: FRAGMENT }) } }
 
 /** A settled call with persisted meta in `style`. */
 function settled(style: StyleId, args: Record<string, unknown>) {
@@ -51,17 +51,17 @@ describe('live card style', () => {
     delete (globalThis as Record<string, unknown>)[PAGE_CONFIG_GLOBAL]
   })
 
-  it('renders a streaming card in the style the node half configured for the page', () => {
+  it('renders a nested card in the style the node half configured for the page', () => {
     // A finished card in another style must not decide the next one.
     render(settled('paper', { fragment: FRAGMENT }))
     ;(globalThis as Record<string, unknown>)[PAGE_CONFIG_GLOBAL] = { style: 'sketch' }
-    expect(inStyle(render(running), 'sketch')).toBe(true)
+    expect(inStyle(render(nested), 'sketch')).toBe(true)
   })
 
   it('falls back to the last created card, not to an update of an older one', () => {
     render(settled('editorial', { fragment: FRAGMENT }))
     render(settled('paper', { action: 'update', path: 'p.paper.html', title: 'Lab', old_str: 'a', new_str: 'b' }))
-    const doc = render(running)
+    const doc = render(nested)
     expect(inStyle(doc, 'editorial')).toBe(true)
     expect(inStyle(doc, 'paper')).toBe(false)
   })

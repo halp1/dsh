@@ -1,6 +1,8 @@
 /**
- * The `visualize` toolview: renders the persisted fragment from the call's
- * durable meta inside `<iframe sandbox="allow-scripts">` with the frame's own
+ * The visualization card, and the `visualize` toolview. The toolview is a
+ * single line, since the card itself belongs in the reply (ReplyCard.tsx) or
+ * under it (TurnCards.tsx). A card renders the persisted fragment from the
+ * call's durable meta inside `<iframe sandbox="allow-scripts">` with the frame's own
  * CSP. Replay-stable by construction — everything drawn derives from the
  * logged call slice, never from the fragment file.
  *
@@ -13,7 +15,8 @@
  *
  * Height: a sandboxed frame's document is unreachable from the parent, so the
  * frame posts its scroll height (tagged with this call's id) and the card
- * sizes the iframe, capped per mode with internal scrolling past the cap.
+ * sizes the iframe to it. Only a page shown in the conversation is capped and
+ * scrolls inside, because it is laid out for a browser viewport.
  *
  * Open in new window: the header's icon button reopens the same frame
  * document full-size in its own tab, wrapped in a script-free page whose only
@@ -41,7 +44,7 @@
  * the saved state but save nothing; the streaming preview has none.
  */
 
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react'
 import type { ToolCallViewProps } from '@deepseek-ai/dsh-client-ui-tool/client'
 import { visualizeMetaFrom, visualizeMetaFromArgs, type VisualizeMeta } from '../fragment.ts'
 import { buildFrameDoc, HEIGHT_MESSAGE_TYPE, type FrameVariant } from '../shell.ts'
@@ -51,11 +54,9 @@ import { resolveTheme } from './theme.ts'
 import { liveStyle, noteSettledStyle } from './style.ts'
 import { useCardImages } from './images.ts'
 import { cardStateKey, cardStates, readStateMessage } from './card-state.ts'
-import { useReportShown } from './shown-cards.ts'
 
-/** Iframe height bounds; content beyond the cap scrolls inside the frame. */
 const MIN_HEIGHT = 48
-const HEIGHT_CAP: Record<VisualizeMeta['mode'], number> = { inline: 800, wide: 1200, page: 800 }
+const PAGE_MAX_HEIGHT = 800
 
 const headerStyle: CSSProperties = {
   display: 'flex',
@@ -250,10 +251,12 @@ interface FrameStateUse {
  * @param variant - surface the document lays out for.
  * @param promptable - whether the frame's `dshViz.prompt` is relayed.
  * @param state - the card's saved-state key, when it has one.
+ * @param fitContent - whether the frame grows to its content instead of scrolling.
  * @returns the srcdoc string and its scheme, for the iframe's own `color-scheme`.
  */
 function useFrameDoc(
   meta: VisualizeMeta, reportToken: string, variant: FrameVariant, promptable = false, state?: FrameStateUse,
+  fitContent = false,
 ): FrameDoc {
   const themeTick = useThemeTick()
   // Re-resolved as often as before (each new meta, each theme tick); themeTick
@@ -272,10 +275,10 @@ function useFrameDoc(
   return useMemo(() => {
     const doc = buildFrameDoc({
       fragment: meta.fragment, title: meta.title, themeVars: theme.themeVars, colorScheme: theme.colorScheme,
-      reportToken, variant, style: meta.style, promptable, savedState, savesState,
+      reportToken, variant, style: meta.style, promptable, savedState, savesState, fitContent,
     })
     return { doc, colorScheme: theme.colorScheme }
-  }, [meta, reportToken, variant, promptable, theme, savedState, savesState])
+  }, [meta, reportToken, variant, promptable, theme, savedState, savesState, fitContent])
 }
 
 /**
@@ -337,7 +340,7 @@ interface FrameProps {
   stateKey?: string | undefined
 }
 
-/** The sandboxed frame, sized to its content's reported height up to the mode's cap. */
+/** The sandboxed frame, sized to its content's reported height. */
 function SizedFrame({ meta, callId, prompt, stateKey }: FrameProps) {
   const [height, setHeight] = useState(MIN_HEIGHT)
   const frameRef = useRef<HTMLIFrameElement | null>(null)
@@ -350,13 +353,15 @@ function SizedFrame({ meta, callId, prompt, stateKey }: FrameProps) {
       const report = data as { type?: unknown; token?: unknown; height?: unknown }
       if (report.type !== HEIGHT_MESSAGE_TYPE || report.token !== callId) return
       if (typeof report.height !== 'number' || !Number.isFinite(report.height)) return
-      setHeight(Math.max(MIN_HEIGHT, Math.min(Math.ceil(report.height), HEIGHT_CAP[meta.mode])))
+      const next = Math.max(MIN_HEIGHT, Math.ceil(report.height))
+      setHeight(meta.mode === 'page' ? Math.min(next, PAGE_MAX_HEIGHT) : next)
     }
     addEventListener('message', onMessage)
     return () => removeEventListener('message', onMessage)
   }, [callId, meta.mode])
   const { doc, colorScheme } = useFrameDoc(
     meta, callId, variantOf(meta), prompt !== undefined, stateKey === undefined ? undefined : { key: stateKey, saves: true },
+    meta.mode !== 'page',
   )
   return (
     <iframe
@@ -568,47 +573,40 @@ function PageLauncher({ meta, callId, prompt, stateKey }: FrameProps) {
   )
 }
 
-/**
- * Keyed toolview for the `visualize` tool. Running calls and malformed or
- * failed results stay quiet single lines; a well-formed persisted meta — or
- * the fragment in the call's own arguments for nested dispatches — mounts
- * the frame. Only a settled card relays prompts.
- */
-export function VisualizeCard({ callId, block, visualizePrompt, visualizeSession }: ToolCallViewProps & VisualizePromptInjected) {
-  // dsh 0.1.7 adds a preparing phase whose block carries no arguments yet.
-  const argsRaw = 'kind' in block ? block.call?.argsRaw : 'argsRaw' in block ? block.argsRaw : undefined
-  if (!('kind' in block)) {
-    const live = visualizeMetaFromArgs(argsRaw)
-    if (live !== undefined) return <Frame meta={{ ...live, style: liveStyle() }} callId={callId} />
-    return <div style={headerStyle}>Visualize · rendering…</div>
-  }
-  if (block.isError) {
-    return <div style={headerStyle}>Visualize · {firstResultLine(block.content)}</div>
-  }
-  const persisted = visualizeMetaFrom(block.meta)
-  if (persisted !== undefined) noteSettledStyle(persisted.style, argsRaw)
-  const fromArgs = persisted === undefined ? visualizeMetaFromArgs(argsRaw) : undefined
-  const meta = persisted ?? (fromArgs === undefined ? undefined : { ...fromArgs, style: liveStyle() })
-  if (meta === undefined) {
-    // A settled call without either the descriptor or a parseable fragment:
-    // show the durable result text instead of guessing at markup.
-    return <div style={headerStyle}>{firstResultLine(block.content)}</div>
-  }
+/** The tool's one-line row, also used where a card cannot be shown. */
+export function ToolLine({ detail }: { detail: string }) {
   return (
-    <ShownBox callId={callId}>
-      <Frame meta={meta} callId={callId} prompt={visualizePrompt} stateKey={cardStateKey(visualizeSession, meta.path, callId)} />
-    </ShownBox>
+    <div style={headerStyle}>
+      <span style={titleStyle}>Visualize</span>
+      <span style={pathStyle}>{detail}</span>
+    </div>
   )
 }
 
 /**
- * A settled toolview card's outer box, reporting whether a reader can see it
- * so the turn tail does not show the same card twice.
+ * Keyed toolview for the `visualize` tool: one line per call. A nested
+ * dispatch (`run_code`) logs no meta, so no reply can place its card, and it
+ * renders here from the call's own arguments.
  */
-function ShownBox({ callId, children }: { callId: string; children: ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null)
-  useReportShown(ref, callId)
-  return <div ref={ref} style={{ minWidth: 0 }}>{children}</div>
+export function VisualizeCard({ callId, block, visualizePrompt, visualizeSession }: ToolCallViewProps & VisualizePromptInjected) {
+  if (!('kind' in block)) return <ToolLine detail="rendering…" />
+  if (block.isError) return <ToolLine detail={firstResultLine(block.content)} />
+  const argsRaw = block.call?.argsRaw
+  const persisted = visualizeMetaFrom(block.meta)
+  if (persisted !== undefined) {
+    noteSettledStyle(persisted.style, argsRaw)
+    return <ToolLine detail={persisted.title} />
+  }
+  const nested = visualizeMetaFromArgs(argsRaw)
+  if (nested === undefined) return <ToolLine detail={firstResultLine(block.content)} />
+  return (
+    <Frame
+      meta={{ ...nested, style: liveStyle() }}
+      callId={callId}
+      prompt={visualizePrompt}
+      stateKey={cardStateKey(visualizeSession, nested.path, callId)}
+    />
+  )
 }
 
 /** Props a slot registration injects so cards can reach their session. */

@@ -1,9 +1,9 @@
 /**
- * dsh-visualize, browser half: the settled visualization card under the
- * `visualize` key of the atomic toolview hole, the streaming preview in the
- * composer's input dock, and — on hosts that fold finished turns — the turn's
- * cards again under its final answer. Clients without this half degrade to
- * the tool's generic result text by the documented toolview fallback.
+ * dsh-visualize, browser half: the card a reply places with a `visualize`
+ * fence, the turn's remaining cards under its reply, the one-line tool row,
+ * and the streaming preview in the composer's input dock. Clients without this
+ * half degrade to the tool's generic result text by the documented toolview
+ * fallback.
  */
 
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
@@ -16,8 +16,9 @@ import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { ConversationNodeDefinition } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { sessionInjection, VisualizeCard } from './VisualizeCard.tsx'
 import { StreamingPreview, streamDefinition } from './StreamingPreview.tsx'
-import { foldingSource, type FoldingHost } from './folding.ts'
-import { selectTurnCards, turnCardsDefinition, TurnCards } from './TurnCards.tsx'
+import { EMBED_LANG } from '../embed.ts'
+import { FENCE_SLOT, ReplyCard } from './ReplyCard.tsx'
+import { turnCardsDefinition, TurnCards } from './TurnCards.tsx'
 import { registerSettingsSection } from './settings.tsx'
 import { promptSinkFor } from './prompt-bridge.ts'
 
@@ -30,44 +31,26 @@ interface ConversationEvents {
   register(definition: ConversationNodeDefinition): () => void
 }
 
+/** The slot registry for a slot the pinned types do not declare ({@link FENCE_SLOT}). */
+interface UntypedSlots {
+  inject(name: string, install: () => () => void): void
+  register(options: Record<string, unknown>, component: unknown): () => void
+}
+
 /**
  * Look up the Conversation event registry without declaring the service, so
  * hosts that predate it still load the plugin.
  * @param host - client context.
  * @returns the registry, or undefined on dsh 0.1.1.
  */
-function conversationEvents(host: FoldingHost): ConversationEvents | undefined {
+function conversationEvents(host: { get(name: string): unknown }): ConversationEvents | undefined {
   const service = host.get('uiConversation') as { events?: Partial<ConversationEvents> } | undefined
   return typeof service?.events?.register === 'function' ? service.events as ConversationEvents : undefined
 }
 
 /**
- * Turn-tail registration valid on both slot shapes the host has shipped: dsh
- * 0.1.5 and earlier declare a chain (register requires `select`, orders by
- * `priority`), 0.1.6 onward a list (register requires `id`, orders by
- * `order`). Each register validates only its own kind's field. The cards sit
- * after the host's deliverables and before other plugins' low-rank entries.
- * @param host - client context, for the folding preference.
- * @returns the register options.
- */
-function turnTailOptions(host: FoldingHost) {
-  const folds = foldingSource(host)
-  return {
-    name: 'conversation.chat.turnTail',
-    id: 'dsh-visualize-cards',
-    order: 100,
-    priority: 100,
-    select: selectTurnCards,
-    inject: (sessionId: unknown) => ({
-      hooks: { visualizeFolds: folds },
-      ...sessionInjection(promptSinkFor(host, sessionId), sessionId),
-    }),
-  } as const
-}
-
-/**
  * Register the keyed toolview, the dock preview with its stream Definition,
- * the turn-tail cards, and the settings page. Waiting on each hole's declaration mirrors the
+ * the reply and turn-tail cards, and the settings page. Waiting on each hole's declaration mirrors the
  * official registrants: entry application order is loader-driven, and a
  * direct register racing the declaration fails boot.
  * @param ctx - client root context.
@@ -76,13 +59,15 @@ export function apply(ctx: ClientContext): void {
   // A session-scope registration's inject receives the session id; the sink
   // it builds lets a settled card put `dshViz.prompt` text into the composer,
   // and the id keys the card's saved state.
+  const inject = (sessionId: unknown) => sessionInjection(promptSinkFor(ctx, sessionId), sessionId)
   ctx.slots.inject('tool.call.toolview', () => ctx.slots.register(
-    {
-      name: 'tool.call.toolview',
-      key: 'visualize',
-      inject: (sessionId: unknown) => sessionInjection(promptSinkFor(ctx, sessionId), sessionId),
-    },
+    { name: 'tool.call.toolview', key: 'visualize', inject },
     VisualizeCard,
+  ))
+  const slots = ctx.slots as unknown as UntypedSlots
+  slots.inject(FENCE_SLOT, () => slots.register(
+    { name: FENCE_SLOT, key: EMBED_LANG, id: 'dsh-visualize-reply', inject },
+    ReplyCard,
   ))
   // The dock reads the argument stream from Turn data the stream Definition
   // folds; without the registry (dsh 0.1.1) it reads the session partial. The
@@ -101,7 +86,11 @@ export function apply(ctx: ClientContext): void {
     const events = conversationEvents(ctx)
     if (events === undefined) return () => undefined
     const disposeDefinition = events.register(turnCardsDefinition as ConversationNodeDefinition)
-    const disposeTail = ctx.slots.register(turnTailOptions(ctx), TurnCards)
+    const disposeTail = ctx.slots.register(
+      // After the host's deliverables, before other plugins' low-rank entries.
+      { name: 'conversation.chat.turnTail', id: 'dsh-visualize-cards', order: 100, inject },
+      TurnCards,
+    )
     return () => {
       disposeTail()
       disposeDefinition()

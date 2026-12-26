@@ -1,30 +1,21 @@
 /**
- * A turn's settled visualizations, shown again under its final answer.
- *
- * From dsh 0.1.2 the Web chat folds a finished turn's process — every tool
- * row, visualize cards included — behind its duration summary whenever the
- * reader's work-details mode folds (the default). A visualization is the
- * turn's output rather than its process, so this re-shows the turn's cards on
- * the turn tail, the seat the host's own deliverables use for the same
- * reason. The toolview card stays inside the fold as the call's own record;
- * while a reader has that fold open, the tail skips the card (`shown-cards.ts`).
- *
- * The cards come from a state-only Conversation Definition that collects each
- * successful `visualize` result's persisted meta per turn; nothing here reads
- * the session log directly or imports host runtime code.
+ * A turn's settled visualizations. The Conversation Definition collects them
+ * for the reply's `visualize` fences (ReplyCard.tsx), and the turn tail shows
+ * any the reply left out, so a card is never only reachable through the folded
+ * tool process.
  */
 
 import type { CSSProperties } from 'react'
 import type {
   ConversationLocationData, ConversationNodeDefinition, TurnLocation,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type { HostObservable, InjectFace, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 // Type-only: pulls the `conversation.chat.turnTail` SlotMap declaration.
 import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
+import { cardRef, embeddedRefs } from '../embed.ts'
 import { visualizeMetaFrom, type VisualizeMeta } from '../fragment.ts'
 import { Frame, type VisualizePromptInjected } from './VisualizeCard.tsx'
 import { cardStateKey } from './card-state.ts'
-import { isShownInToolview, useShownToolviewVersion } from './shown-cards.ts'
 
 /** Definition kind and Turn data key; namespaced by package to stay unique. */
 export const TURN_CARDS_KEY = 'dsh-visualize'
@@ -32,13 +23,14 @@ export const TURN_CARDS_KEY = 'dsh-visualize'
 /** One settled card, keyed by the call that produced it. */
 export interface TurnCard {
   readonly callId: string
-  readonly seq: number
   readonly meta: VisualizeMeta
 }
 
 /** Per-turn value published on the Turn Location. */
 export interface VisualizeTurnData {
   readonly cards: readonly TurnCard[]
+  /** Names of the cards the turn's latest text message places itself. */
+  readonly embedded: readonly string[]
 }
 
 declare module '@deepseek-ai/dsh-client-ui-conversation/client' {
@@ -59,6 +51,14 @@ interface ToolResultData {
   readonly message: { readonly isError?: boolean; readonly source: { readonly callId: unknown } }
 }
 
+/** The slice of an `assistant/message` event this Definition reads. */
+interface AssistantMessageData {
+  readonly turn: number
+  readonly message: { readonly content: readonly { readonly type: string; readonly text?: string }[] }
+}
+
+type TurnEvent = Parameters<ConversationNodeDefinition['match']>[0]
+
 /**
  * Accept a successful root `visualize` result. The persisted meta names its
  * own kind, so no call-to-name bookkeeping is needed.
@@ -67,6 +67,10 @@ interface ToolResultData {
  */
 function resultMeta(data: ToolResultData): VisualizeMeta | undefined {
   return data.message.isError === true ? undefined : visualizeMetaFrom(data.meta)
+}
+
+function messageText(data: AssistantMessageData): string {
+  return data.message.content.map(block => block.type === 'text' ? block.text ?? '' : '').join('\n')
 }
 
 /**
@@ -85,61 +89,52 @@ export function foldCard(cards: readonly TurnCard[], card: TurnCard): readonly T
   return cards.map((existing, at) => at === index ? card : existing)
 }
 
-/** Turn-local visualize accumulator; it publishes Turn data and no view Node. */
+function reduceTurn(state: TurnCardsState, event: TurnEvent): TurnCardsState {
+  if (event.type === 'assistant/message') {
+    const text = messageText(event.data as AssistantMessageData)
+    // Earlier text folds away with the tool process; only the last counts as the reply.
+    return text.trim() === '' ? state : { ...state, embedded: embeddedRefs(text) }
+  }
+  if (event.type !== 'tool/result') return state
+  const data = event.data as ToolResultData
+  const meta = resultMeta(data)
+  if (meta === undefined) return state
+  const cards = foldCard(state.cards, { callId: String(data.message.source.callId), meta })
+  return cards === state.cards ? state : { ...state, cards }
+}
+
+/**
+ * Turn-local visualize accumulator; it publishes Turn data and no view Node.
+ * Every match can start it, since a loaded history window may begin mid-turn.
+ */
 export const turnCardsDefinition: ConversationNodeDefinition<TurnCardsState> = {
   kind: TURN_CARDS_KEY,
   match: (event) => {
-    if (event.type === 'turn/start') return { id: String(event.data.turn), role: 'start' }
-    if (event.type !== 'tool/result') return null
-    const data = event.data as ToolResultData
-    return resultMeta(data) === undefined ? null : { id: String(data.turn), role: 'update' }
+    const relevant = event.type === 'turn/start' || event.type === 'assistant/message'
+      || (event.type === 'tool/result' && resultMeta(event.data as ToolResultData) !== undefined)
+    return relevant ? { id: String((event.data as { turn: number }).turn), role: 'start' } : null
   },
-  start: (_context, match) => {
-    if (match.event.type !== 'turn/start') throw new Error('dsh-visualize: turn cards start requires turn/start')
-    return { turn: match.event.data.turn, cards: [] }
-  },
-  update: (context, match) => {
-    if (match.event.type !== 'tool/result') return context.state
-    const data = match.event.data as ToolResultData
-    const meta = resultMeta(data)
-    if (meta === undefined) return context.state
-    const cards = foldCard(context.state.cards, { callId: String(data.message.source.callId), seq: match.event.seq, meta })
-    return cards === context.state.cards ? context.state : { ...context.state, cards }
-  },
+  start: (_context, match) =>
+    reduceTurn({ turn: (match.event.data as { turn: number }).turn, cards: [], embedded: [] }, match.event),
+  update: (context, match) => reduceTurn(context.state, match.event),
   buildLocationData: (context, scope, previous) => {
     if (scope !== 'turn' || context.state === undefined) return null
-    const { turn, cards } = context.state
+    const { turn, cards, embedded } = context.state
     if (previous?.kind === 'turn' && previous.turn === turn && previous.key === TURN_CARDS_KEY
-      && previous.value.cards === cards) return previous
-    return { kind: 'turn', turn, key: TURN_CARDS_KEY, value: { cards } } satisfies ConversationLocationData
+      && previous.value.cards === cards && previous.value.embedded === embedded) return previous
+    return { kind: 'turn', turn, key: TURN_CARDS_KEY, value: { cards, embedded } } satisfies ConversationLocationData
   },
 }
 
 /**
- * The cards settled before the turn's closing reply.
- * @param turn - the closing turn; older hosts may omit its data store.
- * @param seq - the closing assistant message's sequence number.
- * @returns the cards to show, possibly empty.
+ * The turn's cards its reply does not place.
+ * @param turn - the finished turn.
+ * @returns the cards to show under the reply, possibly empty.
  */
-export function cardsBefore(turn: TurnLocation | undefined, seq: number): readonly TurnCard[] {
-  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- older hosts lack the data store
-  const cards = turn?.data?.get(TURN_CARDS_KEY)?.cards ?? []
-  return cards.filter(card => card.seq < seq)
+export function unplacedCards(turn: TurnLocation): readonly TurnCard[] {
+  const data = turn.data.get(TURN_CARDS_KEY)
+  return data?.cards.filter(card => !data.embedded.includes(cardRef(card.meta.path))) ?? []
 }
-
-/**
- * Chain selector for dsh 0.1.5 and earlier, whose turn tail elects one entry.
- * @param owner - the turn-tail owner currency.
- * @returns the cards as the match, or null to decline this turn.
- */
-export function selectTurnCards(owner: { turn?: TurnLocation; seq: number }): readonly TurnCard[] | null {
-  const cards = cardsBefore(owner.turn, owner.seq)
-  return cards.length === 0 ? null : cards
-}
-
-/** Folding observable injected by the registration. */
-export type TurnCardsInjected = InjectFace<{ readonly hooks: { readonly visualizeFolds: HostObservable<boolean> } }>
-  & VisualizePromptInjected
 
 /** A grid track sized `minmax(0, 1fr)`: an `auto` track would grow to a card's min-content. */
 const listStyle: CSSProperties = {
@@ -150,25 +145,13 @@ const listStyle: CSSProperties = {
   minWidth: 0,
 }
 
-/**
- * Turn-tail entry. A list turn tail mounts it on every turn, so it declines
- * turns without cards itself, and it stays empty whenever the host is not
- * folding — the toolview card is then already in view.
- * @param props - turn owner props plus the injected folding selector.
- * @returns the turn's cards, or null.
- */
-export function TurnCards({ turn, seq, useVisualizeFolds, visualizePrompt, visualizeSession }: PropsRuntime<'conversation.chat.turnTail'> & TurnCardsInjected) {
-  const folds = useVisualizeFolds(value => value)
-  useShownToolviewVersion()
-  // A card whose toolview copy is on screen (an opened fold) is skipped.
-  const cards = cardsBefore(turn, seq).filter(card => !isShownInToolview(card.callId))
-  if (!folds || cards.length === 0) return null
+/** Turn-tail entry, mounted on every finished turn. */
+export function TurnCards({ turn, visualizePrompt, visualizeSession }: PropsRuntime<'conversation.chat.turnTail'> & VisualizePromptInjected) {
+  const cards = unplacedCards(turn)
+  if (cards.length === 0) return null
   return (
     <div style={listStyle}>
       {cards.map(card => (
-        // A distinct height token: the toolview frame for the same call may be
-        // mounted too (an opened fold) and reports under the bare call id. Both
-        // share the card's saved state.
         <Frame
           key={card.callId}
           meta={card.meta}

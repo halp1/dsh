@@ -132,7 +132,7 @@ describe('promptSinkFor', () => {
 })
 
 describe('registrations', () => {
-  it('inject a per-session sink into the toolview and the turn tail', () => {
+  it('inject a per-session sink wherever a card renders', () => {
     const options = new Map<string, { inject?: (sessionId: unknown) => Record<string, unknown> }>()
     const conversation = { input: { for: () => composer().input } }
     const scope = { get: (name: string) => name === 'conversation' ? conversation : undefined }
@@ -154,7 +154,7 @@ describe('registrations', () => {
       },
     }
     apply(host as never)
-    for (const name of ['tool.call.toolview', 'conversation.chat.turnTail']) {
+    for (const name of ['tool.call.toolview', 'conversation.chat.markdown.fence', 'conversation.chat.turnTail']) {
       const injected = options.get(name)?.inject?.('s1')
       expect(typeof injected?.visualizePrompt, name).toBe('function')
       // The session id also keys each card's saved state.

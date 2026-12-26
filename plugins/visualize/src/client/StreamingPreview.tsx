@@ -222,8 +222,9 @@ const FLUSH_MS = 150
  * Preview height ceiling. The frame tracks the shell's *measured* content
  * height (its height reports), so invisible early markup — style blocks,
  * empty containers — keeps the frame collapsed and painted components grow
- * it; the cap stops a tall fragment from crowding out the composer. Reserving
- * space no paint has claimed reads as a layout bug, not as anticipation.
+ * it; past the cap the preview shows the newest part, so a tall fragment does
+ * not crowd out the composer. Reserving space no paint has claimed reads as a
+ * layout bug, not as anticipation.
  */
 const PREVIEW_MAX_HEIGHT = 300
 
@@ -239,8 +240,17 @@ const labelStyle: CSSProperties = {
   margin: '0 0 4px',
 }
 
+const cropStyle: CSSProperties = {
+  display: 'flex',
+  flexDirection: 'column',
+  justifyContent: 'flex-end',
+  maxHeight: PREVIEW_MAX_HEIGHT,
+  overflow: 'hidden',
+}
+
 const frameStyle: CSSProperties = {
   display: 'block',
+  flexShrink: 0,
   width: '100%',
   border: 0,
   background: 'transparent',
@@ -321,15 +331,17 @@ function Preview({ argsRaw }: { argsRaw: string }) {
       <div style={labelStyle}>
         {hasContent ? 'Visualize · streaming preview' : 'Visualize · composing…'}
       </div>
-      <iframe
-        ref={frameRef}
-        sandbox="allow-scripts"
-        referrerPolicy="no-referrer"
-        title="Visualization streaming preview"
-        srcDoc={doc}
-        style={{ ...frameStyle, colorScheme, height: hasContent ? Math.min(contentHeight, PREVIEW_MAX_HEIGHT) : 0 }}
-        onLoad={() => setLoaded(true)}
-      />
+      <div style={cropStyle}>
+        <iframe
+          ref={frameRef}
+          sandbox="allow-scripts"
+          referrerPolicy="no-referrer"
+          title="Visualization streaming preview"
+          srcDoc={doc}
+          style={{ ...frameStyle, colorScheme, height: hasContent ? contentHeight : 0 }}
+          onLoad={() => setLoaded(true)}
+        />
+      </div>
     </div>
   )
 }

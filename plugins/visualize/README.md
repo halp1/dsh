@@ -1,5 +1,7 @@
 # dsh-visualize
 
+> [Nagi-ovo/dsh-visualize](https://github.com/Nagi-ovo/dsh-visualize) 0.1.11 的 fork：卡片放在回答正文里，自身不再滚动。
+
 ![dsh-visualize](assets/social-preview.jpg)
 
 <p align="center">
@@ -33,7 +35,7 @@ dsh plugin --profile web add @nagi-ovo/dsh-visualize
 
 也可以从 GitHub 安装：`dsh plugin --profile web add github:Nagi-ovo/dsh-visualize`。可以运行 `dsh --profile web --dump-config` 确认插件已经进入最终配置。需要修改源码时，克隆仓库并在仓库目录运行 `dsh plugin --profile web add .`；构建产物已经提交，不需要额外构建。使用社区 [plugin-registry](https://github.com/dsh-external/plugin-registry) 的用户也可以从「设置 → 插件」安装。
 
-兼容 DSH 0.1.1-rc.2 到 0.3.0-alpha.1。
+需要 DSH 0.2.2-rc.2 及以上。
 
 ## 怎么用
 
@@ -47,7 +49,15 @@ dsh plugin --profile web add @nagi-ovo/dsh-visualize
 
 卡片也能显示它自己加载不了的图片：agent 刚存进工作区的图（matplotlib 画的 PNG、论文里的 figure），或者任意公开的网络图片。模型写 `<img data-viz-src="figs/loss.png">` 或 `<img data-viz-src="https://…">`，调用执行时插件读取文件或下载图片，确认内容确实是 PNG、JPEG、GIF、WebP 或 SVG（单张不超过 5 MB，每张卡片合计不超过 12 MB、最多 16 张），然后存到卡片旁边的 `~/.dsh/visualize/sessions/<会话 id>/images/`。卡片渲染时从那里取图，所以模型的上下文和会话日志里都没有图片字节，日志里每张图只记一条很短的引用。某张图失败时，卡片在原位显示一个带 alt 文字的占位框，其余部分照常渲染；工具结果会告诉模型哪张图失败、原因是什么，方便它改路径。用 `update` 改卡片时，已经下载过的网络图片直接复用，工作区文件重新读取，所以重新生成的图在下一次修改后就会显示出来。这项功能需要 DSH 0.1.7 及以上；更早的版本里卡片只显示占位框，工具结果会说明原因。
 
-DSH 默认会把已完成回合的工具过程折叠起来。折叠时，这一轮画出的卡片会再显示在最终回答下方，不用展开过程也能看到；「工作步骤展示」选「完全展开」时则只在原位显示。
+模型用工具结果给出的一小段代码块，把卡片放进回答里：
+
+````markdown
+```visualize
+sorting-steps-1a2b3c4d.whale.html
+```
+````
+
+卡片就在这个位置渲染，工具过程里只留一行记录。回答里没有放的卡片会显示在回答下方。`inline` 和 `wide` 卡片按完整高度显示，只有对话本身滚动。
 
 卡片可以把内容交回对话。测验、选项、表单这类卡片在你点下按钮后，会把一句话（比如「我选了 B，帮我解释为什么 A 不对」）填进输入框。消息不会自动发出，你可以改完再发，也可以不发。改选另一个选项时，新的话会替换卡片刚才写进去的那句；输入框里有你自己写或改过的内容时，卡片不会覆盖它，只会弹出一条提示。这项功能需要 DSH 0.1.7 及以上；在新窗口打开的卡片不支持，卡片会隐藏这类按钮。
 

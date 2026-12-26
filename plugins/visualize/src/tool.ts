@@ -29,6 +29,7 @@ import {
 import { SKILL_BODY_PATH, SKILL_RESOURCE_DIR } from './skill.ts'
 import { FragmentLintGate } from './lint-gate.ts'
 import { DEFAULT_STYLE, STYLE_IDS, type StyleId } from './style.ts'
+import { embedFence } from './embed.ts'
 import { styleToolNote } from './style-guide.ts'
 import {
   applyFragmentPatch,
@@ -43,15 +44,16 @@ import {
 export { VISUALIZE_TOOL_NAME } from './fragment.ts'
 
 const DESCRIPTION =
-  'Show the user an interactive HTML visualization, rendered as a live card in '
-  + 'the conversation. `create` (the default) takes the whole markup in '
+  'Generate an interactive HTML visualization, then place it in your final '
+  + 'reply. The result gives a short fenced block, and the card renders where '
+  + 'you paste it, between paragraphs as the explanation needs. `create` (the default) takes the whole markup in '
   + '`fragment`: literal inline HTML only (no <!doctype>, <html>, <head>, or '
   + '<body> — the card supplies the document, stylesheet, and theme). To '
   + 'correct a card you already rendered, call `update` with its `path` and one '
   + 'exact `old_str`/`new_str` replacement instead of re-sending the whole '
   + 'fragment. `mode: "page"` builds a full standalone page instead of a chat '
-  + 'card: the conversation shows a launcher with a live thumbnail, and the user '
-  + 'opens the page in its own browser tab. The card appears while you generate; a copy of the finished '
+  + 'card: the reply shows a launcher with a live thumbnail, and the user '
+  + 'opens the page in its own browser tab. A copy of the finished '
   + 'fragment is saved outside the project, per session. Load the `visualize` skill '
   + 'for the authoring contract before your first call. '
   // Agents without a skill tool (the minimal preset exposes only a shell)
@@ -351,21 +353,21 @@ function modeOf(value: string | undefined, pageFile: boolean): VisualizeMode {
 }
 
 /**
- * The model-facing confirmation. A page is not visible in the conversation
- * until the user opens it, and a tab already open keeps the version it was
- * opened with, so the text says both rather than claiming the user sees it.
+ * The model-facing confirmation, ending with the block that places the card.
+ * A page tab already open keeps the version it was opened with, so a patch
+ * says so.
  * @param value - the tool's canonical value.
- * @returns the one-line confirmation.
+ * @returns the confirmation.
  */
 function resultText(value: { action: VisualizeAction; title: string; mode: VisualizeMode; sizeBytes: number; path: string }): string {
-  if (value.mode === 'page') {
-    return value.action === 'update'
-      ? `Patched page "${value.title}" in place (${value.sizeBytes} bytes; updated card at ${value.path}). The launcher in the conversation now opens the corrected page; a tab the user already opened keeps the old version until they open it again. Patch that path for any further correction.`
-      : `Rendered "${value.title}" as a page (${value.sizeBytes} bytes; saved copy at ${value.path}). The conversation shows a launcher card with a live thumbnail; the user opens the full page in its own tab from its button.`
-  }
-  return value.action === 'update'
-    ? `Patched "${value.title}" in place (${value.sizeBytes} bytes; updated card at ${value.path}). The user sees the corrected visualization in the conversation; patch that path for any further correction.`
-    : `Rendered "${value.title}" inline (${value.sizeBytes} bytes; saved copy at ${value.path}). The user sees the interactive visualization in the conversation.`
+  const page = value.mode === 'page'
+  const done = value.action === 'update'
+    ? `Patched ${page ? 'page ' : ''}"${value.title}" in place (${value.sizeBytes} bytes, updated card at ${value.path}). `
+      + 'Patch that path for any further correction. A reply that already places this card now shows the new version.'
+      + (page ? ' A tab the user already opened keeps the old version until they open it again.' : '')
+    : `Rendered "${value.title}" ${page ? 'as a page' : 'inline'} (${value.sizeBytes} bytes, saved copy at ${value.path}).`
+      + (page ? ' It appears as a launcher card with a live thumbnail, and the user opens the full page from its button.' : '')
+  return `${done}\nTo show it, put this block on its own lines in your final reply, where the card belongs:\n${embedFence(value.path)}`
 }
 
 /**

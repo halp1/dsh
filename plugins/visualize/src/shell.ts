@@ -107,6 +107,12 @@ export interface FrameDocOptions {
    * document.
    */
   savesState?: boolean
+  /**
+   * Whether the embedding frame grows to the reported height. The document
+   * then never scrolls vertically, unless its height follows the viewport's
+   * and so has no height of its own (see {@link heightReporter}).
+   */
+  fitContent?: boolean
 }
 
 /** Surface a frame document is laid out for. */
@@ -134,7 +140,7 @@ export function buildFrameDoc(options: FrameDocOptions): string {
 <title>${escapeHtml(options.title)}</title>
 ${style.fontHref === undefined ? '' : `<link rel="stylesheet" href="${escapeHtml(style.fontHref)}">\n`}<style>${FRAME_CSS}${options.variant === 'page' ? PAGE_CSS : ''}
 :root { ${rootVars} color-scheme: ${options.colorScheme}; }
-${options.variant === 'page' ? '' : 'body { padding: 4px 2px; }'}${style.extraCss === undefined ? '' : `\n${style.extraCss}`}</style>
+${options.variant === 'page' ? '' : 'body { padding: 4px 2px; }'}${options.fitContent === true ? '\nhtml { overflow: auto hidden; }' : ''}${style.extraCss === undefined ? '' : `\n${style.extraCss}`}</style>
 <script>${vizHelperScript(style.id, style.chart, options.promptable === true ? options.reportToken : undefined, {
     values: options.savedState,
     token: options.savesState === true ? options.reportToken : undefined,
@@ -142,31 +148,63 @@ ${options.variant === 'page' ? '' : 'body { padding: 4px 2px; }'}${style.extraCs
 </head>
 <body>
 ${options.fragment}
-<script>${heightReporter(options.reportToken)}</script>
+<script>${heightReporter(options.reportToken, options.fitContent === true)}</script>
 </body>
 </html>
 `
 }
 
+/** Height of a card that sizes itself by the viewport, and the runaway limit that also triggers it. */
+const VIEWPORT_CARD_HEIGHT = 800
+const RUNAWAY_HEIGHT = 20_000
+
 /**
- * The frame-side height reporter: posts the document's scroll height to the
- * parent on load and on every resize, so the card can size the iframe to its
- * content (a sandboxed frame's document is unreachable from the parent).
+ * The frame-side height reporter: posts the document's height to the parent
+ * on load and on every resize, so the card can size the iframe to its content
+ * (a sandboxed frame's document is unreachable from the parent).
+ *
+ * The root's box is measured rather than `scrollHeight`, which rounds a
+ * fractional height down (leaving a sub-pixel scroll range) and never drops
+ * below the frame's current height. `scrollHeight` still contributes what
+ * overflows the box, such as absolutely positioned content.
+ *
+ * Content as tall as the viewport plus anything else (`height: 100vh` with
+ * padding) would grow the frame forever. A height that follows a viewport
+ * resize one to one marks that case, and the frame settles at a fixed height,
+ * scrolling only if a meaningful part is out of view.
  * @param reportToken - correlation token echoed in each message.
+ * @param fitContent - whether the frame grows to the reported height without limit.
  * @returns the inline script body.
  */
-function heightReporter(reportToken: string): string {
+function heightReporter(reportToken: string, fitContent: boolean): string {
   const token = JSON.stringify(reportToken)
   return `
 (function () {
+  var root = document.documentElement, overflow = 0, settled = false;
+  var last = 0, width = innerWidth, viewport = innerHeight;
+  var measure = function () {
+    var box = Math.ceil(root.getBoundingClientRect().height);
+    if (root.scrollHeight > root.clientHeight) overflow = Math.max(0, root.scrollHeight - box);
+    return box + overflow + innerHeight - root.clientHeight;
+  };
   var post = function () {
+    last = measure();
+    if (${fitContent} && last > ${RUNAWAY_HEIGHT}) settled = true;
+    if (settled) root.style.overflowY = last - innerHeight > 24 ? 'auto' : 'hidden';
     parent.postMessage({
       type: ${JSON.stringify(HEIGHT_MESSAGE_TYPE)},
       token: ${token},
-      height: document.documentElement.scrollHeight,
+      height: settled ? ${VIEWPORT_CARD_HEIGHT} : last,
     }, '*');
   };
-  new ResizeObserver(post).observe(document.documentElement);
+  if (${fitContent}) addEventListener('resize', function () {
+    var grown = innerHeight - viewport;
+    if (innerWidth === width && grown > 0 && measure() - last >= grown) settled = true;
+    width = innerWidth;
+    viewport = innerHeight;
+    post();
+  });
+  new ResizeObserver(post).observe(root);
   addEventListener('load', post);
   post();
 })();
@@ -187,6 +225,7 @@ function heightReporter(reportToken: string): string {
 export function buildStreamShellDoc(options: Omit<FrameDocOptions, 'fragment' | 'title'>): string {
   const shell = buildFrameDoc({
     ...options,
+    fitContent: true,
     title: 'Streaming preview',
     fragment: `<div id="dsh-viz-stream-root"></div>
 <style>

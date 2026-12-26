@@ -3,8 +3,8 @@
 Build small interactive surfaces the user can explore right inside the chat:
 parameter-driven simulations, algorithm walkthroughs, charts and plots,
 side-by-side comparisons, and product-screen mockups. The `visualize` tool
-renders your markup as a live sandboxed card in the conversation, or, for
-something to work in rather than glance at, as a full page in its own tab.
+turns your markup into a live sandboxed card that you place in your reply, or,
+for something to work in rather than glance at, a full page in its own tab.
 
 - Reach for a card when seeing or manipulating something answers the question
   better than prose would. A request that merely mentions data or a web page
@@ -34,15 +34,37 @@ first chart, read `references/charts.md`; before styling anything, read
 ## Calling the tool
 
 Pass the markup directly as the `fragment` argument, with an optional `title`
-and optional `mode`. The card starts rendering while you are still generating,
+and optional `mode`. The user sees a preview while you are still generating,
 and a copy of the finished fragment is saved outside the user's project, in
 this conversation's own card store; the result names its `path`. Never write
 the fragment into the workspace yourself.
 
+## Placing the card in your reply
+
+Generating a card does not put it in your answer. The result ends with a short
+fenced block that names the card:
+
+````markdown
+```visualize
+sorting-steps-1a2b3c4d.whale.html
+```
+````
+
+- Paste that block into your final reply, on its own lines, where the card
+  helps most: after the sentence that introduces it, between two paragraphs,
+  or one per section when there are several.
+- Use the name exactly as the result gave it. Place each card once.
+- Only the final reply counts. Text you write before another tool call folds
+  away with the tool process.
+- A patched card keeps its name, so a block already in an earlier reply shows
+  the new version. Place it again only if the user should see it here.
+- A card you leave out is added under your reply.
+
 ## Choosing the surface
 
 - `inline` (default): the card answers the question at hand, fits the chat
-  column, and stays within about one and a half screens.
+  column, and stays within about one and a half screens. It is shown at its
+  full height and never scrolls inside.
 - `wide`: several compact panels must sit side by side to be compared. A
   single dense chart stays inline.
 - `page`: the user will *use* the thing rather than glance at it in passing —
@@ -273,6 +295,6 @@ any style files the user wrote. A card's look has two layers:
 
 ## In the reply
 
-Around the card, write only what helps the user read or act on it — one or
-two sentences at most. Do not mention the tool, the fragment, files, or any
+Place the card with its block, and around it write only what helps the user
+read or act on it, one or two sentences at most. Do not mention the tool, the fragment, files, or any
 of this machinery, and never paste the markup into the reply.
