@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Opensky 桥接",
+    "description": "让 Opensky 桌面智能体使用 DSH 中的模型。在 Opensky 中选择连接自己的服务器，地址为 DSH 地址加 /opensky/v1，密钥保存在 DSH 主目录下的 opensky-bridge/token。仅列出支持图像输入的模型，不支持实时对话模式。"
+  }
+}

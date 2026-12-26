@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Opensky bridge",
+    "description": "Lets the Opensky desktop agent use your DSH models. Connect Opensky to your own server at /opensky/v1 on the DSH address, with the key saved in opensky-bridge/token under the DSH home directory. Only models that accept images are listed. Live conversation mode is not supported."
+  }
+}

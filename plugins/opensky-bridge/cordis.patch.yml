@@ -1,0 +1,10 @@
+# Mounts the two API routes on the DSH web server. Optional config:
+#
+#   - id: opensky-bridge
+#     config:
+#       reasoningEffort: low        # used when a model offers it, "default" keeps the model's own
+#       providers: [claude, codex]  # limits the model list, default is every provider
+#
+- insert:
+    - id: opensky-bridge
+      name: dsh-plugin-opensky-bridge
