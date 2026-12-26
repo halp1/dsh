@@ -968,6 +968,8 @@ importers:
         specifier: ^26.1.0
         version: 26.1.0
 
+  plugins/undo: {}
+
   plugins/usage-billing:
     dependencies:
       clsx:

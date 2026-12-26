@@ -1,0 +1,5 @@
+# Mounts the node half (two API routes) and lets the client-modules scanner
+# serve the browser half, which draws the button and its confirmation.
+- insert:
+    - id: undo
+      name: dsh-plugin-undo

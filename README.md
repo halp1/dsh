@@ -24,6 +24,7 @@ Plugins for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness),
 | [multi-search](plugins/multi-search) | tsdown |
 | [pocketid-remote](plugins/pocketid-remote) | none |
 | [ui-patches](plugins/ui-patches) | none |
+| [undo](plugins/undo) | none |
 | [usage-billing](plugins/usage-billing) | tsc and tsdown |
 | [visualize](plugins/visualize) | tsdown |
 | [wakatime](plugins/wakatime) | none |

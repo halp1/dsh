@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Undo",
+    "description": "Adds a rewind button beside Branch on every response that has later turns. After a confirmation it permanently deletes everything after that response, and the same conversation continues from there. Files changed in the deleted turns are not reverted."
+  }
+}
