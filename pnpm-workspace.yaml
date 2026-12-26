@@ -37,6 +37,7 @@ catalogs:
     '@deepseek-ai/dsh-client-file-upload': 0.2.2-rc.1
     '@deepseek-ai/dsh-client-locale': 0.2.2-rc.1
     '@deepseek-ai/dsh-client-store': 0.2.2-rc.1
+    '@deepseek-ai/dsh-client-ui-chat': 0.2.2-rc.1
     '@deepseek-ai/dsh-client-ui-commands': 0.2.2-rc.1
     '@deepseek-ai/dsh-client-ui-conversation': 0.2.2-rc.1
     '@deepseek-ai/dsh-client-ui-primitives': 0.2.2-rc.1
@@ -46,6 +47,7 @@ catalogs:
     '@deepseek-ai/dsh-client-ui-sidebar': 0.2.2-rc.1
     '@deepseek-ai/dsh-client-ui-slots': 0.2.2-rc.1
     '@deepseek-ai/dsh-client-ui-theme': 0.2.2-rc.1
+    '@deepseek-ai/dsh-client-ui-tool': 0.2.2-rc.1
     '@deepseek-ai/dsh-client-ui-workspace': 0.2.2-rc.1
     '@deepseek-ai/dsh-commands': 0.2.2-rc.1
     '@deepseek-ai/dsh-compaction': 0.2.2-rc.1
