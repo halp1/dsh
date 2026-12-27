@@ -57,12 +57,14 @@ export class Ffmpeg {
     return { seconds, audio, video: { width, height } };
   }
 
-  /** Mono MP3, the one format every audio route accepts. */
-  audio(path, { start = 0, seconds }, signal) {
-    return this.#run(this.ffmpegPath, [
+  /** Mono MP3, the one format every audio route accepts. Undefined when the range is past the end of the sound. */
+  async audio(path, { start = 0, seconds }, signal) {
+    const data = await this.#run(this.ffmpegPath, [
       '-v', 'error', '-nostdin', ...INPUT_GUARD, '-ss', String(start), '-i', path, '-t', String(seconds),
       '-vn', '-ac', '1', '-ar', '24000', '-b:a', '64k', '-f', 'mp3', 'pipe:1',
     ], signal);
+    // With no samples ffmpeg still writes an ID3 tag.
+    return data.length < 200 ? undefined : data;
   }
 
   async #frame(path, at, { edge, crop }, signal) {

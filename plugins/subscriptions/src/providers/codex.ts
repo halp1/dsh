@@ -1106,7 +1106,7 @@ export class CodexAdapter extends LlmAdapter {
     }
     const fast = this.options.speedFor !== undefined
       && await this.options.speedFor(options.sessionId, options.model)
-    const body = codexRequestBody(options, toResponsesInput(messages, options.system), fast)
+    const body = codexRequestBody(options, toResponsesInput(messages, options.system, undefined, { mediaInToolOutput: true }), fast)
     return proxiedFetch(CODEX_API_URL, {
       method: 'POST',
       headers: {

@@ -33,7 +33,8 @@ text and images, and turns every other attachment into a file path.
   recordings are kept and the model is told what was left out.
 - Gemini accepts 20 MB per file. Larger videos and formats other than MP4 and
   MOV are re-encoded.
-- The ChatGPT subscription backend rejects the `video_read` tool of the OpenAI
-  API, so its video is sampled frames. `fps` and `crop` give the model the same
-  controls. One request holds up to 72 frames from attached videos.
+- ChatGPT models watch video as timestamped frames and sound inside the tool
+  result. The Codex CLI does the same through OpenAI's hosted Video Understanding
+  tool, but `read_media` decodes locally and does not store the file with OpenAI.
+- One request holds up to 72 frames from attached videos.
 - The Cursor SDK accepts images only.

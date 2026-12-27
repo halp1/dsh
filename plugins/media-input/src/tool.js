@@ -4,10 +4,10 @@ import { MAX_CLIP_SECONDS, MAX_VIDEO_BYTES, frameTimes, kindOf } from './library
 
 const DEFAULT_FRAMES = 8;
 const MAX_FRAMES = 60;
-const MAX_FPS = 30;
+const MAX_FPS = 60;
 const DEFAULT_QUESTION = 'Describe what happens with timestamps, and transcribe any speech.';
 
-const round = value => Math.round(value * 100) / 100;
+const round = value => Math.round(value * 1000) / 1000;
 
 export function parseArgs(args) {
   const { file_path: path, question, start_seconds: start = 0, end_seconds: end, frames, fps, crop } = args ?? {};
@@ -53,14 +53,13 @@ export function render(_args, value) {
   const lines = [
     `<path>${value.path}</path>`,
     `${value.kind}, ${value.duration}s long${value.size ? `, ${value.size}` : ''}. This result covers ${value.start}s to ${value.end}s.`,
-    ...value.frames.length ? [`Frames in order, taken at: ${value.frames.map(frame => `${frame.at}s`).join(', ')}`] : [],
     ...value.notes,
     ...value.answer === undefined ? [] : [value.answer],
   ];
   return [
     { type: 'text', text: lines.join('\n') },
-    ...value.frames.map(frame => ({ type: 'image', attachment: frame.image })),
-    ...value.audio ? [{ type: 'file', attachment: value.audio }] : [],
+    ...value.frames.flatMap(frame => [{ type: 'text', text: `Frame at ${frame.at}s:` }, { type: 'image', attachment: frame.image }]),
+    ...value.audio ? [{ type: 'text', text: `Sound from ${value.start}s to ${value.end}s:` }, { type: 'file', attachment: value.audio }] : [],
   ];
 }
 
@@ -162,9 +161,11 @@ export function readMediaTool({ ctx, ffmpeg, isNative }) {
       };
 
       if (native) {
-        const clip = media.video
-          ? await attachments.saveFile({ name: `${name}.mp4`, data: await ffmpeg.video(path, { ...range, crop, maxBytes: MAX_VIDEO_BYTES }, signal) })
-          : await attachments.saveFile({ name: `${name}.mp3`, data: await ffmpeg.audio(path, range, signal) });
+        const data = media.video
+          ? await ffmpeg.video(path, { ...range, crop, maxBytes: MAX_VIDEO_BYTES }, signal)
+          : await ffmpeg.audio(path, range, signal);
+        if (!data) throw new MediaError('there is no sound in this range');
+        const clip = await attachments.saveFile({ name: `${name}.${media.video ? 'mp4' : 'mp3'}`, data });
         const offset = range.start > 0 ? ` This clip starts ${value.start}s into the original file, so add that to every timestamp.` : '';
         const route = { provider, model, ...reasoningEffort && { reasoningEffort } };
         return { ...value, answer: await ask(llm, route, clip, args.question + offset, signal) };
@@ -180,8 +181,9 @@ export function readMediaTool({ ctx, ffmpeg, isNative }) {
         if (next !== undefined) value.notes.push(`Frames stop at the ${MAX_FRAMES} frame limit. Call again with start_seconds ${next} for the rest.`);
       }
       if (media.audio && hears) {
-        value.audio = await attachments.saveFile({ name: `${name}.mp3`, data: await ffmpeg.audio(path, range, signal) });
-        value.notes.push('The sound for this range is attached as audio.');
+        const data = await ffmpeg.audio(path, range, signal);
+        if (data) value.audio = await attachments.saveFile({ name: `${name}.mp3`, data });
+        else value.notes.push('The soundtrack has nothing in this range.');
       } else if (media.audio) {
         value.notes.push(`The file has sound, but ${model} cannot hear audio on this connection, so nothing about the sound is known.`);
       }

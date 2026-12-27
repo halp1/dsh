@@ -22,7 +22,7 @@ import type {
 } from '@deepseek-ai/dsh-llm'
 import { parseSse } from './sse.js'
 import { withToolResultImages } from './resolved.js'
-import type { ResolvedToolResultBlock, TranslatableMessage } from './resolved.js'
+import type { ResolvedToolResultBlock, TranslatableBlock, TranslatableMessage } from './resolved.js'
 
 /** Assembled `instructions` + `input` pair for one Responses request. */
 export interface ResponsesRequestInput {
@@ -55,8 +55,29 @@ export interface ReasoningReplayItem {
 }
 
 /** Flatten a tool result's content to plain text for `function_call_output`. */
-function toolResultText(block: ResolvedToolResultBlock): string {
+function toolResultText(block: Pick<ResolvedToolResultBlock, 'content'>): string {
   return block.content.map(part => (part.type === 'text' ? part.text : '')).join('')
+}
+
+/** The Responses input part for resolved media, or undefined for any other block. */
+function mediaPart(block: TranslatableBlock): Record<string, unknown> | undefined {
+  if (block.type === 'image' && 'dataBase64' in block) {
+    return { type: 'input_image', image_url: `data:${block.mediaType};base64,${block.dataBase64}` }
+  }
+  if (block.type === 'audio') {
+    return { type: 'input_audio', audio_url: `data:${block.mediaType};base64,${block.dataBase64}` }
+  }
+  return undefined
+}
+
+/** Keep text, frames, and sound in order, as the Codex CLI does; plain results stay a string. */
+function toolResultOutput(block: Pick<ResolvedToolResultBlock, 'content'>): string | Record<string, unknown>[] {
+  if (!block.content.some(part => mediaPart(part) !== undefined)) return toolResultText(block)
+  return block.content.flatMap((part): Record<string, unknown>[] => {
+    if (part.type === 'text') return part.text.length > 0 ? [{ type: 'input_text', text: part.text }] : []
+    const media = mediaPart(part)
+    return media === undefined ? [] : [media]
+  })
 }
 
 /**
@@ -75,13 +96,18 @@ function toolResultText(block: ResolvedToolResultBlock): string {
  * @param reasoningFor - resolves one tool call id to the COMPLETED reasoning
  *   items captured for it (id, summary, status, encrypted payload), replayed
  *   ahead of the matching function_call item, when the adapter kept them.
+ * @param options - `mediaInToolOutput` keeps a tool result's media inside its
+ *   `function_call_output`, for backends that accept content lists there.
+ *   Others receive it in a following user message.
  * @returns request fields ready to merge into the request body.
  */
 export function toResponsesInput(
   messages: readonly TranslatableMessage[],
   system?: string,
   reasoningFor?: (callId: string) => readonly ReasoningReplayItem[] | undefined,
+  options: { mediaInToolOutput?: boolean } = {},
 ): ResponsesRequestInput {
+  const toolOutput = options.mediaInToolOutput === true ? toolResultOutput : toolResultText
   const input: Record<string, unknown>[] = []
   const systemTexts: string[] = []
   // [2026-08-23]-[reasoning models lose their chain of thought across a tool
@@ -89,7 +115,7 @@ export function toResponsesInput(
   // ARRAY REFERENCE so parallel calls of one response (which share one array
   // instance) replay the items once, before the first of them]
   let lastReplay: readonly ReasoningReplayItem[] | undefined
-  for (const message of withToolResultImages(messages)) {
+  for (const message of options.mediaInToolOutput === true ? messages : withToolResultImages(messages)) {
     if (message.role === 'system') {
       for (const block of message.content) {
         if (block.type === 'text') systemTexts.push(block.text)
@@ -105,7 +131,7 @@ export function toResponsesInput(
       input.push({
         type: 'function_call_output',
         call_id: callId,
-        output: message.content.map(block => block.type === 'text' ? block.text : '').join(''),
+        output: toolOutput(message),
       })
       continue
     }
@@ -149,22 +175,17 @@ export function toResponsesInput(
           input.push({
             type: 'function_call_output',
             call_id: String(block.toolCallId),
-            output: toolResultText(block),
+            output: toolOutput(block),
           })
           break
         case 'image':
-          if ('dataBase64' in block) {
-            content.push({
-              type: 'input_image',
-              image_url: `data:${block.mediaType};base64,${block.dataBase64}`,
-            })
-          }
+        case 'audio': {
           // An unresolved ImageBlock carries only an attachment reference; the
           // adapter resolves images before translation, so this is skipped.
+          const part = mediaPart(block)
+          if (part !== undefined) content.push(part)
           break
-        case 'audio':
-          content.push({ type: 'input_audio', audio_url: `data:${block.mediaType};base64,${block.dataBase64}` })
-          break
+        }
         default:
           // reasoning's text form is not replayed (encrypted replay rides
           // reasoningFor), unknown blocks.

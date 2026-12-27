@@ -92,7 +92,7 @@ export class MediaLibrary {
       return {
         seconds,
         frames: frames.map(({ at, data }) => ({ at, data: data.toString('base64') })),
-        ...audio && { sound: (await this.ffmpeg.audio(path, { seconds })).toString('base64') },
+        ...audio && { sound: (await this.ffmpeg.audio(path, { seconds }))?.toString('base64') },
       };
     }
     if (kind === 'video' && video) {
@@ -104,6 +104,7 @@ export class MediaLibrary {
     }
     if (!audio) return { reason: 'it has no sound.' };
     const data = await this.ffmpeg.audio(path, { seconds });
+    if (!data) return { reason: 'it has no sound.' };
     return { type: 'audio', mediaType: 'audio/mpeg', data: data.toString('base64'), seconds };
   }
 
