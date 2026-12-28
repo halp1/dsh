@@ -34,7 +34,17 @@ const MAX_BODY_BYTES = 16 * 1024
 
 /** The registry slice this plugin reads. */
 export interface RegistryLike {
-  list(): readonly { readonly id: string, readonly path: string }[]
+  list(): readonly WorkspaceLike[]
+  /** DSH 0.4 and later, where a workspace owns an environment instead of naming one directory. */
+  readonly environments?: { mainDirectory(id: string): string }
+}
+
+interface WorkspaceLike { readonly id: string, readonly path?: string, readonly defaultEnvironmentId?: string }
+
+function directoryOf(registry: RegistryLike, workspace: WorkspaceLike): string {
+  if (workspace.path !== undefined) return workspace.path
+  if (registry.environments === undefined || workspace.defaultEnvironmentId === undefined) throw new Error('push: this DSH version does not name the workspace directory')
+  return registry.environments.mainDirectory(workspace.defaultEnvironmentId)
 }
 
 /**
@@ -79,7 +89,7 @@ export async function statusFor(
   if (workspaceId === null) return { ids: registry.list().map(workspace => workspace.id) }
   const workspace = registry.list().find(entry => entry.id === workspaceId)
   if (workspace === undefined) return undefined
-  return { workspaces: [{ workspaceId: workspace.id, running: isRunning(workspace.id), ...(await pushStatus(workspace.path, git)) }] }
+  return { workspaces: [{ workspaceId: workspace.id, running: isRunning(workspace.id), ...(await pushStatus(directoryOf(registry, workspace), git)) }] }
 }
 
 /**
@@ -121,9 +131,11 @@ async function readBody(req: IncomingMessage): Promise<string | null> {
   return Buffer.concat(chunks, size).toString('utf8')
 }
 
+interface Peer { principal: { kind: string } }
+
 interface Services {
-  webServer: { register(route: { kind: 'exact', path: string, handler: (req: IncomingMessage, res: ServerResponse) => Promise<void> }): () => void }
-  connection: { requestRejection(req: IncomingMessage): number | undefined }
+  webServer: { register(route: { kind: 'exact', path: string, handler: (req: IncomingMessage, res: ServerResponse, peer?: Peer) => Promise<void> }): () => void }
+  connection: { admit(req: IncomingMessage): { rejection: number } | { peer: Peer } }
   workspaceRegistry: RegistryLike
 }
 
@@ -135,10 +147,11 @@ export function apply(ctx: Context): void {
   const { webServer, connection, workspaceRegistry } = ctx as unknown as Services
   const gate = createRunGate()
 
-  const rejected = (req: IncomingMessage, res: ServerResponse): boolean => {
-    const rejection = connection.requestRejection(req)
-    if (rejection === undefined) return false
-    res.statusCode = rejection
+  // DSH 0.3 and later admit the request before the handler and pass its Peer.
+  const rejected = (req: IncomingMessage, res: ServerResponse, peer?: Peer): boolean => {
+    const admission = peer === undefined ? connection.admit(req) : { peer }
+    if ('peer' in admission && admission.peer.principal.kind === 'owner') return false
+    res.statusCode = 'rejection' in admission ? admission.rejection : 403
     res.end()
     return true
   }
@@ -153,8 +166,8 @@ export function apply(ctx: Context): void {
   ctx.effect(() => webServer.register({
     kind: 'exact',
     path: STATUS_PATH,
-    handler: async (req, res) => {
-      if (rejected(req, res) || !allowOnly(req, res, 'GET')) return
+    handler: async (req, res, peer) => {
+      if (rejected(req, res, peer) || !allowOnly(req, res, 'GET')) return
       const workspaceId = new URL(req.url ?? '/', 'http://x').searchParams.get('workspace')
       const body = await statusFor(workspaceRegistry, gate.isRunning, workspaceId)
       if (body === undefined) sendJson(res, 404, { message: 'unknown workspace' })
@@ -165,8 +178,8 @@ export function apply(ctx: Context): void {
   ctx.effect(() => webServer.register({
     kind: 'exact',
     path: RUN_PATH,
-    handler: async (req, res) => {
-      if (rejected(req, res) || !allowOnly(req, res, 'POST')) return
+    handler: async (req, res, peer) => {
+      if (rejected(req, res, peer) || !allowOnly(req, res, 'POST')) return
       if (String(req.headers['content-type']).split(';', 1)[0]?.trim().toLowerCase() !== 'application/json') {
         sendJson(res, 415, { ok: false, message: 'content-type must be application/json' })
         return
@@ -186,12 +199,13 @@ export function apply(ctx: Context): void {
         sendJson(res, 404, { ok: false, message: 'unknown workspace' })
         return
       }
-      const result: PushResult | undefined = await gate.run(workspace.id, () => pullAndPush(workspace.path))
+      const directory = directoryOf(workspaceRegistry, workspace)
+      const result: PushResult | undefined = await gate.run(workspace.id, () => pullAndPush(directory))
       if (result === undefined) {
         sendJson(res, 409, { ok: false, message: 'A push is already running for this workspace.' })
         return
       }
-      sendJson(res, 200, { ...result, status: await pushStatus(workspace.path) })
+      sendJson(res, 200, { ...result, status: await pushStatus(directory) })
     },
   }), `push: POST ${RUN_PATH}`)
 }
