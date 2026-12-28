@@ -89,11 +89,29 @@ export const name = 'badge'
 export const BADGE_GLOBAL = '__dshBadge__'
 
 /**
+ * Run `body` once the host's session status source exists. Before DSH 0.3 it is
+ * a member of `uiSession`. Later it is a service of its own, and reading it
+ * without injecting it throws.
+ */
+function withSessionStatus(ctx: Context, body: (ctx: Context) => void): void {
+  try {
+    if (ctx.uiSession.sessionStatus !== undefined) return body(ctx)
+  } catch {
+    // Falls through to the separate service.
+  }
+  ctx.inject(['uiSession:sessionStatus'], body)
+}
+
+/**
  * Client plugin body: bind the host sources, publish the count, expose the
  * `badge` service.
  * @param ctx - client root context.
  */
 export function apply(ctx: Context): void {
+  withSessionStatus(ctx, install)
+}
+
+function install(ctx: Context): void {
   const storage = typeof localStorage === 'undefined' ? undefined : localStorage
   let settings = loadSettings(storage)
 
