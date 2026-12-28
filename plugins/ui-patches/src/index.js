@@ -72,7 +72,7 @@ export const MOBILE_ENTER_NEWLINE_SCRIPT = `(() => {
 // spinner and shimmer stay on screen, so running state is still visible.
 export const IDLE_ATTRIBUTE = 'data-ui-patches-idle';
 const IDLE_ANIMATIONS_CSS = `
-:root[${IDLE_ATTRIBUTE}] :is([class*="_spinnerMotion_"], [class*="_spinnerArc_"], [class*="_sweep_"], [class*="_sweep_"] [class*="_highlight_"]) {
+:root[${IDLE_ATTRIBUTE}] :is([class*="_spinnerMotion"], [class*="_spinnerRotor"], [class*="_spinnerArc"], [class*="_sweep"], [class*="_sweep"] [class*="_highlight"]) {
   animation-play-state: paused !important;
 }
 `;
@@ -126,7 +126,7 @@ export function apply(ctx, config = {}) {
 
   if (firaCode) {
     ctx.effect(
-      () => ctx.webServer.register({ kind: 'exact', path: FIRA_CODE_PATH, handler: serveFiraCode }),
+      () => ctx.webServer.register({ kind: 'exact', path: FIRA_CODE_PATH, auth: 'anonymous', handler: serveFiraCode }),
       `ui-patches: GET ${FIRA_CODE_PATH}`,
     );
   }
