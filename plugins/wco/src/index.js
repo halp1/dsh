@@ -108,7 +108,7 @@ export function apply(ctx, rawConfig = {}) {
       manifest: config.manifestFields,
     });
     ctx.effect(
-      () => ctx.webServer.register({ kind: 'exact', path: MANIFEST_PATH, handler }),
+      () => ctx.webServer.register({ kind: 'exact', path: MANIFEST_PATH, auth: 'anonymous', handler }),
       'wco: manifest route',
     );
   }
