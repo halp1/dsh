@@ -216,10 +216,11 @@ export function apply(ctx, rawConfig) {
   let editor;
   const editorPath = () => editor ??= resolveEditor(config.command === undefined ? defaultCandidates() : [config.command]);
 
-  const rejected = (req, res) => {
-    const rejection = Reflect.get(ctx, 'connection').requestRejection(req);
-    if (rejection === undefined) return false;
-    res.statusCode = rejection;
+  // DSH 0.3 and later admit the request before the handler and pass its Peer.
+  const rejected = (req, res, peer) => {
+    const admission = peer === undefined ? Reflect.get(ctx, 'connection').admit(req) : { peer };
+    if (admission.peer?.principal.kind === 'owner') return false;
+    res.statusCode = admission.rejection ?? 403;
     res.end();
     return true;
   };
@@ -227,8 +228,8 @@ export function apply(ctx, rawConfig) {
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
     path: CONFIG_PATH,
-    handler: async (req, res) => {
-      if (rejected(req, res)) return;
+    handler: async (req, res, peer) => {
+      if (rejected(req, res, peer)) return;
       if (req.method !== 'GET') {
         res.statusCode = 405;
         res.setHeader('allow', 'GET');
@@ -247,8 +248,8 @@ export function apply(ctx, rawConfig) {
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
     path: OPEN_PATH,
-    handler: async (req, res) => {
-      if (rejected(req, res)) return;
+    handler: async (req, res, peer) => {
+      if (rejected(req, res, peer)) return;
       if (req.method !== 'POST') {
         res.statusCode = 405;
         res.setHeader('allow', 'POST');
