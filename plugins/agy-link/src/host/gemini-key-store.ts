@@ -20,9 +20,7 @@ export interface GeminiKeyPoolCatalogSource {
   selectKey(): { id: string; alias?: string; proxyUrl?: string } | undefined
   getPool(): { keys: ReadonlyArray<{ id: string; alias?: string; proxyUrl?: string; enabled: boolean }> }
 }
-import { supportsSshIsolation } from '../runtime/agy/env.ts'
-import { acquireCredentialSlot } from './credential-slot.ts'
-import { detectSystemProxy } from './wincred.ts'
+import { detectSystemProxy } from '../runtime/net/system-proxy.ts'
 import { probeProcess } from './runner.ts'
 
 const SECRET_FILENAME = 'gemini-api-key.secret'
@@ -42,14 +40,9 @@ export function geminiKeyHomeDir(baseDir = stateDir(), keyId?: string): string {
   return join(baseDir, MULTI_HOME_DIRNAME, safeId)
 }
 
-export function readGeminiApiKey(baseDir?: string): string {
-  const file = geminiKeySecretPath(baseDir)
-  try {
-    if (!existsSync(file)) return ''
-    return readFileSync(file, 'utf8').trim()
-  } catch {
-    return ''
-  }
+/** Gemini API key mode is not supported. */
+export function readGeminiApiKey(_baseDir?: string): string {
+  return ''
 }
 
 export function writeGeminiApiKey(key: string, baseDir?: string): void {
@@ -99,16 +92,8 @@ export function clearGeminiApiKey(baseDir?: string): void {
   }
 }
 
-export function hasGeminiApiKey(baseDir?: string): boolean {
-  if (readGeminiApiKey(baseDir) !== '') return true
-  const poolFile = join(baseDir ?? stateDir(), POOL_FILENAME)
-  if (!existsSync(poolFile)) return false
-  try {
-    const parsed = JSON.parse(readFileSync(poolFile, 'utf8')) as { keys?: Array<{ apiKey?: unknown; enabled?: unknown }> }
-    return Array.isArray(parsed?.keys) && parsed.keys.some((k) => typeof k?.apiKey === 'string' && k.apiKey.trim() !== '')
-  } catch {
-    return false
-  }
+export function hasGeminiApiKey(_baseDir?: string): boolean {
+  return false
 }
 
 export function maskGeminiApiKey(key = readGeminiApiKey()): string {
@@ -225,29 +210,8 @@ export function createCatalogDiscoverFn(deps: {
       }
     }
 
-    const probeModelsFor = async (acc: ManagedAccount | undefined) => {
-      const needsWinSlot =
-        process.platform === 'win32'
-        && process.env.NODE_TEST_CONTEXT === undefined
-        && Boolean(acc && acc.dir && !acc.systemHome)
-        && !supportsSshIsolation(deps.version())
-      const lease = needsWinSlot
-        ? await acquireCredentialSlot(acc, deps.pool, {
-            baseDir: deps.pool.dir,
-            proxyUrl: acc?.proxyUrl || cfg.proxyUrl || detectSystemProxy() || undefined,
-            log: deps.log,
-            signal,
-            dispatchTimeoutMs: 8_000,
-            parallel: cfg.parallelSameAccount,
-            respectExternalSignIn: cfg.respectExternalSignIn,
-          })
-        : undefined
-      try {
-        return await probeProcess(b, ['models'], 30_000, signal, deps.getDiscoveryEnv(acc), cfg.suppressAgyAutoUpdate)
-      } finally {
-        lease?.release()
-      }
-    }
+    const probeModelsFor = (acc: ManagedAccount | undefined) =>
+      probeProcess(b, ['models'], 30_000, signal, deps.getDiscoveryEnv(acc), cfg.suppressAgyAutoUpdate)
 
     let probedAccount = candidateAccount
     let out = await probeModelsFor(candidateAccount)

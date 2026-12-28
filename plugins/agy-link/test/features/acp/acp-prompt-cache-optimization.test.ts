@@ -110,7 +110,6 @@ rl.on('line', async (line) => {
 function makeSlot(): AttemptSlot {
   return {
     releaseOnce: () => {},
-    armHandoff: () => ({ onFirstEvent: () => {}, dispose: () => {}, released: () => false, timedOut: () => false }),
   }
 }
 
@@ -271,7 +270,7 @@ test('buildPromptPlan does not re-inject System instructions after prefixFilesEx
   const dir = mkdtempSync(join(tmpdir(), 'agy-opt-prompt-'))
   const store = new SessionStore(join(dir, 'sessions.json'))
   try {
-    const cfg = { ...defaultConfig(), forwardSystemPrompt: true, cloakSystemPrompt: false }
+    const cfg = { ...defaultConfig(), forwardSystemPrompt: true }
     const systemText = 'Stable DSH system policy.'
     const systemHash = createHash('sha256').update(systemText).digest('hex')
     store.set('sess-exp', {

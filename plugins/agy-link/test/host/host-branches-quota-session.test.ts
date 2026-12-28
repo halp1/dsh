@@ -5,42 +5,13 @@
 // `process.platform` and restored in a finally block.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
-
-import { SessionStore, SENT_IMAGE_IDS_MAX } from '../../src/host/sessions.ts'
-import { mergeSentImageIds } from '../../src/provider/finalize.ts'
-import { runBootHygiene } from '../../src/host/boot-hygiene.ts'
-import { runMaintenancePass } from '../../src/host/boot-maintenance.ts'
-import type { HostServices } from '../../src/host/services.ts'
-import { selectSessionAccount } from '../../src/provider/account-selection.ts'
-import type { AccountPoolManager } from '../../src/host/pool.ts'
-import { agyFetch } from '../../src/host/net.ts'
-import { defineAgyAskTool, resolveAskModel } from '../../src/host/ask-tool.ts'
-import { resolveTranslateTarget } from '../../src/features/translation/target.ts'
-import { defaultConfig, type PluginConfig } from '../../src/common/types.ts'
+import { join } from 'node:path'
 import type { ManagedAccount } from '../../src/common/pool-types.ts'
-import type { Catalog } from '../../src/host/models.ts'
-import {
-  getStoredToken,
-  getValidAccessToken,
-  isAccessTokenFresh,
-  isCurrentAccountGrant,
-  persistRefreshedToken,
-  quotaTokenFilePath,
-  readLinuxSecretToken,
-  readMacKeychainToken,
-  readSystemKeychainToken,
-  readWindowsCredentialToken,
-  type QuotaTokenDeps,
-} from '../../src/features/quota/token.ts'
 import { extractStepThoughts, extractToolInfo } from '../../src/runtime/agy/db/extract.ts'
-import { fetchQuotaSummary, fetchUserQuota, type QuotaHttpDeps } from '../../src/features/quota/http.ts'
-import { AGY_ENDPOINTS } from '../../src/host/oauth.ts'
 import { handleGoal, handleSession, handleClear } from '../../src/host/commands/session.ts'
 import type { CommandDeps, CommandContext } from '../../src/host/commands/shared.ts'
-import { ensureIsolatedKeychain, purgeStaleIsolatedKeychain } from '../../src/runtime/agy/keychain.ts'
 
 // ---- small helpers --------------------------------------------------------
 
@@ -165,116 +136,6 @@ test('extractToolInfo: fallback scan handles escapes, unclosed/invalid braces an
   assert.equal(out?.name, '')
   assert.equal((out?.args as Record<string, unknown>).Query, 'q')
   assert.equal(extractToolInfo(Buffer.from('no braces at all')), null)
-})
-
-// ===== 8. quota/http ======================================================
-
-function fakeResponse(status: number, body: unknown, opts: { jsonThrows?: boolean } = {}): Response {
-  return {
-    ok: status >= 200 && status < 300,
-    status,
-    json: async () => {
-      if (opts.jsonThrows) throw new Error('bad json')
-      return body
-    },
-    text: async () => '',
-  } as unknown as Response
-}
-
-function httpDeps(handlers: {
-  summary?: Array<() => Promise<Response>>
-  userQuota?: Array<() => Promise<Response>>
-}) {
-  const sets: number[] = []
-  let preferred = 0
-  let si = 0
-  let ui = 0
-  const deps: QuotaHttpDeps = {
-    agyVersion: () => null,
-    getPreferredEndpointIndex: () => preferred,
-    setPreferredEndpointIndex: (i) => { preferred = i; sets.push(i) },
-    fetchSummaryEndpoint: async () => {
-      const h = handlers.summary?.[si++]
-      if (!h) throw new Error('exhausted')
-      return h()
-    },
-    fetchUserQuotaEndpoint: async () => {
-      const h = handlers.userQuota?.[ui++]
-      if (!h) throw new Error('exhausted')
-      return h()
-    },
-  }
-  return { deps, sets }
-}
-
-test('fetchQuotaSummary: first-endpoint gemini summary returns immediately', async () => {
-  const summary = { groups: [{ displayName: 'Gemini Models', buckets: [] }] }
-  const { deps, sets } = httpDeps({ summary: [async () => fakeResponse(200, summary)] })
-  assert.deepEqual(await fetchQuotaSummary(deps, 'tok'), summary)
-  assert.deepEqual(sets, [])
-})
-
-test('fetchQuotaSummary: a later gemini endpoint wins and records the preferred index', async () => {
-  const summary = { groups: [{ displayName: 'Gemini Models', buckets: [] }] }
-  const { deps, sets } = httpDeps({
-    summary: [
-      async () => fakeResponse(200, {}), // no gemini, no groups → partial stays null
-      async () => fakeResponse(200, summary),
-    ],
-  })
-  assert.deepEqual(await fetchQuotaSummary(deps, 'tok'), summary)
-  assert.deepEqual(sets, [AGY_ENDPOINTS.indexOf(AGY_ENDPOINTS[1]!)])
-})
-
-test('fetchQuotaSummary: merges 3P groups from an earlier partial summary', async () => {
-  const partial = { groups: [{ displayName: 'Claude Models', buckets: [] }] }
-  const gemini = { groups: [{ displayName: 'Gemini Models', buckets: [] }] }
-  const { deps } = httpDeps({
-    summary: [async () => fakeResponse(200, partial), async () => fakeResponse(200, gemini)],
-  })
-  const out = await fetchQuotaSummary(deps, 'tok')
-  assert.equal(out?.groups?.length, 2)
-  assert.equal(out?.groups?.some((g) => g.displayName === 'Claude Models'), true)
-  assert.equal(out?.groups?.some((g) => g.displayName === 'Gemini Models'), true)
-})
-
-test('fetchQuotaSummary: 401/403 breaks; thrown endpoints and unparsable JSON fall through to null', async () => {
-  const forbidden = httpDeps({ summary: [async () => fakeResponse(403, {})] })
-  assert.equal(await fetchQuotaSummary(forbidden.deps, 'tok'), null)
-
-  const throwing = httpDeps({
-    summary: [
-      async () => { throw new Error('net') },
-      async () => fakeResponse(200, { groups: [{ displayName: 'Gemini Models', buckets: [] }] }),
-    ],
-  })
-  assert.ok(await fetchQuotaSummary(throwing.deps, 'tok'))
-
-  const badJson = httpDeps({ summary: [async () => fakeResponse(200, null, { jsonThrows: true })] })
-  assert.equal(await fetchQuotaSummary(badJson.deps, 'tok'), null)
-
-  const empty = httpDeps({ summary: [async () => fakeResponse(200, undefined)] })
-  assert.equal(await fetchQuotaSummary(empty.deps, 'tok'), null)
-})
-
-test('fetchUserQuota: ok returns json, 401 breaks, throws fall through, all-fail is null', async () => {
-  const okBody = { buckets: [{ modelId: 'm', remainingFraction: 0.5 }] }
-  const okDeps = httpDeps({ userQuota: [async () => fakeResponse(200, okBody)] })
-  assert.deepEqual(await fetchUserQuota(okDeps.deps, 'tok'), okBody)
-
-  const forbidden = httpDeps({ userQuota: [async () => fakeResponse(401, {})] })
-  assert.equal(await fetchUserQuota(forbidden.deps, 'tok'), null)
-
-  const retry = httpDeps({
-    userQuota: [
-      async () => { throw new Error('net') },
-      async () => fakeResponse(200, okBody),
-    ],
-  })
-  assert.deepEqual(await fetchUserQuota(retry.deps, 'tok'), okBody)
-
-  const serverErr = httpDeps({ userQuota: [async () => fakeResponse(500, {})] })
-  assert.equal(await fetchUserQuota(serverErr.deps, 'tok'), null)
 })
 
 // ===== 9. commands/session ===============================================

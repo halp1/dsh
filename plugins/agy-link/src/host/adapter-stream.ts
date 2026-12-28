@@ -248,7 +248,6 @@ export function buildAttemptDispatch(opts: {
     onParser: deps.onParser, onRun: deps.onRun,
     ...(deps.geminiKeys === undefined ? {} : { geminiKeys: deps.geminiKeys }),
     ...(deps.onAccountUsed === undefined ? {} : { onAccountUsed: deps.onAccountUsed }),
-    ...(deps.ensureFreshToken === undefined ? {} : { ensureFreshToken: deps.ensureFreshToken }),
     clearInFlightPrompt: opts.clearInFlightPrompt,
     ...opts.activeRuns.attemptHooks(),
     noteNetworkFailure: (key: string) => opts.failover.noteNetworkFailure(key),
@@ -266,7 +265,6 @@ export function buildAttemptDispatch(opts: {
     ...(deps.backgroundObserver === undefined ? {} : { backgroundObserver: deps.backgroundObserver }),
     ...(deps.appendAcpNotice === undefined ? {} : { appendAcpNotice: deps.appendAcpNotice }),
     ...(deps.noteAcpReport === undefined ? {} : { noteAcpReport: deps.noteAcpReport }),
-    ...(deps.reinstallCredentialSlot === undefined ? {} : { reinstallCredentialSlot: deps.reinstallCredentialSlot }),
     ...(deps.hasPendingHumanSteer === undefined ? {} : { hasPendingHumanSteer: deps.hasPendingHumanSteer }),
     ...(deps.subscribeHumanSteer === undefined ? {} : { subscribeHumanSteer: deps.subscribeHumanSteer }),
   }

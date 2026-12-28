@@ -194,7 +194,7 @@ test('handleAttemptOutcome synthesizes recovered reply on idleGraceTerminated ev
       runLogHome: home,
       runLogsBefore: new Map(),
       recorder: makeRecorder(home, rec, cid),
-      slot: { releaseOnce: () => {}, armHandoff: () => null },
+      slot: { releaseOnce: () => {} },
       spawn: { prompt: 'run job', args: [], stdinPayload: undefined },
     })
 
@@ -250,7 +250,7 @@ test('handleAttemptOutcome falls back to IDLE_GRACE_NO_REPLY_NOTICE after empty 
       runLogHome: home,
       runLogsBefore: new Map(),
       recorder: makeRecorder(home, rec, 'conv-missing'),
-      slot: { releaseOnce: () => {}, armHandoff: () => null },
+      slot: { releaseOnce: () => {} },
       spawn: { prompt: 'hi', args: [], stdinPayload: undefined },
     })
 
@@ -325,7 +325,7 @@ console.log(JSON.stringify({ event: 'result', status: 'OK', conversation_id: 'co
       { role: 'tool', toolCallId: callId, content: [{ type: 'text', text: 'ok' }] },
     ] as unknown as Message[]
     const options: GenerateOptions = {
-      provider: 'antigravity',
+      provider: 'antigravity-cli',
       model: 'gemini-3.8-flash',
       messages,
       tools: [{ name: 'agy_tool', description: '', parameters: {} } as never],
@@ -400,7 +400,7 @@ console.log(JSON.stringify({ event: 'result', status: 'OK', conversation_id: 'co
       { role: 'tool', toolCallId: callId, content: [{ type: 'text', text: 'ok' }] },
     ] as unknown as Message[]
     const options: GenerateOptions = {
-      provider: 'antigravity',
+      provider: 'antigravity-cli',
       model: 'gemini-3.8-flash',
       messages,
       tools: [{ name: 'agy_tool', description: '', parameters: {} } as never],

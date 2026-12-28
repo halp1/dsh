@@ -6,7 +6,6 @@ import { tmpdir } from 'node:os'
 import type { Context } from '@deepseek-ai/cordis'
 import { createHostServices } from '../../src/host/services.ts'
 import { register as registerStatus } from '../../src/transport/http/routes/status.ts'
-import { register as registerPool } from '../../src/transport/http/routes/pool.ts'
 import { removeTempDir } from '../helpers/temp.ts'
 
 function createSandbox(t: TestContext) {
@@ -43,62 +42,44 @@ function mockRes() {
 
 test('status route filters catalogModels based on the active account capabilities', async (t) => {
   createSandbox(t)
-  const emitted: string[] = []
   const fakeCtx = {
     logger: { info: () => {} },
-    emit: (ev: string) => emitted.push(ev),
+    emit: () => {},
   } as unknown as Context
-
-  const services = createHostServices(fakeCtx, {
-    enabled: true,
-  })
-
-  // Set up routes
+  const services = createHostServices(fakeCtx, { enabled: true })
   const routes = new Map<string, (req: any, res: any) => void>()
-  const registrar = (route: { kind: string; path: string; handler: (req: any, res: any) => void }) => {
-    routes.set(route.path, route.handler)
+  registerStatus((route) => routes.set(route.path, route.handler), services)
+  const statusHandler = routes.get('/plugins/agy-link/status')!
+  const readStatus = async () => {
+    const res = mockRes()
+    statusHandler({ method: 'GET' }, res)
+    await new Promise((r) => setTimeout(r, 10))
+    return res.json()
   }
-  registerStatus(registrar, services)
-  registerPool(registrar, services)
 
   const pool = services.pool
-  const accWithArgon = pool.createAccountSlot('dao')
-  const accWithoutArgon = pool.createAccountSlot('ele')
+  const acc = pool.ensurePrimaryAccount()
+  pool.setActiveAccount(acc.id)
 
-  pool.updateAccountQuotas(accWithArgon.id, {
+  pool.updateAccountQuotas(acc.id, {
     google: { remainingFraction: 1 },
     argon: { remainingFraction: 1, models: [{ modelId: 'gemini-4-argon', displayName: 'Gemini 4 Argon' }] },
   })
-  pool.updateAccountQuotas(accWithoutArgon.id, {
+  const withArgon = (await readStatus()).catalogModels as Array<{ id: string }>
+  assert.ok(withArgon.some((m) => m.id.includes('argon')), 'an argon-capable account sees argon in catalogModels')
+
+  pool.clearQuotaFamily(acc.id, 'argon')
+  pool.updateAccountQuotas(acc.id, {
     google: { remainingFraction: 1, models: [{ modelId: 'gemini-3.8-pro', displayName: 'Gemini 3.8 Pro' }] },
     anthropic: { remainingFraction: 1 },
   })
+  const data = await readStatus()
+  const withoutArgon = data.catalogModels as Array<{ id: string }>
+  assert.equal(withoutArgon.some((m) => m.id.includes('argon')), false, 'without argon quota the account must not offer argon')
+  assert.equal((data.catalog as { count: number }).count, withoutArgon.length, 'catalog.count tracks active supported models count')
 
-  const statusHandler = routes.get('/plugins/agy-link/status')!
-  assert.ok(statusHandler)
-
-  // 1. When accWithArgon is active:
-  pool.setActiveAccount(accWithArgon.id)
-  const res1 = mockRes()
-  statusHandler({ method: 'GET' }, res1)
-  await new Promise((r) => setTimeout(r, 10))
-  const data1 = res1.json()
-  const models1 = data1.catalogModels as Array<{ id: string }>
-  assert.ok(models1.some((m) => m.id.includes('argon')), 'dao should see argon in catalogModels')
-
-  // 2. When accWithoutArgon (ele) is active:
-  pool.setActiveAccount(accWithoutArgon.id)
-  const res2 = mockRes()
-  statusHandler({ method: 'GET' }, res2)
-  await new Promise((r) => setTimeout(r, 10))
-  const data2 = res2.json()
-  const models2 = data2.catalogModels as Array<{ id: string }>
-  assert.equal(models2.some((m) => m.id.includes('argon')), false, 'ele should NOT see argon in catalogModels')
-  assert.equal((data2.catalog as { count: number }).count, models2.length, 'catalog.count tracks active supported models count')
-
-  // 3. Per-account discovered catalogs stay isolated in status.accountModels (no cross-account bleed)
   const accCatMap = (services.catalog as unknown as { accountCatalogs: Map<string, unknown> }).accountCatalogs
-  accCatMap.set(accWithArgon.id, {
+  accCatMap.set(acc.id, {
     source: 'discovered',
     models: [
       { id: 'gemini-4-argon', name: 'Gemini 4 Argon', efforts: ['low', 'high'] },
@@ -106,12 +87,8 @@ test('status route filters catalogModels based on the active account capabilitie
     ],
     discoveredAt: Date.now(),
   })
-  const res3 = mockRes()
-  statusHandler({ method: 'GET' }, res3)
-  await new Promise((r) => setTimeout(r, 10))
-  const data3 = res3.json() as { accountModels: Record<string, Array<{ id: string }>> }
-  assert.deepEqual(data3.accountModels[accWithArgon.id]?.map((m) => m.id), ['gemini-4-argon', 'gemini-3.8-flash'])
-  assert.equal(data3.accountModels[accWithoutArgon.id], undefined, 'undiscovered sibling must not borrow another catalog')
+  const discovered = (await readStatus()) as { accountModels: Record<string, Array<{ id: string }>> }
+  assert.deepEqual(discovered.accountModels[acc.id]?.map((m) => m.id), ['gemini-4-argon', 'gemini-3.8-flash'])
 })
 
 test('issue #131: status offers quota-derived models and echoes the selectedModels whitelist', async (t) => {
@@ -128,7 +105,7 @@ test('issue #131: status offers quota-derived models and echoes the selectedMode
   registerStatus((route) => routes.set(route.path, route.handler), services)
 
   const pool = services.pool
-  const acc = pool.createAccountSlot('quota-only')
+  const acc = pool.ensurePrimaryAccount()
   pool.updateAccountQuotas(acc.id, {
     google: {
       remainingFraction: 1,
@@ -156,56 +133,4 @@ test('issue #131: status offers quota-derived models and echoes the selectedMode
   // must stay clickable or the user could never re-enable it.
   assert.ok(ids.includes('gemini-4-hydrogen'), 'the whitelisted model is present')
   assert.equal(ids.length >= 3, true)
-})
-
-test('POST /plugins/agy-link/pool/import imports refresh token via HTTP', async (t) => {
-  createSandbox(t)
-  const fakeCtx = {
-    logger: { info: () => {} },
-    emit: () => {},
-  } as unknown as Context
-
-  const services = createHostServices(fakeCtx, {
-    enabled: true,
-  })
-
-  // Override refresh and email in poolAuth
-  const poolAuth = services.poolAuth
-  ;(poolAuth as any).refresh = async (rt: string) => ({
-    access_token: 'acc_' + rt,
-    refresh_token: rt,
-  })
-  ;(poolAuth as any).userEmail = async () => 'imported_user@example.com'
-  // The machine-wide Windows slot / login keychain is shared with the running app.
-  ;(poolAuth as any).writeSlot = () => true
-  ;(poolAuth as any).writeKeyring = () => true
-
-  const routes = new Map<string, (req: any, res: any) => void>()
-  registerPool((route) => routes.set(route.path, route.handler), services)
-
-  const importHandler = routes.get('/plugins/agy-link/pool/import')!
-  assert.ok(importHandler)
-
-  // Post token import
-  const req = {
-    method: 'POST',
-    on(event: string, handler: any) {
-      if (event === 'data') {
-        handler(Buffer.from(JSON.stringify({ token: '1//refresh-token-test', alias: 'Imported Web User' })))
-      }
-      if (event === 'end') {
-        handler()
-      }
-    },
-  }
-  const res = mockRes()
-  importHandler(req, res)
-  await new Promise((r) => setTimeout(r, 20))
-
-  assert.equal(res.status, 200)
-  const body = res.json()
-  assert.equal(body.ok, true)
-  assert.equal(body.email, 'imported_user@example.com')
-  assert.equal(body.isNew, true)
-  assert.equal(body.account.alias, 'Imported Web User')
 })

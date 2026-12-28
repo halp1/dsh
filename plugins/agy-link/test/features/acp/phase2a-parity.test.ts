@@ -247,7 +247,7 @@ test('/aplan does not arm forcedPlan or enter planMode on non-Antigravity sessio
     signal: new EventEmitter() as never,
     agent: {
       id: 'sess-agy',
-      options: { provider: 'antigravity' },
+      options: { provider: 'antigravity-cli' },
       followup: (msg: { content?: Array<{ text?: string }> }) => { forwarded = msg.content?.[0]?.text ?? '' },
     } as never,
   })

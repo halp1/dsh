@@ -215,8 +215,6 @@ export async function pruneStaleBridgeToolStateCaches(
 
 export function mcpRegistryTargets(
   cfg: Pick<PluginConfig, 'mcpConfigScope' | 'mcpConfigPath' | 'workspaceRoot'>,
-  accountDirs: readonly string[],
-  isolatedHome: (dir: string) => NodeJS.ProcessEnv,
   cwd: string,
 ): string[] {
   // Session-only ACP registration must never touch agy's on-disk registries.
@@ -224,7 +222,6 @@ export function mcpRegistryTargets(
   const targets: string[] = []
   if (cfg.mcpConfigScope === 'global' || cfg.mcpConfigScope === 'both') {
     targets.push(agyMcpConfigPath(cfg.mcpConfigPath))
-    for (const dir of accountDirs) targets.push(agyMcpConfigPath('', isolatedHome(dir)))
   }
   if (cfg.mcpConfigScope === 'workspace' || cfg.mcpConfigScope === 'both') {
     targets.push(join(cfg.workspaceRoot !== '' ? cfg.workspaceRoot : cwd, '.mcp.json'))

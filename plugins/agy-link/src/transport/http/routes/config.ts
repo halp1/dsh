@@ -3,7 +3,6 @@ import { validateHttpBaseUrl } from '../../../common/proxy-validate.ts'
 import { MIN_WARMUP_INTERVAL_HOURS } from '../../../common/timeouts.ts'
 import type { HostServices } from '../../../host/services.ts'
 import { runRoute, sendJson, readBody, methodOf, type RawRes, type RouteRegistrar } from '../respond.ts'
-import { handleGeminiKeyConfig } from './gemini-key-route.ts'
 
 const PERMISSION_MODES = new Set(['skip', 'auto', 'plan', 'accept-edits'])
 const TRANSPORTS = new Set(['cli', 'acp'])
@@ -12,7 +11,7 @@ const TRANSLATE_DISPLAYS = new Set(['card', 'replace'])
 
 const BOOLEAN_KEYS = new Set([
   'enabled', 'sandbox', 'askTool', 'imageTool', 'syncAccountCustomizations', 'backgroundWakeup',
-  'mcpBridge', 'mcpSchemaDoctor', 'btwEnabled', 'slashCommandsEnabled', 'tslEnabled', 'cloakSystemPrompt',
+  'mcpBridge', 'mcpSchemaDoctor', 'btwEnabled', 'slashCommandsEnabled', 'tslEnabled',
   'respectExternalSignIn', 'macFileAuthOnly', 'auxNeutralWorkspace', 'builtInMediaPreviewOnly', 'enhanceMediaLinks',
   'autoWarmup', 'autoTranslate', 'translateSkipSameModel', 'translateBindConversation',
   'showHeaderBadge', 'showTranslateAction', 'showOrchestration', 'nativeSubagents', 'poolWideCatalog',
@@ -23,7 +22,7 @@ const STRING_KEYS = new Set([
   'agent', 'defaultModel', 'workspaceRoot', 'warmupTimezone',
   'orchestratorPlannerModel', 'orchestratorExecutorModel',
   'translateModel', 'translateTargetLanguage',
-  'imageModel', 'imageOutputDir', 'btwModel', 'printTimeout', 'cloudCodeUrl',
+  'imageModel', 'imageOutputDir', 'btwModel', 'printTimeout',
 ])
 
 const EFFORT_KEYS = new Set([
@@ -157,7 +156,7 @@ function handleConfig(services: HostServices, req: unknown, res: unknown): void 
         const key = typeof body.key === 'string' ? body.key : ''
         const allowed = [
           'enabled', 'permissionMode', 'sandbox', 'agent', 'agySettings', 'transport', 'imageTool', 'syncAccountCustomizations', 'backgroundWakeup', 'mcpBridge', 'mcpSchemaDoctor', 'mcpBridgeScope', 'mcpConfigScope', 'mcpUseHostToolPolicy', 'mcpAlwaysLoadMaxBytes', 'btwEnabled', 'slashCommandsEnabled', 'tslEnabled',
-          'cloakSystemPrompt', 'respectExternalSignIn', 'macFileAuthOnly', 'auxNeutralWorkspace',
+          'respectExternalSignIn', 'macFileAuthOnly', 'auxNeutralWorkspace',
           'defaultModel', 'defaultEffort',
           'orchestratorPlannerModel', 'orchestratorPlannerEffort', 'orchestratorExecutorModel', 'orchestratorExecutorEffort',
           'askTool', 'workspaceRoot', 'addDirs', 'hiddenModels',
@@ -167,8 +166,8 @@ function handleConfig(services: HostServices, req: unknown, res: unknown): void 
           'btwModel', 'btwEffort',
           'showHeaderBadge', 'showTranslateAction', 'showOrchestration', 'nativeSubagents', 'poolWideCatalog', 'selectedModels',
           'quotaPollIntervalMs', 'promptMaxBytes', 'builtInMediaPreviewOnly', 'enhanceMediaLinks', 'scheduleReleaseSeconds', 'reapStrayAcp',
-          'printTimeout', 'printTimeoutMs', 'agyIdleKillMs', 'agyReaper', 'cloudCodeUrl',
-          'autoCompactOverride', 'useG1Credits', 'lowQuotaCooldown', 'authMode', 'poolFallbackOrder', 'poolSelectionPolicy', 'credentialOrder', 'geminiBaseUrl',
+          'printTimeout', 'printTimeoutMs', 'agyIdleKillMs', 'agyReaper',
+          'autoCompactOverride', 'useG1Credits', 'lowQuotaCooldown',
         ]
         if (!allowed.includes(key)) {
           sendJson(res as RawRes, 400, { error: 'key not settable' })
@@ -198,5 +197,4 @@ function handleConfig(services: HostServices, req: unknown, res: unknown): void 
 
 export function register(reg: RouteRegistrar, services: HostServices): void {
   reg({ kind: 'exact', path: '/plugins/agy-link/config', handler: (req, res) => handleConfig(services, req, res) })
-  reg({ kind: 'exact', path: '/plugins/agy-link/config/gemini-key', handler: (req, res) => handleGeminiKeyConfig(services, req, res) })
 }

@@ -237,8 +237,8 @@ test('router CSRF gate blocks cross-origin POST to /config and /pool/* while all
     assert.equal(cfgRes.status(), 403, `POST /config from ${blockedOrigin} must be blocked`)
     assert.deepEqual(cfgRes.json(), { ok: false, error: 'cross-origin request denied' })
 
-    const poolRes = await invoke(s.route('/plugins/agy-link/pool/mode'), withOrigin(blockedOrigin, { parallel: true }))
-    assert.equal(poolRes.status(), 403, `POST /pool/mode from ${blockedOrigin} must be blocked`)
+    const poolRes = await invoke(s.route('/plugins/agy-link/pool/enable'), withOrigin(blockedOrigin, { id: 'a', enabled: false }))
+    assert.equal(poolRes.status(), 403, `POST /pool/enable from ${blockedOrigin} must be blocked`)
     assert.deepEqual(poolRes.json(), { ok: false, error: 'cross-origin request denied' })
   }
   assert.equal(writes.length, 0, 'blocked CSRF requests must not reach route handler')

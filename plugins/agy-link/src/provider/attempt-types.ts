@@ -30,8 +30,6 @@ export interface AttemptRoutingInput {
   quotaModel?: string
   /** Accounts this request must avoid (model-scoped rotation). */
   avoidAccountIds?: readonly string[]
-  /** Account id whose token was already pre-refreshed by the caller (avoids double refresh). */
-  tokenRefreshedFor?: string
 }
 
 /** Prompt, message history & multimodal attachment inputs for one attempt. */

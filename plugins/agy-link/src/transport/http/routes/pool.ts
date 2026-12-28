@@ -7,8 +7,7 @@ import { normalizeModelFamily } from '../../../common/quota-bench.ts'
 import { runRoute, sendJson, readBody, methodOf, type RawRes, type RouteRegistrar } from '../respond.ts'
 import { QUOTA_REFRESH_DEDUP_MS } from '../../../common/timeouts.ts'
 import { IN_FLIGHT_ALL, InFlightRegistry, SingleFlight } from '../../../common/in-flight.ts'
-import { detectSystemProxy } from '../../../host/wincred.ts'
-import { isolatedHomeEnv, openAccountTerminal } from '../../../host/runner.ts'
+import { detectSystemProxy } from '../../../runtime/net/system-proxy.ts'
 import { agyMcpConfigPath, registerBridgeMcpConfig } from '../../../host/mcp-bridge.ts'
 import { agyHooksConfigPath, registerAskHooksConfig } from '../../../host/user-questions-bridge.ts'
 
@@ -23,148 +22,6 @@ function safeAccountSnapshot(acc: ManagedAccount): ManagedAccount {
 function handlePoolList(services: HostServices, req: unknown, res: unknown): void {
   const { getConfig, pool } = services
       sendJson(res as RawRes, 200, safePoolSnapshot(pool, getConfig().proxyUrl.trim() || undefined))
-}
-
-function handlePoolBeginAdd(services: HostServices, req: unknown, res: unknown): void {
-  const { getConfig, pool, poolAuth } = services
-      runRoute(res, async () => {
-        if (methodOf(req) !== 'POST') {
-          sendJson(res as RawRes, 405, { error: 'POST only' })
-          return
-        }
-        const body = await readBody(req)
-        const accountId = typeof body.accountId === 'string' && body.accountId.trim() !== '' ? body.accountId.trim() : undefined
-        const cfgProxy = getConfig().proxyUrl.trim()
-        const bodyProxy = typeof body.proxyUrl === 'string' && body.proxyUrl.trim() !== '' ? body.proxyUrl.trim() : ''
-        const proxyErr = validateProxyUrl(bodyProxy)
-        if (proxyErr) {
-          sendJson(res as RawRes, 400, { ok: false, phase: 'failed', code: 'invalid_proxy', error: proxyErr })
-          return
-        }
-        if (accountId !== undefined) {
-          const acc = pool.getAccount(accountId)
-          if (!acc) {
-            sendJson(res as RawRes, 404, { ok: false, phase: 'failed', code: 'request_failed', error: 'account not found' })
-            return
-          }
-          const resolvedBodyProxy = bodyProxy && acc.proxyUrl && bodyProxy === maskProxyUrl(acc.proxyUrl) ? acc.proxyUrl : bodyProxy
-          const effectiveProxy = resolvedBodyProxy || acc.proxyUrl || cfgProxy || detectSystemProxy() || undefined
-          const st = acc.systemHome || acc.id === 'acc_primary'
-            ? await poolAuth.beginPrimary(effectiveProxy)
-            : await poolAuth.beginAccount(acc.id, effectiveProxy)
-          sendJson(res as RawRes, st.ok ? 200 : 500, st)
-          return
-        }
-        const alias = typeof body.alias === 'string' ? body.alias : undefined
-        const proxyUrl = bodyProxy || cfgProxy || detectSystemProxy() || undefined
-        const st = await poolAuth.begin(alias, proxyUrl)
-        sendJson(res as RawRes, st.ok ? 200 : 500, st)
-      })
-}
-
-function handlePoolCompleteAdd(services: HostServices, req: unknown, res: unknown): void {
-  const { pool, poolAuth } = services
-      runRoute(res, async () => {
-        if (methodOf(req) !== 'POST') {
-          sendJson(res as RawRes, 405, { error: 'POST only' })
-          return
-        }
-        const body = await readBody(req)
-        const code = typeof body.code === 'string' ? body.code : ''
-        if (!code) {
-          sendJson(res as RawRes, 400, { ok: false, phase: 'waiting', code: 'missing_code' })
-          return
-        }
-        const st = await poolAuth.submitCode(code)
-        sendJson(res as RawRes, st.ok ? 200 : 400, {
-          ok: st.ok,
-          phase: st.phase,
-          code: st.code,
-          pool: safePoolSnapshot(pool),
-        })
-      })
-}
-
-function handlePoolCancelAdd(services: HostServices, req: unknown, res: unknown): void {
-  const { pool, poolAuth } = services
-      runRoute(res, async () => {
-        if (methodOf(req) !== 'POST') {
-          sendJson(res as RawRes, 405, { error: 'POST only' })
-          return
-        }
-        await readBody(req)
-        await poolAuth.cancel()
-        sendJson(res as RawRes, 200, { ok: true, pool: safePoolSnapshot(pool) })
-      })
-}
-
-function handlePoolAdd(services: HostServices, req: unknown, res: unknown): void {
-  const { getConfig, pool, bridgeState } = services
-      runRoute(res, async () => {
-        if (methodOf(req) !== 'POST') {
-          sendJson(res as RawRes, 405, { error: 'POST only' })
-          return
-        }
-        const body = await readBody(req)
-        const alias = typeof body.alias === 'string' ? body.alias : undefined
-        const acc = pool.createAccountSlot(alias)
-        if (bridgeState.bridge !== null) {
-          const cfg = getConfig()
-          if (cfg.mcpConfigScope === 'global' || cfg.mcpConfigScope === 'both') {
-            const accTarget = agyMcpConfigPath('', isolatedHomeEnv(acc.dir))
-            registerBridgeMcpConfig(bridgeState, accTarget, cfg.mcpSchemaDoctor)
-          }
-        }
-        if (services.askBridgeState?.server != null && acc.dir && getConfig().hooksConfigPath === '') {
-          registerAskHooksConfig(services.askBridgeState, agyHooksConfigPath('', '', isolatedHomeEnv(acc.dir)))
-        }
-        // Quarantine until the terminal login completes (same contract as
-        // /agy add-account): the scheduler must not route real runs to a
-        // slot nobody has signed into yet.
-        pool.markAuthRequired(acc.id, 'not signed in yet — complete the terminal login')
-        const autoOpen = body.autoOpenTerminal !== false
-        if (autoOpen && acc.dir) {
-          openAccountTerminal(acc.dir)
-        }
-        sendJson(res as RawRes, 200, { ok: true, account: safeAccountSnapshot(acc), pool: safePoolSnapshot(pool) })
-      })
-}
-
-function handlePoolOpenTerminal(services: HostServices, req: unknown, res: unknown): void {
-  const { pool } = services
-      runRoute(res, async () => {
-        if (methodOf(req) !== 'POST') {
-          sendJson(res as RawRes, 405, { error: 'POST only' })
-          return
-        }
-        const body = await readBody(req)
-        const id = typeof body.id === 'string' ? body.id : ''
-        const acc = pool.getAccount(id)
-        if (!acc || !acc.dir) {
-          sendJson(res as RawRes, 400, { error: 'account has no isolated directory' })
-          return
-        }
-        openAccountTerminal(acc.dir)
-        sendJson(res as RawRes, 200, { ok: true, dir: acc.dir })
-      })
-}
-
-function handlePoolRemove(services: HostServices, req: unknown, res: unknown): void {
-  const { pool, store, notifyPicker } = services
-      runRoute(res, async () => {
-        if (methodOf(req) !== 'POST') {
-          sendJson(res as RawRes, 405, { error: 'POST only' })
-          return
-        }
-        const body = await readBody(req)
-        const id = typeof body.id === 'string' ? body.id : ''
-        if (pool.deleteAccount(id)) {
-          store?.cleanupStaleAccounts?.(new Set(pool.getAccounts().map((a) => a.id)))
-        }
-        // Deleting the active/primary account changes the effective account.
-        notifyPicker()
-        sendJson(res as RawRes, 200, { ok: true, pool: safePoolSnapshot(pool) })
-      })
 }
 
 function handlePoolEnable(services: HostServices, req: unknown, res: unknown): void {
@@ -242,54 +99,10 @@ function handlePoolAlias(services: HostServices, req: unknown, res: unknown): vo
       })
 }
 
-function handlePoolPrimary(services: HostServices, req: unknown, res: unknown): void {
-  const { pool, catalog, notifyPicker } = services
-      runRoute(res, async () => {
-        if (methodOf(req) !== 'POST') {
-          sendJson(res as RawRes, 405, { error: 'POST only' })
-          return
-        }
-        const body = await readBody(req)
-        const id = typeof body.id === 'string' ? body.id : ''
-        const prev = pool.getPoolData().primaryAccountId
-        if (pool.setPrimaryAccount(id)) {
-          const alreadyNotified = typeof pool.onAccountSwitch === 'function' && id !== prev
-          if (!alreadyNotified) {
-            notifyPicker()
-            void catalog.forceRefreshAndNotify(id).catch(() => undefined)
-          }
-        }
-        sendJson(res as RawRes, 200, { ok: true, pool: safePoolSnapshot(pool) })
-      })
-}
-
-function handlePoolMode(services: HostServices, req: unknown, res: unknown): void {
-  const { pool } = services
-      runRoute(res, async () => {
-        if (methodOf(req) !== 'POST') {
-          sendJson(res as RawRes, 405, { error: 'POST only' })
-          return
-        }
-        await readBody(req)
-        // Round-robin is permanently disabled per anti-ban risk control policy; always enforce sequential drain.
-        pool.setMode('sequential')
-        sendJson(res as RawRes, 200, { ok: true, pool: safePoolSnapshot(pool) })
-      })
-}
-
-/**
- * In-flight manual jobs. A manual refresh runs `agy /usage` (20s cap) plus
- * several REST calls; waiting for all of that before answering is what made
- * the console's "同步中" spin. Rapid clicks must not stack duplicate pipelines
- * either. The bookkeeping lives in `common/in-flight.ts` (owned by the real
- * work, identity-guarded removal, a hard cap so a wedged dependency cannot
- * block forever); what stays here is only the route-level wiring — which key
- * and which cap.
- */
-const WARMUP_DEDUP_MS = 180_000;
-const quotaRefreshInFlight = new InFlightRegistry(QUOTA_REFRESH_DEDUP_MS);
-const catalogWarmInFlight = new SingleFlight();
-const warmupInFlight = new InFlightRegistry(WARMUP_DEDUP_MS);
+const WARMUP_DEDUP_MS = 180_000
+const quotaRefreshInFlight = new InFlightRegistry(QUOTA_REFRESH_DEDUP_MS)
+const catalogWarmInFlight = new SingleFlight()
+const warmupInFlight = new InFlightRegistry(WARMUP_DEDUP_MS)
 
 function triggerCatalogWarm(services: HostServices): void {
   const { pool, catalog } = services
@@ -437,126 +250,10 @@ function handlePoolClearCooldown(services: HostServices, req: unknown, res: unkn
       })
 }
 
-function handlePoolSetActive(services: HostServices, req: unknown, res: unknown): void {
-  const { pool, catalog, notifyPicker } = services
-      runRoute(res, async () => {
-        if (methodOf(req) !== 'POST') {
-          sendJson(res as RawRes, 405, { error: 'POST only' })
-          return
-        }
-        const body = await readBody(req)
-        const id = typeof body.id === 'string' ? body.id : ''
-        const rawFamily = typeof body.family === 'string' ? body.family : undefined
-        const family = rawFamily ? normalizeModelFamily(rawFamily) : 'google'
-        if (rawFamily && !family) {
-          sendJson(res as RawRes, 400, { ok: false, error: 'invalid family', pool: safePoolSnapshot(pool) })
-          return
-        }
-        const targetFamily = family ?? 'google'
-        const prev = pool.peekActiveAccountId?.(targetFamily) ?? pool.getActiveAccountId(targetFamily)
-        const ok = id !== '' && pool.setActiveAccount(id, targetFamily)
-        if (ok) {
-          const alreadyNotified = typeof pool.onAccountSwitch === 'function' && id !== prev
-          if (!alreadyNotified) {
-            notifyPicker()
-            if (typeof catalog.forceRefreshAndNotify === 'function') {
-              void catalog.forceRefreshAndNotify(id).catch(() => undefined)
-            } else if (typeof catalog.forceRefresh === 'function') {
-              void catalog.forceRefresh(id).catch(() => undefined)
-            }
-          }
-        }
-        sendJson(res as RawRes, ok ? 200 : 400, { ok, pool: safePoolSnapshot(pool) })
-      })
-}
-
-function handlePoolReorder(services: HostServices, req: unknown, res: unknown): void {
-  const { getConfig, pool, catalog, notifyPicker, setOverride, onConfigWritten } = services
-      runRoute(res, async () => {
-        if (methodOf(req) !== 'POST') {
-          sendJson(res as RawRes, 405, { error: 'POST only' })
-          return
-        }
-        const body = await readBody(req)
-        const ids = Array.isArray(body.ids) ? (body.ids as unknown[]).filter((x): x is string => typeof x === 'string') : []
-        const prevActive = pool.peekActiveAccountId?.('google') ?? pool.getActiveAccountId('google')
-        if (pool.reorderAccounts(ids)) {
-          const synced = syncUnifiedOrderForSubset(
-            getConfig().credentialOrder,
-            'oauth',
-            pool.getAccounts().map((a) => a.id),
-          )
-          if (synced !== null) {
-            setOverride('credentialOrder', synced)
-            onConfigWritten('credentialOrder', synced)
-          }
-          const activeId = pool.peekActiveAccountId?.('google') ?? pool.getActiveAccountId('google')
-          const alreadyNotified = typeof pool.onAccountSwitch === 'function' && Boolean(activeId && activeId !== prevActive)
-          if (!alreadyNotified) {
-            notifyPicker()
-            if (activeId && typeof catalog.forceRefreshAndNotify === 'function') {
-              void catalog.forceRefreshAndNotify(activeId).catch(() => undefined)
-            } else if (activeId && typeof catalog.forceRefresh === 'function') {
-              void catalog.forceRefresh(activeId).catch(() => undefined)
-            }
-          }
-        }
-        sendJson(res as RawRes, 200, { ok: true, pool: safePoolSnapshot(pool) })
-      })
-}
-
-function handlePoolImport(services: HostServices, req: unknown, res: unknown): void {
-  const { getConfig, poolAuth, pool, notifyPicker } = services
-  runRoute(res, async () => {
-    if (methodOf(req) !== 'POST') {
-      sendJson(res as RawRes, 405, { error: 'POST only' })
-      return
-    }
-    const body = await readBody(req)
-    const token = typeof body.token === 'string' ? body.token.trim() : ''
-    const alias = typeof body.alias === 'string' ? body.alias.trim() : undefined
-    const bodyProxy = typeof body.proxyUrl === 'string' && body.proxyUrl.trim() !== '' ? body.proxyUrl.trim() : ''
-    const proxyErr = validateProxyUrl(bodyProxy)
-    if (proxyErr) {
-      sendJson(res as RawRes, 400, { ok: false, error: proxyErr, code: 'invalid_proxy' })
-      return
-    }
-    // 导入凭据也要走配置的代理：请求体没填 proxyUrl 时回落到 config.proxyUrl，
-    // 否则只剩 detectSystemProxy()（多数宿主进程没有 HTTP(S)_PROXY，会退化成直连），
-    // 而 token 端点在受限网络下直连必然失败。行为与本文件的 begin-add 路由保持一致。
-    const proxyUrl = bodyProxy || getConfig().proxyUrl.trim() || detectSystemProxy() || undefined
-    if (!token) {
-      sendJson(res as RawRes, 400, { ok: false, error: 'Token is required' })
-      return
-    }
-    const result = await poolAuth.importRefreshToken(token, alias, proxyUrl)
-    if (result.ok) {
-      notifyPicker()
-      sendJson(res as RawRes, 200, {
-        ok: true,
-        account: result.account ? safeAccountSnapshot(result.account) : result.account,
-        isNew: result.isNew,
-        email: result.email,
-        pool: safePoolSnapshot(pool),
-      })
-    } else {
-      sendJson(res as RawRes, 400, {
-        ok: false,
-        error: result.error || 'Import failed',
-        code: result.code,
-      })
-    }
-  })
-}
-
 export function register(reg: RouteRegistrar, services: HostServices): void {
   const routes: Array<[string, (s: HostServices, req: unknown, res: unknown) => void]> = [
-    ['', handlePoolList], ['/begin-add', handlePoolBeginAdd], ['/complete-add', handlePoolCompleteAdd],
-    ['/cancel-add', handlePoolCancelAdd], ['/import', handlePoolImport], ['/add', handlePoolAdd],
-    ['/open-terminal', handlePoolOpenTerminal], ['/remove', handlePoolRemove], ['/enable', handlePoolEnable],
-    ['/proxy', handlePoolProxy], ['/primary', handlePoolPrimary],
-    ['/mode', handlePoolMode], ['/refresh-quota', handlePoolRefreshQuota], ['/warmup', handlePoolWarmup],
-    ['/clear-cooldown', handlePoolClearCooldown], ['/set-active', handlePoolSetActive], ['/reorder', handlePoolReorder],
+    ['', handlePoolList], ['/enable', handlePoolEnable], ['/proxy', handlePoolProxy],
+    ['/refresh-quota', handlePoolRefreshQuota], ['/warmup', handlePoolWarmup], ['/clear-cooldown', handlePoolClearCooldown],
   ]
   for (const [sub, fn] of routes) reg({ kind: 'exact', path: `/plugins/agy-link/pool${sub}`, handler: (req, res) => fn(services, req, res) })
   reg({ kind: 'exact', path: '/plugins/agy-link/pool/alias', handler: (req, res) => handlePoolAlias(services, req, res) })

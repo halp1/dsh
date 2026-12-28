@@ -5,7 +5,8 @@ import type { AuthMode, PoolFallbackOrder, PoolSelectionPolicy, RouteTier } from
 
 export type { AuthMode, PoolFallbackOrder, PoolSelectionPolicy, RouteTier }
 
-export const PROVIDER_ID = 'antigravity'
+/** Not `antigravity`: dsh-plugin-subscriptions owns that route, and DSH refuses a second adapter for it. */
+export const PROVIDER_ID = 'antigravity-cli'
 export const PLUGIN_ID = 'agy-link'
 export const PKG_NAME = 'dsh-agy-link'
 
@@ -140,8 +141,6 @@ export interface PluginConfig {
    * cwd keeps that prefix small and cacheable across calls. Default: true.
    */
   auxNeutralWorkspace: boolean
-  /** Apply semantic-preserving rewrites to forwarded harness system prompts to avoid upstream prompt-fingerprint false 429 / shallow degradation (default: true). */
-  cloakSystemPrompt: boolean
   digestMaxChars: number
   /**
    * Character budget for the history digest used to seed a brand-new agy
@@ -259,11 +258,6 @@ export interface PluginConfig {
    * desktop installs need this (or per-account proxies) to reach Google.
    */
   proxyUrl: string
-  /**
-   * Opt-in `CLOUD_CODE_URL` override for model traffic (issue #265). Empty =
-   * agy's upstream; never deletes an inherited value; quota probes ignore it.
-   */
-  cloudCodeUrl: string
   /**
    * Pre-empt agy's built-in auto-updater before every spawn (issue #49).
    *

@@ -20,9 +20,24 @@ export interface HttpRequestLike {
  * fence AND browser cookie/API authentication, or `401` / `403` when rejected.
  */
 export interface ConnectionTrustLike {
-  requestRejection(request: {
-    readonly headers: Record<string, string | string[] | undefined>
-  }): 401 | 403 | undefined
+  /** Removed in DSH 0.3. */
+  requestRejection?(request: ConnectionTrustFacts): 401 | 403 | undefined
+  /** DSH 0.2.2 and later. */
+  admit?(request: ConnectionTrustFacts): { readonly rejection: 401 | 403 | 503 } | { readonly peer: { readonly principal: { readonly kind: string } } }
+}
+
+interface ConnectionTrustFacts {
+  readonly headers: Record<string, string | string[] | undefined>
+}
+
+/** Apply the host's own fence. A connection that offers no known check is refused, never waved through. */
+export function connectionRejection(connection: ConnectionTrustLike, request: ConnectionTrustFacts): 401 | 403 | undefined {
+  if (typeof connection.admit === 'function') {
+    const admission = connection.admit(request)
+    if ('rejection' in admission) return admission.rejection === 403 ? 403 : 401
+    return admission.peer.principal.kind === 'owner' ? undefined : 403
+  }
+  return typeof connection.requestRejection === 'function' ? connection.requestRejection(request) : 403
 }
 
 export function headerFirst(req: HttpRequestLike, name: string): string {
@@ -65,7 +80,7 @@ export function isLoopbackHostname(hostname: string): boolean {
  * Authorize a plugin HTTP request.
  *
  * When DSH's `connection` service is present, delegate directly to its
- * `requestRejection(req)` fence so requests arriving over configured
+ * own admission fence so requests arriving over configured
  * `trustedHosts` (Cloudflare Tunnel / reverse proxy) with valid browser auth
  * cookies succeed while untrusted origins and unauthenticated callers are
  * rejected with 403/401.
@@ -78,9 +93,7 @@ export function authorizePluginRequest(
   req: HttpRequestLike,
   connection?: ConnectionTrustLike,
 ): 401 | 403 | undefined {
-  if (connection && typeof connection.requestRejection === 'function') {
-    return connection.requestRejection({ headers: req.headers ?? {} })
-  }
+  if (connection) return connectionRejection(connection, { headers: req.headers ?? {} })
   const secFetchSite = headerFirst(req, 'sec-fetch-site').toLowerCase()
   if (secFetchSite === 'cross-site') return 403
 

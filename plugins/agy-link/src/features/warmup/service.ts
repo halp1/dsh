@@ -85,9 +85,6 @@ export class WarmupService {
       proxy: this.globalProxy,
       agyVersion: this._agyVersion,
       log: this.log,
-      ...(typeof quota?.getValidAccessToken === 'function'
-        ? { prepareToken: async (acc: ManagedAccount) => (await quota.getValidAccessToken(acc, 5 * 60_000)) !== null }
-        : {}),
       ...(this.cliDeps.bin !== undefined ? { bin: this.cliDeps.bin } : {}),
     }
   }

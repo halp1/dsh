@@ -6,7 +6,7 @@ import type { AgyGenerateOptions } from '../../src/common/protocol.ts'
 
 function ctx(over: Partial<AgyGenerateOptions> = {}, cfg: Partial<PluginConfig> = {}, extra: { sessionCwd?: (id: string) => string | undefined } = {}) {
   const warnings: string[] = []
-  const options = { provider: 'antigravity', model: 'gemini-3.8-flash', messages: [], ...over } as unknown as AgyGenerateOptions
+  const options = { provider: 'antigravity-cli', model: 'gemini-3.8-flash', messages: [], ...over } as unknown as AgyGenerateOptions
   const context = resolveCallContext({
     options,
     cfg: { ...defaultConfig(), permissionMode: 'accept-edits', ...cfg },
@@ -89,7 +89,7 @@ test('workspace precedence: config > session cwd > process cwd (with one warning
 
 test('missing binary throws AGY_NOT_INSTALLED before any work', () => {
   assert.throws(() => resolveCallContext({
-    options: { provider: 'antigravity', model: 'm', messages: [] } as unknown as AgyGenerateOptions,
+    options: { provider: 'antigravity-cli', model: 'm', messages: [] } as unknown as AgyGenerateOptions,
     cfg: defaultConfig(),
     bin: null,
     warnOnce: () => {},

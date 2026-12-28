@@ -44,7 +44,7 @@ function msg(role: 'user' | 'assistant' | 'system', text: string): Message {
 
 function opts(messages: Message[], extra: Partial<GenerateOptions> & Record<string, unknown> = {}): GenerateOptions {
   return {
-    provider: 'antigravity',
+    provider: 'antigravity-cli',
     model: 'gemini-3.8-flash',
     messages,
     ...extra,
@@ -637,7 +637,7 @@ rl.on('close', () => process.exit(0));
       sandbox: false,
       agent: '',
     }
-    const slot: AttemptSlot = { releaseOnce: () => {}, armHandoff: () => null }
+    const slot: AttemptSlot = { releaseOnce: () => {} }
     try {
       const rec = await runAcpAttempt(acpPool, deps, input, slot)
       assert.ok(rec)
@@ -778,7 +778,7 @@ rl.on('close', () => process.exit(0));
       sandbox: false,
       agent: '',
     })
-    const slot: AttemptSlot = { releaseOnce: () => {}, armHandoff: () => null }
+    const slot: AttemptSlot = { releaseOnce: () => {} }
     try {
       // 1) Post-tool turn: span 0 cuts on tool; continuation span 1 must surface RATE_LIMIT with zero leaked banner text
       const rec1 = await runAcpAttempt(acpPool, deps, baseInput('sess-b-1'), slot)

@@ -22,7 +22,7 @@ const SHIPPED = defaultConfig().contextWindowDefault
 
 async function advertised(cfg: Record<string, unknown>, model = 'gemini-4-hydrogen'): Promise<number | undefined> {
   const { adapter } = makeAdapter(cfg)
-  return (await adapter.resolveModel('antigravity', model))?.context?.contextWindow
+  return (await adapter.resolveModel('antigravity-cli', model))?.context?.contextWindow
 }
 
 test('learned window < user setting: agy reports the truth only while the configured window is the shipped default', async (t) => {

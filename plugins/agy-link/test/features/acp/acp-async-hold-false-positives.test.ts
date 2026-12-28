@@ -177,7 +177,6 @@ function makeAttemptInput(
 }
 
 const dummySlot: AttemptSlot = {
-  armHandoff: () => ({ onFirstEvent: () => {}, dispose: () => {}, released: () => false, timedOut: () => false }),
   releaseOnce: () => {},
 }
 

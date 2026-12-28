@@ -13,7 +13,7 @@ Resolution order (highest first): `DSH_AGY_*` environment variable → runtime o
 | `enabled` | `DSH_AGY_ENABLED` | `true` | Master switch |
 | `agyBin` | `DSH_AGY_BIN` | `''` (auto-detect) | Path to the `agy` binary |
 | `extraArgs` | `DSH_AGY_EXTRA_ARGS` | `[]` | Extra argv appended to every `agy` spawn (space separated in the env var) |
-| `permissionMode` | `DSH_AGY_MODE` | `skip` | `skip` / `auto` / `plan` / `accept-edits`. `DSH_AGY_SKIP_PERMISSIONS` maps `true`→`skip`, `false`→`plan` |
+| `permissionMode` | `DSH_AGY_MODE` | `accept-edits` | `skip` / `auto` / `plan` / `accept-edits`. `accept-edits` asks DSH before running commands, `skip` never asks. `DSH_AGY_SKIP_PERMISSIONS` maps `true`→`skip`, `false`→`plan` |
 | `sandbox` | `DSH_AGY_SANDBOX` | `false` | Run `agy` with OS terminal sandboxing (`--sandbox`) |
 | `agent` | `DSH_AGY_AGENT` | `''` (agy default) | Default custom Markdown agent name (`--agent`) |
 | `agySettings` | `DSH_AGY_SETTINGS` | `''` | Inline JSON object or file path passed to `agy --settings` |

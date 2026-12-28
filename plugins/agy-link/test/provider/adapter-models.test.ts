@@ -19,19 +19,19 @@ test('listModels is side-effect free: listing never spawns model discovery', asy
     0,
   )
   const { adapter } = makeAdapter({}, { catalog } as never)
-  await adapter.listModels('antigravity')
-  await adapter.listModels('antigravity')
+  await adapter.listModels('antigravity-cli')
+  await adapter.listModels('antigravity-cli')
   assert.equal(probes, 0, 'refresh belongs to startup/account-switch paths, never to listing')
 })
 
 test('listModels and resolveModel advertise text and image modalities (multimodal)', async () => {
   const { adapter } = makeAdapter()
-  const models = await adapter.listModels('antigravity')
+  const models = await adapter.listModels('antigravity-cli')
   assert.ok(models.length > 0)
   for (const m of models) {
     assert.deepEqual(m.inputModalities, ['text', 'image'], `model ${m.id} should advertise text and image modalities`)
   }
-  const resolved = await adapter.resolveModel('antigravity', 'gemini-3.7-flash')
+  const resolved = await adapter.resolveModel('antigravity-cli', 'gemini-3.7-flash')
   assert.deepEqual(resolved.inputModalities, ['text', 'image'])
 })
 
@@ -49,7 +49,7 @@ test('listModels never returns duplicate ids even with duplicate fallback defs (
       { id: 'claude-sonnet-4-6', name: 'Claude Sonnet 4.6 (dup)' },
     ],
   }, { log: (m) => logs.push(m) })
-  const models = await adapter.listModels('antigravity')
+  const models = await adapter.listModels('antigravity-cli')
   const ids = models.map((m) => m.id)
   assert.equal(new Set(ids).size, ids.length, 'listModels ids must be unique')
   assert.deepEqual(ids, ['gemini-3.7-flash', 'claude-sonnet-4-6'])
@@ -63,25 +63,25 @@ test('listModels never returns duplicate ids even with duplicate fallback defs (
 
 test('listModels hides hiddenModels from the picker while resolveModel still resolves them', async () => {
   const { adapter } = makeAdapter({ hiddenModels: ['gemini-4-carbon', ' gemini-pro-orchestrator '] })
-  const models = await adapter.listModels('antigravity')
+  const models = await adapter.listModels('antigravity-cli')
   const ids = models.map((m) => m.id)
   assert.ok(!ids.includes('gemini-4-carbon'), 'a hidden id must leave the picker list')
   assert.ok(!ids.includes('gemini-pro-orchestrator'), 'hidden ids are matched after trimming')
   assert.ok(ids.includes('claude-sonnet-5-5'), 'unlisted models stay visible (deny-list semantics)')
   // resolveModel deliberately does not filter: in-flight sessions and direct
   // references keep resolving a model after it has been hidden.
-  const resolved = await adapter.resolveModel('antigravity', 'gemini-4-carbon')
+  const resolved = await adapter.resolveModel('antigravity-cli', 'gemini-4-carbon')
   assert.equal(resolved.id, 'gemini-4-carbon')
   assert.equal(resolved.name, 'Gemini 4 Carbon')
 })
 
 test('resolveModel uniformly advertises 1M context window across all Antigravity models (ADR-013)', async () => {
   const { adapter } = makeAdapter()
-  const gemini = await adapter.resolveModel('antigravity', 'gemini-3.7-flash')
+  const gemini = await adapter.resolveModel('antigravity-cli', 'gemini-3.7-flash')
   assert.equal(gemini.context?.contextWindow, 1_048_576)
-  const claude = await adapter.resolveModel('antigravity', 'claude-sonnet-4-6')
+  const claude = await adapter.resolveModel('antigravity-cli', 'claude-sonnet-4-6')
   assert.equal(claude.context?.contextWindow, 1_048_576)
-  const gpt = await adapter.resolveModel('antigravity', 'gpt-oss-120b-medium')
+  const gpt = await adapter.resolveModel('antigravity-cli', 'gpt-oss-120b-medium')
   assert.equal(gpt.context?.contextWindow, 1_048_576)
 })
 
@@ -93,11 +93,11 @@ test('listModels and resolveModel defensively handle empty IDs, empty names, and
       { id: 'effort-model', name: 'Effort Model', efforts: ['high', 'low', 'high'] },
     ],
   })
-  const models = await adapter.listModels('antigravity')
+  const models = await adapter.listModels('antigravity-cli')
   assert.equal(models.some((m) => m.id.trim() === ''), false)
   assert.ok(models.some((m) => m.id === 'valid-model' && m.name === 'valid-model'))
 
-  const resolved = await adapter.resolveModel('antigravity', 'effort-model')
+  const resolved = await adapter.resolveModel('antigravity-cli', 'effort-model')
   assert.ok(resolved.reasoning)
   // Canonical order (common/reasoning.ts) + dedupe, so the model menu always
   // reads Low → Medium → High → Extra regardless of the order agy printed.
@@ -106,7 +106,7 @@ test('listModels and resolveModel defensively handle empty IDs, empty names, and
   assert.deepEqual(resolved.reasoning.efforts.map((e) => e.name), ['Low', 'High'])
   assert.equal(resolved.reasoning.defaultEffort, 'high')
 
-  const resolvedNoEffort = await adapter.resolveModel('antigravity', 'valid-model')
+  const resolvedNoEffort = await adapter.resolveModel('antigravity-cli', 'valid-model')
   assert.equal(resolvedNoEffort.reasoning, undefined)
 })
 
@@ -152,18 +152,18 @@ test('listModels exposes union of models across all accounts while resolveModel 
 
   // 1. With free account active: only models supported by acc_free are listed (argon excluded)
   activeId = 'acc_free'
-  const freeModels = await adapter.listModels('antigravity')
+  const freeModels = await adapter.listModels('antigravity-cli')
   assert.ok(freeModels.some((m) => m.id === 'gemini-3.8-flash'))
   assert.ok(!freeModels.some((m) => m.id === 'gemini-4-argon'), 'free account without argon must not advertise argon in picker')
 
   // 2. When switched to pro account: argon is listed in the picker
   activeId = 'acc_pro'
-  const proModels = await adapter.listModels('antigravity')
+  const proModels = await adapter.listModels('antigravity-cli')
   assert.ok(proModels.some((m) => m.id === 'gemini-4-argon'), 'pro account must advertise argon in picker')
 
   // 3. Resolving gemini-4-argon succeeds from union models without mutating active account (pure query)
   activeId = 'acc_free'
-  const resolved = await adapter.resolveModel('antigravity', 'gemini-4-argon')
+  const resolved = await adapter.resolveModel('antigravity-cli', 'gemini-4-argon')
   assert.equal(resolved.id, 'gemini-4-argon')
   assert.equal(activeId, 'acc_free', 'resolveModel must remain side-effect free')
 
@@ -181,7 +181,7 @@ test('listModels exposes union of models across all accounts while resolveModel 
       { id: 'gemini-4-argon', name: 'Gemini 4 Argon' },
     ],
   }, { pool: fakePoolNoArgon as any })
-  const freeOnlyModels = await adapterNoArgon.listModels('antigravity')
+  const freeOnlyModels = await adapterNoArgon.listModels('antigravity-cli')
   assert.ok(!freeOnlyModels.some((m) => m.id === 'gemini-4-argon'), 'pool without any argon accounts must not show gemini-4-argon')
 })
 
@@ -201,7 +201,7 @@ test('N lookups of an unavailable model do not rewrite or mutate the pool', asyn
   }, { pool: fakePool as any })
 
   for (let i = 0; i < 20; i++) {
-    const info = await adapter.resolveModel('antigravity', 'gemini-4-argon')
+    const info = await adapter.resolveModel('antigravity-cli', 'gemini-4-argon')
     assert.equal(info.id, 'gemini-4-argon')
   }
   assert.equal(persistCalls, 0, 'repeated lookups of unsupported model must not rewrite the pool')
@@ -237,8 +237,8 @@ test('listModels hides orchestrator entries when showOrchestration=false while r
       { id: 'gemini-pro-orchestrator-neon', name: 'Orchestrator (Neon)' },
     ],
   })
-  const ids = (await adapter.listModels('antigravity')).map((m) => m.id)
+  const ids = (await adapter.listModels('antigravity-cli')).map((m) => m.id)
   assert.deepEqual(ids, ['gemini-4-hydrogen'])
-  const resolved = await adapter.resolveModel('antigravity', 'gemini-pro-orchestrator-neon')
+  const resolved = await adapter.resolveModel('antigravity-cli', 'gemini-pro-orchestrator-neon')
   assert.equal(resolved.id, 'gemini-pro-orchestrator-neon')
 })

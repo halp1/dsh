@@ -5,42 +5,14 @@
 // `process.platform` and restored in a finally block.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
-
-import { SessionStore, SENT_IMAGE_IDS_MAX } from '../../src/host/sessions.ts'
-import { mergeSentImageIds } from '../../src/provider/finalize.ts'
-import { runBootHygiene } from '../../src/host/boot-hygiene.ts'
-import { runMaintenancePass } from '../../src/host/boot-maintenance.ts'
-import type { HostServices } from '../../src/host/services.ts'
-import { selectSessionAccount } from '../../src/provider/account-selection.ts'
-import type { AccountPoolManager } from '../../src/host/pool.ts'
-import { agyFetch } from '../../src/host/net.ts'
+import { join } from 'node:path'
 import { defineAgyAskTool, resolveAskModel } from '../../src/host/ask-tool.ts'
 import { resolveTranslateTarget } from '../../src/features/translation/target.ts'
 import { defaultConfig, type PluginConfig } from '../../src/common/types.ts'
 import type { ManagedAccount } from '../../src/common/pool-types.ts'
 import type { Catalog } from '../../src/host/models.ts'
-import {
-  getStoredToken,
-  getValidAccessToken,
-  isAccessTokenFresh,
-  isCurrentAccountGrant,
-  persistRefreshedToken,
-  quotaTokenFilePath,
-  readLinuxSecretToken,
-  readMacKeychainToken,
-  readSystemKeychainToken,
-  readWindowsCredentialToken,
-  type QuotaTokenDeps,
-} from '../../src/features/quota/token.ts'
-import { extractStepThoughts, extractToolInfo } from '../../src/runtime/agy/db/extract.ts'
-import { fetchQuotaSummary, fetchUserQuota, type QuotaHttpDeps } from '../../src/features/quota/http.ts'
-import { AGY_ENDPOINTS } from '../../src/host/oauth.ts'
-import { handleGoal, handleSession, handleClear } from '../../src/host/commands/session.ts'
-import type { CommandDeps, CommandContext } from '../../src/host/commands/shared.ts'
-import { ensureIsolatedKeychain, purgeStaleIsolatedKeychain } from '../../src/runtime/agy/keychain.ts'
 
 // ---- small helpers --------------------------------------------------------
 
@@ -77,35 +49,6 @@ function setSystemHome(home: string): () => void {
 function account(id: string, over: Partial<ManagedAccount> = {}): ManagedAccount {
   return { id, alias: id, dir: '', enabled: true, createdAt: 0, cooldowns: {}, quotas: {}, ...over }
 }
-
-// ===== 4. net.ts ===========================================================
-
-test('agyFetch: direct branch (no proxy) surfaces URL errors without a real request', async () => {
-  const restorePlatform = setPlatform('aix') // skip scutil/registry/gsettings probes
-  const saved = ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy'].map((k) => [k, process.env[k]] as const)
-  for (const [k] of saved) delete process.env[k]
-  try {
-    await assert.rejects(() => agyFetch('not a valid url'), TypeError)
-  } finally {
-    for (const [k, v] of saved) {
-      if (v === undefined) delete process.env[k]
-      else process.env[k] = v
-    }
-    restorePlatform()
-  }
-})
-
-test('agyFetch: explicit proxy branch caches one agent per proxy URL', async () => {
-  const signal = AbortSignal.abort()
-  const init = { signal }
-  // Two aborted calls: the second hits the per-proxy cache instead of building a new agent.
-  await assert.rejects(() => agyFetch('http://127.0.0.1:9/x', init, 'http://127.0.0.1:3128'))
-  await assert.rejects(() => agyFetch('http://127.0.0.1:9/x', init, 'http://127.0.0.1:3128'))
-})
-
-test('agyFetch: an invalid proxy URL throws synchronously', () => {
-  assert.throws(() => agyFetch('http://127.0.0.1:9/x', {}, 'not a url'), /Invalid URL/)
-})
 
 // ===== 5. ask-tool =========================================================
 

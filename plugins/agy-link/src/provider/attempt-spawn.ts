@@ -7,11 +7,8 @@
 import { LlmError } from '@deepseek-ai/dsh-llm'
 import { isGeminiKeyAccountId } from '../common/pool-types.ts'
 import { Err } from '../common/types.ts'
-import { ensureIsolatedKeychain } from '../runtime/agy/keychain.ts'
 import { startAgyProcess, type RunningProcess } from '../runtime/agy/process.ts'
 import { agyHomeDirFor, snapshotAgyLogs, type AgyLogSnapshot } from '../host/agy-log.ts'
-import { readAccountCredential } from '../domain/credentials/backup.ts'
-import { accountTokenFilePath } from '../domain/credentials/docs.ts'
 import { buildAgyEnv, pickProxy } from '../runtime/net/account-env.ts'
 import {
   persistBindingOnResult,
@@ -41,12 +38,6 @@ function abortableDelay(ms: number, signal: AbortSignal | undefined, abortedMess
 function brief(s: string): string {
   const flat = s.trim().replace(/\s+/g, ' ')
   return flat.length > 300 ? flat.slice(0, 300) + '...' : flat
-}
-
-function prepareIsolatedAccountHome(account: AttemptInput['account'], log?: (msg: string) => void): void {
-  if (!account?.dir) return
-  ensureIsolatedKeychain(account.dir)
-  if (!account.systemHome && !isGeminiKeyAccountId(account.id)) readAccountCredential(accountTokenFilePath(account, account.dir), log)
 }
 
 function stampAttemptBridgeEnv(env: NodeJS.ProcessEnv, input: AttemptInput): void {
@@ -95,7 +86,6 @@ export async function startAttemptProcess(
   // Only SECONDARY pool accounts get an isolated HOME. The primary account
   // rides the real system HOME (agy 1.1.15 keeps credentials in the macOS
   // Keychain); injecting HOME there signs agy out.
-  prepareIsolatedAccountHome(account, deps.log)
   // Snapshot agy's per-run log set BEFORE spawning so evidence found after the
   // run can be attributed to THIS run (each invocation writes a fresh
   // cli-*.log). Only this log separates a genuine sign-out from a keyring
@@ -135,7 +125,6 @@ export async function startAttemptProcess(
     // Arm the narrow hand-off BEFORE the spawn: stdout can deliver the first
     // line before startAgyProcess() even returns, and that first line is the
     // proof that agy is past its credential read.
-    const slotHandoff = slot.armHandoff()
     const effectiveCwd = input.persistBinding && input.binding?.cwd ? input.binding.cwd : workspaceRoot
     proc = startAgyProcess({
       bin: input.bin,
@@ -163,7 +152,6 @@ export async function startAttemptProcess(
       onLine: (line) => recorder.feedLine(
         line,
         (ev) => { persistBindingOnResult(deps, input, recorder, ev); input.agyOnEvent?.(ev) },
-        () => slotHandoff?.onFirstEvent(),
       ),
     })
     spawned = true

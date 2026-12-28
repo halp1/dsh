@@ -5,42 +5,15 @@
 // `process.platform` and restored in a finally block.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
-
+import { join } from 'node:path'
 import { SessionStore, SENT_IMAGE_IDS_MAX } from '../../src/host/sessions.ts'
 import { mergeSentImageIds } from '../../src/provider/finalize.ts'
-import { runBootHygiene } from '../../src/host/boot-hygiene.ts'
-import { runMaintenancePass } from '../../src/host/boot-maintenance.ts'
-import type { HostServices } from '../../src/host/services.ts'
 import { selectSessionAccount } from '../../src/provider/account-selection.ts'
 import type { AccountPoolManager } from '../../src/host/pool.ts'
-import { agyFetch } from '../../src/host/net.ts'
-import { defineAgyAskTool, resolveAskModel } from '../../src/host/ask-tool.ts'
-import { resolveTranslateTarget } from '../../src/features/translation/target.ts'
 import { defaultConfig, type PluginConfig } from '../../src/common/types.ts'
 import type { ManagedAccount } from '../../src/common/pool-types.ts'
-import type { Catalog } from '../../src/host/models.ts'
-import {
-  getStoredToken,
-  getValidAccessToken,
-  isAccessTokenFresh,
-  isCurrentAccountGrant,
-  persistRefreshedToken,
-  quotaTokenFilePath,
-  readLinuxSecretToken,
-  readMacKeychainToken,
-  readSystemKeychainToken,
-  readWindowsCredentialToken,
-  type QuotaTokenDeps,
-} from '../../src/features/quota/token.ts'
-import { extractStepThoughts, extractToolInfo } from '../../src/runtime/agy/db/extract.ts'
-import { fetchQuotaSummary, fetchUserQuota, type QuotaHttpDeps } from '../../src/features/quota/http.ts'
-import { AGY_ENDPOINTS } from '../../src/host/oauth.ts'
-import { handleGoal, handleSession, handleClear } from '../../src/host/commands/session.ts'
-import type { CommandDeps, CommandContext } from '../../src/host/commands/shared.ts'
-import { ensureIsolatedKeychain, purgeStaleIsolatedKeychain } from '../../src/runtime/agy/keychain.ts'
 
 // ---- small helpers --------------------------------------------------------
 
@@ -153,81 +126,6 @@ test('mergeSentImageIds: dedupes, skips junk, caps to the newest ids', () => {
   assert.equal(capped[0], 'id-5')
   // custom cap keeps the tail
   assert.deepEqual(mergeSentImageIds(['1', '2', '3'], ['4'], 2), ['3', '4'])
-})
-
-// ===== 2. boot-hygiene =====================================================
-
-function hygieneServices(over: {
-  accounts?: ManagedAccount[]
-  swept?: number
-  logsSwept?: number
-  cleanupThrows?: boolean
-  logs: string[]
-  retention?: number
-}): HostServices {
-  const accounts = over.accounts ?? []
-  const store = {
-    cleanupStaleAccounts: (ids: Set<string>) => {
-      if (over.cleanupThrows) throw new Error('cleanup boom')
-      void ids
-    },
-  }
-  const pool = {
-    dir: '/tmp/pool',
-    getAccounts: () => accounts,
-    sweepStaleStaging: () => over.swept ?? 0,
-    sweepOldLogs: () => over.logsSwept ?? 0,
-    markAuthRequired: () => {},
-  }
-  return {
-    pool,
-    store,
-    log: (m: string) => over.logs.push(m),
-    getConfig: () => ({ ...defaultConfig(), logRetentionDays: over.retention ?? 7 }),
-  } as unknown as HostServices
-}
-
-test('boot-hygiene: staging/log sweeps are deferred, not run on the plugin-load path', () => {
-  const restore = setPlatform('linux')
-  const logs: string[] = []
-  try {
-    const services = hygieneServices({
-      accounts: [account('acc_a', { dir: '' }), account('acc_b', { dir: '/tmp/acc_b' })],
-      swept: 2,
-      logsSwept: 3,
-      logs,
-    })
-    runBootHygiene(services)
-    // Startup must stay cheap: a pool of N accounts no longer pays N staging
-    // walks plus the ecosystem mirror before the first frame.
-    assert.equal(logs.some((l) => l.includes('stale staging')), false)
-    assert.equal(logs.some((l) => l.includes('old log file')), false)
-
-    // The deferred pass owns them now, and reports one summary line.
-    const result = runMaintenancePass({
-      accounts: () => [],
-      sweepStaging: () => 2,
-      sweepLogs: () => 3,
-      log: (m) => logs.push(m),
-      reapOrphans: false,
-    })
-    assert.equal(result.staging, 2)
-    assert.equal(result.logs, 3)
-    assert.ok(logs.some((l) => l.includes('maintenance: swept') && l.includes('2 staging dir(s)') && l.includes('3 old log(s)')))
-  } finally {
-    restore()
-  }
-})
-
-test('boot-hygiene: zero sweeps emit no log, and a throwing cleanup is swallowed', () => {
-  const restore = setPlatform('linux')
-  const logs: string[] = []
-  try {
-    runBootHygiene(hygieneServices({ swept: 0, logsSwept: 0, cleanupThrows: true, logs }))
-    assert.deepEqual(logs, [])
-  } finally {
-    restore()
-  }
 })
 
 // ===== 3. account-selection ================================================

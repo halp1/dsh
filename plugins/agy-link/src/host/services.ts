@@ -11,13 +11,11 @@ import { AcpSessionPool } from '../features/acp/index.ts'
 import { BackgroundWakeWatcher } from '../features/background/watcher.ts'
 import { EcosystemService } from '../features/ecosystem/index.ts'
 import { AccountQuotaRefresher } from '../features/quota/freshness.ts'
-import { supportsSshIsolation } from '../runtime/agy/env.ts'
 import { buildAgyEnv, setGeminiApiKeyReader, setGeminiKeyCredentialsReader } from '../runtime/net/account-env.ts'
 import type { AgyAdapter } from './adapter.ts'
 import { AuthHelper } from './auth.ts'
 import { BridgeSteps } from './bridge-steps.ts'
 import { createCachedConfigResolver } from './config-cache.ts'
-import { readAccountCredential } from './credential-backup.ts'
 import { collectSessionCwds, readSessionImage, resolveSessionGoal } from './dsh-session-bridge.ts'
 import { createEffortUnsupportedStore } from './effort-unsupported-store.ts'
 import { GeminiKeyPoolManager } from './gemini-key-pool.ts'
@@ -26,28 +24,24 @@ import { createForcedPlanGuard } from './host-aux-runners.ts'
 import { agyMcpConfigPath, registerBridgeMcpConfig, type BridgeRegistryState } from './mcp-bridge.ts'
 import { defaultMediaDir } from './media.ts'
 import { ModelCatalog } from './models.ts'
-import { setRuntimeAgyVersion } from './oauth.ts'
 import { optionalService } from './optional-service.ts'
 import { StreamJsonParser } from './parser.ts'
 import { AccountPoolManager } from './pool.ts'
-import { PoolAuthFlow } from './pool-auth.ts'
 import { QuotaService } from './quota.ts'
-import { buildCliQuotaDeps } from './quota-cli-deps.ts'
 import { RunRegistry } from './run-registry.ts'
-import { isolatedHomeEnv, parseVersion, probeProcess, resolveAgyBin } from './runner.ts'
+import { parseVersion, probeProcess, resolveAgyBin } from './runner.ts'
 import { ACP_REPORT_RECORD_TYPE, createSessionRecords } from './session-records.ts'
 import { SessionStore } from './sessions.ts'
 import {
   createAgyAdapterForHost,
   createAuxFeatureServices,
-  createPrimarySlotRestorer,
   isSessionArchivedInCtx,
   resolveBackgroundAgentInCtx,
   safeCtxGet,
 } from './services-wiring.ts'
 import { agyHooksConfigPath, registerAskHooksConfig, type AskHooksRegistryState } from './user-questions-bridge.ts'
 import { WarmupService } from './warmup.ts'
-import { detectSystemProxy } from './wincred.ts'
+import { detectSystemProxy } from '../runtime/net/system-proxy.ts'
 
 type LastRunTelemetry = {
   processOk: boolean
@@ -109,10 +103,7 @@ function createCoreHostHelpers(ctx: Context, entryConfig: Record<string, unknown
         const parsed = parseVersion(v.stdout)
         const previous = state.versionCache
         state.versionCache = parsed
-        if (parsed) {
-          setRuntimeAgyVersion(parsed)
-          if (previous !== parsed) onVersionChanged()
-        }
+        if (parsed && previous !== parsed) onVersionChanged()
         return parsed
       })
       .finally(() => { versionProbe = null })
@@ -140,18 +131,7 @@ function wirePoolAndAccountRuntime(opts: {
   geminiKeys.onChange = () => routingBus.notify()
   setGeminiApiKeyReader(readGeminiApiKey)
   setGeminiKeyCredentialsReader((accountId) => geminiKeys.resolveCredentials(accountId, getConfig().geminiBaseUrl))
-  for (const account of pool.getAccounts()) {
-    if (account.dir && !account.systemHome) {
-      readAccountCredential(join(account.dir, '.gemini', 'antigravity-cli', 'antigravity-oauth-token'), log)
-    }
-  }
-  const quota = new QuotaService(pool, () => getConfig().proxyUrl || detectSystemProxy() || '', version, {
-    ...buildCliQuotaDeps({
-      bin, viaCli: () => getConfig().quotaViaCli, preemptAutoUpdate: () => getConfig().suppressAgyAutoUpdate,
-      poolDir: () => pool.dir, respectExternalSignIn: () => getConfig().respectExternalSignIn, log,
-    }),
-    respectExternalSignIn: () => getConfig().respectExternalSignIn,
-  })
+  const quota = new QuotaService(pool, () => getConfig().proxyUrl || detectSystemProxy() || '', version, { bin, log })
   const getDiscoveryEnv = (account?: ManagedAccount): NodeJS.ProcessEnv => {
     const cfg = getConfig()
     const env = buildAgyEnv({ ...(account === undefined ? {} : { account }), cfg, telemetryFlags: true })
@@ -173,42 +153,15 @@ function wirePoolAndAccountRuntime(opts: {
   const bridgeState: BridgeRegistryState = { bridge: null, restores: [], log }
   const askBridgeState: AskHooksRegistryState = { server: null, restores: [] }
   const ecosystem = new EcosystemService({ pool, getConfig, log })
-  let acpPoolRef: AcpSessionPool | null = null
-  const restorePrimarySlot = createPrimarySlotRestorer({ pool, acpPool: () => acpPoolRef!, getConfig, log })
   const isArchived = (sid: string) => isSessionArchivedInCtx(ctx, sid)
   const acpPool = new AcpSessionPool({
     bin, cfg: getConfig, log, isArchived,
-    onDrainExpired: (info) => {
-      for (const target of info.targets) {
-        appendAcpNotice(target.sessionKey, {
-          kind: 'acp-drain-aborted',
-          text: '因账号切换，旧账号上仍在运行的后台任务已被中止。\nBackground tasks on the previous account were stopped because the credential slot switched accounts.',
-        })
-      }
-    },
-    onDrainClosed: () => { void restorePrimarySlot('drain-closed') },
-    onIdle: () => { void restorePrimarySlot('idle') },
   })
-  acpPoolRef = acpPool
   geminiKeys.onKeyChanged = (keyId) => { acpPool.evictAccount(geminiKeyAccountId(keyId), false); routingBus.notify() }
   geminiKeys.onKeyRemoved = (keyId) => { acpPool.evictAccount(geminiKeyAccountId(keyId), true); routingBus.notify() }
-  const poolAuth = new PoolAuthFlow(pool, quota, log, {
-    onUpdate: () => { notifyPicker(); const activeId = pool.getActiveAccountId('google'); if (activeId) void catalog.forceRefreshAndNotify(activeId).catch(() => undefined) },
-    onAccountReauthenticated: (id) => { acpPool.evictAccount(id) },
-    onIsolatedAccountCommitted: (acc) => {
-      const cfg = getConfig()
-      if (cfg.syncAccountCustomizations) ecosystem.syncAccount(acc)
-      if (bridgeState.bridge !== null && acc.dir && (cfg.mcpConfigScope === 'global' || cfg.mcpConfigScope === 'both')) {
-        registerBridgeMcpConfig(bridgeState, agyMcpConfigPath('', isolatedHomeEnv(acc.dir)), cfg.mcpSchemaDoctor)
-      }
-      if (askBridgeState.server !== null && acc.dir && cfg.hooksConfigPath === '') {
-        registerAskHooksConfig(askBridgeState, agyHooksConfigPath('', '', isolatedHomeEnv(acc.dir)))
-      }
-    },
-  })
   return {
     store, routingBus, pool, geminiKeys, quota, catalog, sessionsSvc, appendRecordTo, appendPluginRecordTo,
-    appendAcpNotice, bridgeState, askBridgeState, ecosystem, acpPool, poolAuth, isArchived,
+    appendAcpNotice, bridgeState, askBridgeState, ecosystem, acpPool, isArchived,
   }
 }
 
@@ -217,7 +170,7 @@ export function createHostServices(ctx: Context, entryConfig: Record<string, unk
     core.bridgeState.bridge?.noteToolsChanged()
   })
   const core = wirePoolAndAccountRuntime({ ctx, getConfig, bin, version, log, notifyPicker })
-  const { store, routingBus, pool, geminiKeys, quota, catalog, sessionsSvc, appendRecordTo, appendPluginRecordTo, appendAcpNotice, bridgeState, askBridgeState, ecosystem, acpPool, poolAuth, isArchived } = core
+  const { store, routingBus, pool, geminiKeys, quota, catalog, sessionsSvc, appendRecordTo, appendPluginRecordTo, appendAcpNotice, bridgeState, askBridgeState, ecosystem, acpPool, isArchived } = core
 
   let adapterRef: AgyAdapter | null = null
   const quotaRefresher = new AccountQuotaRefresher(
@@ -225,7 +178,6 @@ export function createHostServices(ctx: Context, entryConfig: Record<string, unk
     undefined, undefined, { isBusy: () => adapterRef !== null && adapterRef.activeRunCount() > 0 },
   )
   pool.onAccountSwitch = (newActiveId: string) => {
-    if (process.platform === 'win32' && !supportsSshIsolation(version())) acpPool.evictOtherAccounts(newActiveId)
     notifyPicker()
     void catalog.forceRefreshAndNotify(newActiveId).catch(() => undefined)
   }
@@ -254,8 +206,14 @@ export function createHostServices(ctx: Context, entryConfig: Record<string, unk
   const sessionAuto = new Map<string, boolean>()
   const bridgeSteps = new BridgeSteps()
   const runs = new RunRegistry()
+  // Since DSH 0.3 `admit` only works for a scope that injects the login service.
+  let admitting: import('./media-http.ts').ConnectionTrustLike | undefined
+  ctx.inject?.(['connection', 'connection:authentication'], (scope: Context) => {
+    admitting = safeCtxGet(scope, 'connection')
+    return () => { admitting = undefined }
+  })
   const webServerPort: { current?: number } = {}
-  const auth = new AuthHelper(bin, () => getConfig().suppressAgyAutoUpdate)
+  const auth = new AuthHelper(bin)
   const forcedPlan = createForcedPlanGuard()
   const backgroundWakeup = new BackgroundWakeWatcher({
     getConfig, log, getActiveRun: (sessionId) => adapterRef?.getActiveRun(sessionId),
@@ -294,7 +252,7 @@ export function createHostServices(ctx: Context, entryConfig: Record<string, unk
   }
   return {
     getConfig, log, notifyPicker, bin, version, resolveVersion, status, store, pool, geminiKeys, routingBus,
-    quota, quotaRefresher, warmup, semaphore, catalog, auth, poolAuth, runs, adapter, acpPool, backgroundWakeup,
+    quota, quotaRefresher, warmup, semaphore, catalog, auth, runs, adapter, acpPool, backgroundWakeup,
     ecosystem, imageService: aux.imageService, translation: aux.translation, translationWorkers: aux.translationWorkers,
     btw: aux.btw, setOverride, armForcedPlan: forcedPlan.arm, clearForcedPlan: forcedPlan.clear,
     readSessionImage: (ref: import('./media.ts').MediaRefLike) => readSessionImage(ctx, dshHome(), ref),
@@ -304,7 +262,7 @@ export function createHostServices(ctx: Context, entryConfig: Record<string, unk
     mediaDir: (): string => { const cfg = getConfig(); return cfg.mediaDir !== '' ? cfg.mediaDir : defaultMediaDir(stateDir()) },
     bridgeState, askBridgeState, bridgeSteps, webServerPort,
     activeCwds: (): string[] => collectSessionCwds(sessionsSvc()),
-    connection: () => safeCtxGet<{ requestRejection(req: { readonly headers: Record<string, string | string[] | undefined> }): 401 | 403 | undefined }>(ctx, 'connection'),
+    connection: () => admitting ?? safeCtxGet<import('./media-http.ts').ConnectionTrustLike>(ctx, 'connection'),
     hostDir: '', setMirrorToolCheck: (fn: (sessionId?: string) => boolean): void => { mirrorToolCheck = fn },
     onConfigWritten: (_key: string, _value: unknown): void => undefined,
   }

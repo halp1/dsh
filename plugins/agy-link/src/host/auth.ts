@@ -1,13 +1,11 @@
-// AuthHelper (spec ADR-11): in-GUI Google OAuth without a terminal. A tiny
-// probe spawn of the real agy binary prints the consent URL (no TTY) and
-// waits on stdin for the pasted authorization code; we surface the URL to
-// the client panel and pipe the code back. We never read, write, copy, or
-// move the OAuth token file itself — the official binary owns credentials.
+// AuthHelper: in-GUI sign-in through the official `agy login --no-browser`.
+// agy prints the consent URL and waits on stdin for the authorization code;
+// the panel shows the URL and pipes the code back. The plugin never reads,
+// writes or copies the credential, which agy owns end to end.
 import { extractAuthUrl, looksLikeAuthFailure } from '../common/types.ts'
 import { consoleOutputEncoding, makeLineDecoder } from '../runtime/agy/console.ts'
-import { openBrowser } from './oauth.ts'
-import { ensureIsolatedKeychain, isolatedHomeEnv, probeProcess, proxyEnvFor, startAgyProcess, type RunningProcess } from './runner.ts'
-import { detectSystemProxy } from './wincred.ts'
+import { probeProcess, proxyEnvFor, startAgyProcess, type RunningProcess } from './runner.ts'
+import { detectSystemProxy } from '../runtime/net/system-proxy.ts'
 
 export type AuthPhase = 'idle' | 'pending' | 'submitting' | 'ok' | 'failed' | 'signed-out'
 
@@ -31,7 +29,6 @@ export class AuthHelper {
   private capturedUrl: string | null = null;
   private urlWaiter: ((url: string | null) => void) | null = null;
   private urlTimer: NodeJS.Timeout | null = null;
-  private activeHomeDir: string | null = null;
   private activeAccountId: string | null = null;
   /** Monotonic begin() generation; a superseded begin must not write state. */
   private beginSeq = 0;
@@ -39,52 +36,39 @@ export class AuthHelper {
   private signedInCache: { value: boolean | null; at: number } | null = null
   private signedInFlight: Promise<boolean | null> | null = null
 
-  constructor(
-    private readonly bin: () => string | null,
-    /** Issue #49: pre-empt agy's auto-updater before probe/login spawns. */
-    private readonly preemptAutoUpdate: () => boolean = () => true,
-  ) {}
+  constructor(private readonly bin: () => string | null) {}
 
   status(): AuthStatus {
     return { ...this.state };
   }
 
   /**
-   * Ground-truth login probe: `agy models` succeeds only when signed in and
-   * prints a sign-in error otherwise. Cached for 60s; in-flight calls share
-   * one spawn. Returns true/false, or null when undeterminable (no binary,
-   * spawn failure, ambiguous output). While a login flow is active the
-   * in-memory phase wins and the probe is skipped.
+   * `agy login --status` exits 0 when signed in and 1 otherwise. Cached for
+   * 60s and shared across concurrent callers. Returns null when the binary is
+   * missing or the probe fails. An active login flow skips the probe.
    */
-  async probeSignedIn(force = false, homeDir?: string): Promise<boolean | null> {
+  async probeSignedIn(force = false): Promise<boolean | null> {
     if (this.state.phase === 'pending' || this.state.phase === 'submitting') return null
-    if (this.state.phase === 'ok' && !homeDir) return true
-    const now = Date.now()
-    if (!force && !homeDir && this.signedInCache !== null && now - this.signedInCache.at < 60_000) {
+    if (this.state.phase === 'ok') return true
+    if (!force && this.signedInCache !== null && Date.now() - this.signedInCache.at < 60_000) {
       return this.signedInCache.value
     }
-    if (this.signedInFlight !== null && !homeDir) return this.signedInFlight
+    if (this.signedInFlight !== null) return this.signedInFlight
     const bin = this.bin()
     if (!bin) return null
-    const runner = async () => {
+    this.signedInFlight = (async () => {
       let value: boolean | null = null
       try {
-        const env = homeDir ? { ...process.env, HOME: homeDir } : process.env
-        const out = await probeProcess(bin, ['models'], 15_000, undefined, env, this.preemptAutoUpdate())
-        const tail = out.stderrTail + '\n' + out.stdout.slice(0, 2000)
-        if (out.code === 0 && !looksLikeAuthFailure(out.stdout)) value = true
-        else if (out.code !== 0 && looksLikeAuthFailure(tail)) value = false
+        const out = await probeProcess(bin, ['login', '--status'], 15_000)
+        if (out.code === 0) value = true
+        else if (out.code === 1) value = false
       } catch {
         value = null
       }
-      if (!homeDir) {
-        this.signedInCache = { value, at: Date.now() }
-        this.signedInFlight = null
-      }
+      this.signedInCache = { value, at: Date.now() }
+      this.signedInFlight = null
       return value
-    }
-    if (homeDir) return runner()
-    this.signedInFlight = runner()
+    })()
     return this.signedInFlight
   }
 
@@ -93,31 +77,25 @@ export class AuthHelper {
     const st = this.status()
     if (st.phase !== 'idle') return st
     const signedIn = await this.probeSignedIn()
-    if (signedIn === true) return { phase: 'ok', message: 'signed in (probed via agy models)' }
+    if (signedIn === true) return { phase: 'ok', message: 'signed in' }
     if (signedIn === false) return { phase: 'signed-out', message: 'agy is not signed in — run /agy auth' }
     return st
   }
 
-  private startProbe(homeDir?: string, proxyUrl?: string): RunningProcess | null {
+  private startProbe(proxyUrl?: string): RunningProcess | null {
     const bin = this.bin();
     if (!bin) return null;
     this.cancel();
     this.capturedUrl = null;
-    if (homeDir) ensureIsolatedKeychain(homeDir)
-    const env = {
-      ...process.env,
-      ...(homeDir ? isolatedHomeEnv(homeDir) : {}),
-      ...proxyEnvFor(proxyUrl || detectSystemProxy()),
-    }
+    const env = { ...process.env, ...proxyEnvFor(proxyUrl || detectSystemProxy()) }
     const proc = startAgyProcess({
       bin,
-      args: ['-p', 'ping', '--output-format', 'stream-json', '--print-timeout', '4m'],
+      args: ['login', '--no-browser'],
       timeoutMs: 5 * 60_000,
       keepStdin: true,
       // A browser login is legitimately silent on stdout for minutes; let
-      // agy's stderr chatter keep the idle watchdog fed (run-scoped only).
+      // agy's stderr chatter keep the idle watchdog fed.
       stderrKeepalive: true,
-      preemptAutoUpdate: this.preemptAutoUpdate(),
       env,
       onLine: (line) => {
         if (this.capturedUrl) return;
@@ -154,11 +132,10 @@ export class AuthHelper {
   }
 
   /** Start (or restart) the login flow; resolves with the consent URL. */
-  async begin(homeDir?: string, accountId?: string, proxyUrl?: string): Promise<AuthStatus> {
+  async begin(accountId?: string, proxyUrl?: string): Promise<AuthStatus> {
     const seq = ++this.beginSeq;
-    this.activeHomeDir = homeDir || null;
     this.activeAccountId = accountId || null;
-    const proc = this.startProbe(homeDir, proxyUrl);
+    const proc = this.startProbe(proxyUrl);
     if (!proc) {
       this.state = { phase: 'failed', accountId: this.activeAccountId || undefined, message: 'agy binary not found' };
       return this.status();
@@ -183,10 +160,6 @@ export class AuthHelper {
       this.state = { phase: 'ok', accountId: this.activeAccountId || undefined, startedAt, message: 'no login URL produced — already authenticated?' };
       this.cancel();
       return this.status();
-    }
-    if (url) {
-      // Best-effort auto-open (shared helper: correct per-platform quoting)
-      void openBrowser(url)
     }
     let qrDataUrl: string | undefined
     try {

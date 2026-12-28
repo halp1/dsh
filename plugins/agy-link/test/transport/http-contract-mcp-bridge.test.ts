@@ -1,32 +1,12 @@
 // MCP bridge wiring reachable through the HTTP surface.
 //
-// Pins /pool/add publishing the bridge config into the new account home and the
-// idempotent registerBridgeMcpConfig hook that /config relies on.
+// Pins the idempotent registerBridgeMcpConfig hook that /config relies on.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fakeReq, invoke, poolDouble, setup } from './http-contract-helpers.ts'
-
-test('/pool/add publishes the bridge MCP config into the account home when a bridge is active', async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'agy-contract-add-'))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
-  const bridge = { port: 4321, bridgeScript: '/tmp/bridge.mjs', url: 'http://127.0.0.1:4321', token: 'secret', close: async () => undefined, noteToolsChanged: () => undefined, toolsEpoch: () => 0 }
-  const pool = poolDouble({ createAccountSlot: () => ({ id: 'acc-x', dir }) })
-  const s = setup({
-    pool: pool.pool,
-    bridgeState: { bridge, restores: [] as Array<() => void> },
-  }, { mcpConfigScope: 'global' })
-
-  const captured = await invoke(s.route('/plugins/agy-link/pool/add'), fakeReq('POST', '/', { autoOpenTerminal: false }))
-  assert.equal(captured.status(), 200)
-  const registered = s.services.bridgeState as unknown as { restores: Array<() => void> }
-  assert.equal(registered.restores.length, 1, 'a restore hook is recorded for the new account home')
-  const configFile = join(dir, '.gemini', 'config', 'mcp_config.json')
-  assert.ok(existsSync(configFile), 'mcp config written under the account home')
-  assert.match(readFileSync(configFile, 'utf8'), /mcpServers/)
-})
+import { fakeReq, invoke, setup } from './http-contract-helpers.ts'
 
 test('/config validates permissionMode enum and registerBridgeMcpConfig is idempotent', async () => {
   const s = setup()

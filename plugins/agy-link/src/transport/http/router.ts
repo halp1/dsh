@@ -14,7 +14,6 @@ import { register as registerTranslate } from './routes/translate.ts'
 import { register as registerMedia } from './routes/media.ts'
 import { register as registerEmbed } from './routes/embed.ts'
 import { register as registerEcosystem } from './routes/ecosystem.ts'
-import { register as registerLease } from './routes/lease.ts'
 import { register as registerBtw } from './routes/btw.ts'
 import { register as registerOrchestration } from './routes/orchestration.ts'
 import { register as registerToolSeats } from './routes/tool-seats.ts'
@@ -32,7 +31,6 @@ const ROUTER_AUTH_EXEMPT_EXACT = new Set([
 function isRouterAuthExempt(path: string): boolean {
   return (
     ROUTER_AUTH_EXEMPT_EXACT.has(path) ||
-    path.startsWith('/plugins/agy-link/lease') ||
     path.startsWith('/plugins/agy-link/assets')
   )
 }
@@ -42,7 +40,8 @@ export function registerRoutes(webServer: WebServerLike, services: HostServices)
   const reg: RouteRegistrar = (route) => {
     const exempt = isRouterAuthExempt(route.path)
     const guarded = exempt
-      ? route
+      // DSH 0.3 and later require a login unless a route opts out.
+      ? { ...route, auth: 'anonymous' }
       : {
           ...route,
           handler: (req: unknown, res: unknown) => {
@@ -77,10 +76,8 @@ export function registerRoutes(webServer: WebServerLike, services: HostServices)
   registerOrchestration(reg, services)
   registerToolSeats(reg, services)
   registerConversations(reg, services)
-  const disposeLease = registerLease(reg, services, webServer.port)
   return () => {
     disposeBtwStreams()
-    disposeLease()
     for (const d of disposers) {
       try {
         d()

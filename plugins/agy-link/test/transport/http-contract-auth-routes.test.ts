@@ -10,7 +10,6 @@ test('/auth forwards the trimmed proxy and returns the auth status', async () =>
   const beginCalls: unknown[][] = []
   const s = setup({
     getConfig: () => ({ ...BASE_CONFIG, proxyUrl: 'http://cfg:1' }),
-    pool: { ...poolDouble({ getAccounts: () => [{ id: 'a1', dir: '/home/u' }] }).pool },
     auth: {
       status: () => ({ phase: 'idle' }),
       begin: async (...args: unknown[]) => {
@@ -21,11 +20,11 @@ test('/auth forwards the trimmed proxy and returns the auth status', async () =>
   })
   const captured = await invoke(
     s.route('/plugins/agy-link/auth'),
-    fakeReq('POST', '/', { homeDir: '/home/u', accountId: 'a1', proxyUrl: '  http://body:2  ' }),
+    fakeReq('POST', '/', { accountId: 'a1', proxyUrl: '  http://body:2  ' }),
   )
   assert.equal(captured.status(), 200)
   assert.deepEqual(captured.json(), { phase: 'pending', url: 'https://accounts.google.com/x', accountId: 'a1' })
-  assert.deepEqual(beginCalls, [['/home/u', 'a1', 'http://body:2']])
+  assert.deepEqual(beginCalls, [['a1', 'http://body:2']])
 })
 
 test('/auth falls back to the configured proxy when the body omits it', async () => {
@@ -42,7 +41,7 @@ test('/auth falls back to the configured proxy when the body omits it', async ()
   })
   const captured = await invoke(s.route('/plugins/agy-link/auth'), fakeReq('POST', '/', {}))
   assert.equal(captured.status(), 200)
-  assert.deepEqual(beginCalls, [[undefined, undefined, 'http://cfg:1']])
+  assert.deepEqual(beginCalls, [[undefined, 'http://cfg:1']])
 })
 
 test('/auth-code rejects a missing code and completes the login on success', async () => {

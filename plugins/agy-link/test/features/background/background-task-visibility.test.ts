@@ -253,7 +253,7 @@ const fakeBin = FAKE_AGY
       ] as unknown as Message[]
       const chunks: StreamChunk[] = []
       for await (const c of adapter.stream({
-        provider: 'antigravity',
+        provider: 'antigravity-cli',
         model: 'gemini-3.8-flash',
         messages: msgs,
         sessionId: 'sess-post-res' as never,
@@ -363,7 +363,7 @@ const fakeBin = FAKE_AGY
         signal: undefined,
         agyOnEvent: undefined,
       }
-      const slot = createAttemptSlot(() => {}, undefined, undefined)
+      const slot = createAttemptSlot(() => {})
       const rec = await runAcpAttempt(pool, deps, input, slot)
       assert.ok(rec !== null)
       while (!rec.isSettled) {

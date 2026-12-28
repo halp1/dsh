@@ -11,7 +11,6 @@ import { stateDir } from '../common/config.ts'
 import { maskHttpUrl, redactSecretsInText } from '../common/proxy-validate.ts'
 import type { PluginConfig } from '../common/types.ts'
 import { agyBinDiagnostics } from '../runtime/agy/bin.ts'
-import { describeAgyAutoUpdate } from './auto-updater.ts'
 import type { ModelCatalog } from './models.ts'
 import type { SessionStore } from './sessions.ts'
 
@@ -88,23 +87,11 @@ export function writeDoctorReport(deps: DoctorDeps): string {
     lines.push('- agy lookup: install hint — ' + diag.installHint)
     lines.push('- agy lookup: override — set plugin config agyBin, or the DSH_AGY_BIN environment variable')
   }
-  // Issue #49: whether spawns pre-empt agy's `--bg-updater` console flash.
-  lines.push(
-    '- agy auto-updater: ' +
-      (cfg.suppressAgyAutoUpdate ? describeAgyAutoUpdate() : 'not suppressed (suppressAgyAutoUpdate=false)'),
-  )
-  // Issue #265: name the effective CloudCode endpoint so a typo (which would
-  // silently redirect model traffic) is visible instead of invisible.
-  const cloudCode = (cfg.cloudCodeUrl || process.env.CLOUD_CODE_URL || '').trim()
-  lines.push('- cloudcode endpoint: ' + (cloudCode === '' ? 'default upstream' : redactProxyUrl(cloudCode)))
   // The full config is dumped for support: scrub values that can carry
   // credentials (proxyUrl, agySettings) instead of emitting them into a 0644 file.
   const cfgDump: Record<string, unknown> = { ...cfg, extraArgs: cfg.extraArgs.length }
   if (typeof cfgDump.proxyUrl === 'string' && cfgDump.proxyUrl !== '') {
     cfgDump.proxyUrl = redactProxyUrl(cfgDump.proxyUrl as string)
-  }
-  if (typeof cfgDump.cloudCodeUrl === 'string' && cfgDump.cloudCodeUrl !== '') {
-    cfgDump.cloudCodeUrl = redactProxyUrl(cfgDump.cloudCodeUrl as string)
   }
   if (typeof cfgDump.geminiBaseUrl === 'string' && cfgDump.geminiBaseUrl !== '') {
     cfgDump.geminiBaseUrl = redactLine(maskHttpUrl(cfgDump.geminiBaseUrl as string) ?? '')

@@ -185,7 +185,6 @@ export function resolveConfig(
     maxTokensDefault: asNum(get('maxTokensDefault')) ?? base.maxTokensDefault,
     forwardSystemPrompt: asBool(get('forwardSystemPrompt')) ?? base.forwardSystemPrompt,
     auxNeutralWorkspace: asBool(get('auxNeutralWorkspace')) ?? base.auxNeutralWorkspace,
-    cloakSystemPrompt: asBool(get('cloakSystemPrompt')) ?? base.cloakSystemPrompt,
     digestMaxChars: asNum(get('digestMaxChars')) ?? base.digestMaxChars,
     contextTransferMaxChars: asNum(get('contextTransferMaxChars')) ?? base.contextTransferMaxChars,
     contextTransferMaxBytes: asNum(get('contextTransferMaxBytes')) ?? base.contextTransferMaxBytes,
@@ -232,7 +231,6 @@ export function resolveConfig(
     poolResetWaitMs: asNum(get('poolResetWaitMs')) ?? base.poolResetWaitMs,
     quotaViaCli: asBool(get('quotaViaCli')) ?? base.quotaViaCli,
     proxyUrl: asString(get('proxyUrl')) ?? base.proxyUrl,
-    cloudCodeUrl: asString(get('cloudCodeUrl')) ?? base.cloudCodeUrl,
     suppressAgyAutoUpdate: asBool(get('suppressAgyAutoUpdate')) ?? base.suppressAgyAutoUpdate,
     autoWarmup: asBool(get('autoWarmup')) ?? base.autoWarmup,
     warmupModels: asStringArray(get('warmupModels')) ?? base.warmupModels,
@@ -443,7 +441,6 @@ export function resolveConfig(
     if (qvc !== undefined) cfg.quotaViaCli = qvc
   }
   if (env.DSH_AGY_PROXY_URL) cfg.proxyUrl = env.DSH_AGY_PROXY_URL
-  if (env.DSH_AGY_CLOUD_CODE_URL !== undefined) cfg.cloudCodeUrl = env.DSH_AGY_CLOUD_CODE_URL.trim()
   if (env.DSH_AGY_SUPPRESS_AUTOUPDATE !== undefined) {
     const sa = asBool(env.DSH_AGY_SUPPRESS_AUTOUPDATE)
     if (sa !== undefined) cfg.suppressAgyAutoUpdate = sa
@@ -521,10 +518,6 @@ export function resolveConfig(
   if (env.DSH_AGY_TSL_ENABLED !== undefined) cfg.tslEnabled = asBool(env.DSH_AGY_TSL_ENABLED) ?? cfg.tslEnabled
   if (env.DSH_AGY_BTW_MODEL !== undefined) cfg.btwModel = env.DSH_AGY_BTW_MODEL
   if (env.DSH_AGY_BTW_EFFORT !== undefined) cfg.btwEffort = env.DSH_AGY_BTW_EFFORT
-  if (env.DSH_AGY_CLOAK_SYSTEM_PROMPT !== undefined) {
-    const csp = asBool(env.DSH_AGY_CLOAK_SYSTEM_PROMPT)
-    if (csp !== undefined) cfg.cloakSystemPrompt = csp
-  }
   if (env.DSH_AGY_AUX_NEUTRAL_WORKSPACE !== undefined) {
     const anw = asBool(env.DSH_AGY_AUX_NEUTRAL_WORKSPACE)
     if (anw !== undefined) cfg.auxNeutralWorkspace = anw

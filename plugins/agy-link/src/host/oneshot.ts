@@ -18,27 +18,18 @@ import { isGeminiApiKeyCompatibleModel } from '../common/routing-types.ts'
 import { resolveWaterfallRoute } from '../domain/accounts/waterfall.ts'
 import type { AccountPoolManager } from './pool.ts'
 import type { GeminiKeyPoolManager } from './gemini-key-pool.ts'
-import {
-  AbortedWaitError,
-  SlotUnavailableError,
-  WaitTimeoutError,
-  acquireCredentialSlot,
-} from './credential-slot.ts'
-import { detectSystemProxy } from './wincred.ts'
+import { detectSystemProxy } from '../runtime/net/system-proxy.ts'
 import { StreamJsonParser } from './parser.ts'
 import {
-  ensureIsolatedKeychain,
   startAgyProcess,
   buildStreamInputLine,
   shouldUsePromptStdin,
   stripNulBytes,
 } from './runner.ts'
-import { supportsSshIsolation } from '../runtime/agy/env.ts'
 import { buildAgyEnv } from '../runtime/net/account-env.ts'
 import { parseEffortUnsupported, sameModelId } from '../provider/effort-policy.ts'
 import {
   settleOneShotAttemptFailure,
-  settleSlotUnavailable,
   type OneShotResult,
   type SingleOneShotAttemptOutcome,
 } from './run-settlement.ts'
@@ -76,25 +67,9 @@ export interface OneShotDeps {
   agyVersion?: () => string | null
   resolveAgyVersion?: () => Promise<string | null>
   acquire?: (signal?: AbortSignal) => Promise<() => void>
-  /** Test seam; defaults to the real `acquireCredentialSlot` outside node:test. */
-  acquireSlot?: typeof acquireCredentialSlot
   log?: (msg: string) => void
   effortUnsupported?: () => readonly string[]
   onEffortUnsupported?: (model: string) => void
-}
-
-/** True when a one-shot invocation must acquire the shared Windows credential slot. */
-export function shouldAcquireOneShotSlot(opts: {
-  platform: NodeJS.Platform
-  account: ManagedAccount | undefined
-  agyVersion: string | null
-}): boolean {
-  if (opts.platform !== 'win32' || !opts.account) return false
-  if (isGeminiKeyAccountId(opts.account.id)) return false
-  if (opts.account.dir && !opts.account.systemHome && supportsSshIsolation(opts.agyVersion)) {
-    return false
-  }
-  return true
 }
 
 async function runSingleOneShotAttempt(opts: {
@@ -132,59 +107,17 @@ async function runSingleOneShotAttempt(opts: {
   }
 
   let releaseSem: (() => void) | undefined
-  let slotLease: { release(): void } | undefined
   try {
     try {
       if (deps.acquire) releaseSem = await deps.acquire(signal)
-      const slotAcquirer =
-        deps.acquireSlot
-        ?? (process.env.NODE_TEST_CONTEXT === undefined ? acquireCredentialSlot : undefined)
-      let agyVer = deps.agyVersion?.() ?? null
-      if (process.platform === 'win32' && account?.dir && !account.systemHome && agyVer === null && deps.resolveAgyVersion) {
-        agyVer = await deps.resolveAgyVersion().catch(() => null)
-      }
-      if (
-        slotAcquirer
-        && pool
-        && account
-        && shouldAcquireOneShotSlot({
-          platform: process.platform,
-          account,
-          agyVersion: agyVer,
-        })
-      ) {
-        slotLease = await slotAcquirer(account, pool, {
-          baseDir: pool.dir,
-          proxyUrl: account.proxyUrl || cfg.proxyUrl || detectSystemProxy() || undefined,
-          log: deps.log,
-          signal,
-          dispatchTimeoutMs: cfg.dispatchTimeoutMinutes > 0 ? cfg.dispatchTimeoutMinutes * 60_000 : 60_000,
-          parallel: cfg.parallelSameAccount,
-          respectExternalSignIn: cfg.respectExternalSignIn,
-        })
-      }
     } catch (e) {
-      if (e instanceof AbortedWaitError || signal?.aborted) {
+      if (signal?.aborted) {
         return { kind: 'done', result: { ok: false, text: '', conversationId: null, ...accountTag, error: 'aborted', durationMs: 0 } }
-      }
-      if (e instanceof WaitTimeoutError) {
-        return { kind: 'done', result: { ok: false, text: '', conversationId: null, ...accountTag, error: 'timed out waiting for agy credential slot', durationMs: 0 } }
-      }
-      if (e instanceof SlotUnavailableError) {
-        if (pool && account) {
-          if (routeTier === 'pool_free') settleSlotUnavailable(pool, account, family, model, e)
-          else if (routeTier === 'pool_credits') {
-            pool.recordCreditsFailure(account.id, e.message, { advanceOnly: true, useG1CreditsGlobal: cfg.useG1Credits, family })
-          }
-          if (canRetry) return { kind: 'retry', error: e.message, durationMs: 0 }
-        }
-        return { kind: 'done', result: { ok: false, text: '', conversationId: null, ...accountTag, error: e.message, durationMs: 0 } }
       }
       const msg = e instanceof Error ? e.message : String(e)
       return { kind: 'done', result: { ok: false, text: '', conversationId: null, ...accountTag, error: msg, durationMs: 0 } }
     }
 
-    if (account && account.dir && !isGeminiKeyAccountId(account.id)) ensureIsolatedKeychain(account.dir)
 
     const parser = new StreamJsonParser()
     let streamedText = ''
@@ -308,7 +241,6 @@ async function runSingleOneShotAttempt(opts: {
     const emptyDetail = rawErr || toolErrors.join('; ') || `agy returned empty output (exit code ${outcome.code})`
     return { kind: 'done', result: { ok: false, text: '(no output)', conversationId, ...accountTag, error: emptyDetail, durationMs: outcome.durationMs } }
   } finally {
-    slotLease?.release()
     releaseSem?.()
   }
 }

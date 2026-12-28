@@ -53,7 +53,7 @@ export function makeAdapter(cfgOverrides: Partial<PluginConfig> = {}, deps: Part
 
 export function opts(messages: Message[], extra: Partial<GenerateOptions> = {}): GenerateOptions {
   return {
-    provider: 'antigravity',
+    provider: 'antigravity-cli',
     model: 'gemini-3.8-flash',
     messages,
     ...extra,

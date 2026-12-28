@@ -262,7 +262,9 @@ export class PoolStore {
           // Migration: the Gemini Web login feature was removed — drop any
           // legacy web-session accounts entirely (and purge dangling active
           // pointers to them) on next persist.
-          parsed.accounts = parsed.accounts.filter((acc) => acc && typeof acc === 'object' && (acc as { type?: string }).type !== 'gemini-web')
+          // Only agy's own system sign-in is ever used: isolated pool accounts
+          // from an upstream pool.json are dropped and never routed to.
+          parsed.accounts = parsed.accounts.filter((acc) => acc && typeof acc === 'object' && isPrimarySlotAccount(acc)).slice(0, 1)
           const liveIds = new Set(parsed.accounts.map((a) => a.id))
           if (parsed.lastActiveAccountId && !liveIds.has(parsed.lastActiveAccountId)) parsed.lastActiveAccountId = undefined
           if (parsed.primaryAccountId && !liveIds.has(parsed.primaryAccountId)) parsed.primaryAccountId = undefined
@@ -352,6 +354,7 @@ export class PoolStore {
           const ours = new Set(data.accounts.map((a) => a.id))
           const foreign = onDisk.accounts.filter(
             (a) => a && typeof a === 'object' && a.id !== undefined && !ours.has(a.id) && !this.knownIds.has(a.id)
+              && isPrimarySlotAccount(a) && !data.accounts.some(isPrimarySlotAccount)
               && !(dismissPrimary && isPrimarySlotAccount(a)),
           )
           const combinedIds = new Set([...nextAccounts, ...foreign].map((a) => a.id))
@@ -427,51 +430,14 @@ export class PoolStore {
   }
 
   /**
-   * Seeds the primary (system-HOME) account on FIRST INSTALL ONLY.
-   *
-   * The primary account rides the REAL system HOME with no directory
-   * isolation: agy 1.1.15+ persists credentials in the macOS Keychain
-   * ("Antigravity Safe Storage"), not in a ~/.gemini token file, so copying
-   * files cannot migrate sign-in state. Injecting HOME would log the
-   * primary account out of agy entirely (observed: "Please sign in").
-   * Only SECONDARY pool accounts get isolated HOME directories, created
-   * and signed in via /agy add-account.
-   *
-   * Deleting the primary slot is a deliberate user decision and is FINAL:
-   * re-creating it on every boot resurrected a row the user had removed. The
-   * decision is recorded as `primarySeeded` (persisted), so it survives
-   * restarts, upgrades and multi-process boots. `/agy auth` (or a fresh
-   * `pool.json`) is the explicit way back.
-   *
-   * `getSysProxy` is called only when a primary actually has to be created
-   * (the caller owns the host dependency), so the system-proxy probe keeps its
-   * old lazy timing.
+   * Ensure the single account exists: agy's own sign-in under the real system
+   * HOME. `getSysProxy` is only called when the row has to be created.
    */
   bootstrapDefaultAccount(
     data: AccountPoolData,
     getSysProxy: (() => string | undefined) | undefined,
-    opts: { firstRun: boolean },
   ): AccountPoolData {
-    if (data.accounts.some((a) => a.systemHome)) {
-      // A live primary exists: the seed already happened. Nothing to write —
-      // loading an existing pool must never rewrite account data (locale
-      // changes are display-only).
-      return data
-    }
-    // The marker is the authority: once seeded, a missing primary means the
-    // user deleted it. `primaryDismissed` is honoured too: it is the flag an
-    // older build wrote for exactly this decision, and a pool written by that
-    // build must not resurrect the row either.
-    if (data.primarySeeded === true) return data
-    if (data.primaryDismissed === true && data.accounts.length > 0) return data
-    // Pre-marker installs (pool.json written before this flag existed): the
-    // installation already happened, so a missing primary slot is an existing
-    // decision, not a first run. Adopt it and back-fill the marker.
-    if (!opts.firstRun) {
-      data.primarySeeded = true
-      return this.persist(data)
-    }
-
+    if (data.accounts.some((a) => a.systemHome)) return data
     const sysProxy = getSysProxy?.()
     const primary: ManagedAccount = {
       id: 'acc_primary',

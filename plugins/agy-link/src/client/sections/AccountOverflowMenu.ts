@@ -11,11 +11,11 @@ import type { GeminiKeySavePayload } from '../../common/routing-types.ts';
 import { registerEscapeHandler } from '../ui/Modal.ts';
 
 export interface AccountsPanelHandlers {
-	moveAccount: (accId: string, delta: number) => Promise<void>;
+	moveAccount?: (accId: string, delta: number) => Promise<void>;
 	moveCredential?: (token: string, delta: number) => Promise<void>;
-	setActiveAccount: (id: string, family?: QuotaFamily) => Promise<void>;
+	setActiveAccount?: (id: string, family?: QuotaFamily) => Promise<void>;
 	beginReauth?: (acc: ManagedAccount) => Promise<void>;
-	removeAccount: (id: string, alias: string) => Promise<void>;
+	removeAccount?: (id: string, alias: string) => Promise<void>;
 	toggleAccountEnabled: (acc: ManagedAccount) => Promise<void>;
 	refreshQuota: (id?: string) => Promise<void>;
 	warmupAccount: (id?: string) => Promise<void>;
@@ -86,7 +86,7 @@ export function AccountOverflowMenu(props: AccountOverflowMenuProps): unknown {
 	const totalItems = unifiedTotal ?? accounts.length;
 	const moveBy = (delta: number): void => {
 		if (handlers.moveCredential) void handlers.moveCredential(acc.id, delta);
-		else void handlers.moveAccount(acc.id, delta);
+		else if (handlers.moveAccount) void handlers.moveAccount(acc.id, delta);
 	};
 	const [open, setOpen] = useState(false);
 	const wrapRef = useRef<HTMLElement | null>(null);
@@ -185,7 +185,7 @@ export function AccountOverflowMenu(props: AccountOverflowMenuProps): unknown {
 			menuBtn('toggle-en', acc.enabled ? t('account.disable') : t('account.enable'), () => void handlers.toggleAccountEnabled(acc), {
 				disabled: accountActionBusy(acc, 'enable'),
 			}),
-			(accounts.length > 1 || totalItems > 1) ? menuBtn('remove', t('account.removeTitle'), () => void handlers.removeAccount(acc.id, displayAlias), {
+			handlers.removeAccount && (accounts.length > 1 || totalItems > 1) ? menuBtn('remove', t('account.removeTitle'), () => void handlers.removeAccount!(acc.id, displayAlias), {
 				danger: true,
 				disabled: accountActionBusy(acc, 'remove'),
 				ariaLabel: t('account.removeTitle'),

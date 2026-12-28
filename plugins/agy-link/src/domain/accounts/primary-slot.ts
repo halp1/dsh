@@ -7,8 +7,6 @@
 // `accounts[0]`, so after the primary had been deleted a backup slot was
 // silently relabelled with the system account's email/quota state (and pinned
 // as `primaryAccountId`), which is cross-account identity contamination.
-import { rmSync } from 'node:fs'
-import { join } from 'node:path'
 import type { AccountPoolData, ManagedAccount } from '../../common/pool-types.ts'
 
 /** Canonical, non-localized alias for a seeded primary (translated at render time). */
@@ -25,34 +23,6 @@ export function isPrimarySlot(acc: ManagedAccount | undefined): boolean {
  */
 export function markPrimaryRemoved(data: AccountPoolData, removed: ManagedAccount | undefined): void {
   if (isPrimarySlot(removed)) data.primarySeeded = true
-}
-
-/**
- * Settle the pool bookkeeping after `removed` left `data`: the primary id and
- * the dismissal flags, plus the durable credential copies that belonged to the
- * row. Persisting is the caller's business.
- *
- * `primaryDismissed` is kept in step with `primarySeeded` because the pool
- * snapshot merge in PoolStore still reads it, and an explicit sign-in clears
- * both in materializePrimaryAccount().
- */
-export function settleRemovedAccount(
-  data: AccountPoolData,
-  removed: ManagedAccount | undefined,
-  baseDir: string,
-): void {
-  // Never promote an isolated account: only an explicit system sign-in
-  // re-creates that slot.
-  if (removed && data.primaryAccountId === removed.id) data.primaryAccountId = undefined
-  if (data.accounts.length === 0) delete data.primaryDismissed
-  else if (isPrimarySlot(removed)) data.primaryDismissed = true
-  if (isPrimarySlot(removed)) {
-    // The durable credential copies belong to the row that just went away.
-    for (const f of ['.primary-credential.json', '.last-installed-fingerprint.json']) {
-      try { rmSync(join(baseDir, f), { force: true }) } catch {}
-    }
-  }
-  markPrimaryRemoved(data, removed)
 }
 
 export interface PrimarySlotIo {

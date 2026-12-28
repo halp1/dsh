@@ -468,7 +468,7 @@ test('btw extracts agy_tool calls and live activeRun progress, and fork preserve
   assert.equal('model' in restored, false)
 })
 
-test('runAgyOnce handles headless deny on empty exit-0, structured_output, effort-refused retry, and model-not-recognized failover', async (t) => {
+test('runAgyOnce handles headless deny on empty exit-0, structured_output, effort-refused retry, and model-not-recognized marking', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'agy-oneshot-edge-'))
   const fakeBin = join(dir, 'fake-oneshot-agy.mjs')
   const logFile = join(dir, 'invocations.jsonl')
@@ -571,21 +571,18 @@ test('runAgyOnce handles headless deny on empty exit-0, structured_output, effor
   assert.equal(effLogs[0]!.args.includes('--effort'), true)
   assert.equal(effLogs[1]!.args.includes('--effort'), false)
 
-  // Case 4: model-not-recognized failover across pool accounts
+  // Case 4: model-not-recognized marks the model unsupported on the account
   writeFileSync(logFile, '')
   process.env.FAKE_ONESHOT_MODE = 'model-not-recognized'
   const pool = new AccountPoolManager(join(dir, 'pool-mnr'))
-  pool.createAccountSlot('Second')
-  const firstAcc = pool.getAccounts()[0]!
+  const primary = pool.getAccounts()[0]!
   const mnrRes = await runAgyOnce(
     { ...baseOneShotDeps, pool: () => pool },
     { prompt: 'hi', model: 'gemini-4-hydrogen' },
   )
-  assert.equal(mnrRes.ok, true, mnrRes.error)
-  assert.equal(mnrRes.text, 'served by account 2')
-  const mnrLogs = readFileSync(logFile, 'utf8').trim().split('\n').filter(Boolean)
-  assert.equal(mnrLogs.length, 2)
-  assert.equal(pool.isModelSupported(firstAcc, 'gemini-4-hydrogen'), false)
+  assert.equal(mnrRes.ok, false)
+  assert.equal(readFileSync(logFile, 'utf8').trim().split('\n').filter(Boolean).length, 1)
+  assert.equal(pool.isModelSupported(primary, 'gemini-4-hydrogen'), false)
 
   // Case 5: transient upstream banner with ok=true retries on the same single account and succeeds
   writeFileSync(logFile, '')

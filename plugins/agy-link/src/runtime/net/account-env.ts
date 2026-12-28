@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
 import { isGeminiKeyAccountId, GEMINI_KEY_ACCOUNT_ID } from '../../common/routing-types.ts'
 import type { PluginConfig } from '../../common/types.ts'
-import { ensureLoopbackNoProxy, foldProxyEnvCase, isolatedHomeEnv, proxyEnvFor } from '../agy/env.ts'
+import { ensureLoopbackNoProxy, foldProxyEnvCase, proxyEnvFor } from '../agy/env.ts'
 import { detectSystemProxy } from './system-proxy.ts'
 
 export interface GeminiKeyCredentials {
@@ -50,7 +50,6 @@ export function readGeminiKeyFingerprint(
 
 export interface AccountEnvRef {
   id?: string
-  /** Isolated HOME for a secondary account; empty/undefined = system HOME. */
   dir?: string
   proxyUrl?: string
 }
@@ -68,9 +67,9 @@ export function resolveProxy(account: AccountEnvRef | undefined, cfg: PluginConf
   return pickProxy(account?.proxyUrl, cfg.proxyUrl)
 }
 
-/** HOME agy will use: the isolated account dir, else the real user HOME. */
-export function accountHome(account: AccountEnvRef | undefined): string {
-  return account?.dir !== undefined && account.dir !== '' ? account.dir : (process.env.HOME ?? homedir())
+/** HOME agy uses: always the real user HOME, where its own login lives. */
+export function accountHome(_account?: AccountEnvRef): string {
+  return process.env.HOME ?? homedir()
 }
 
 export interface BuildAgyEnvInput {
@@ -93,8 +92,6 @@ export interface BuildAgyEnvWithProxyInput {
   proxy?: string
   base?: NodeJS.ProcessEnv
   sessionId?: string
-  /** Opt-in CloudCode endpoint override (issue #265); empty = agy's upstream. */
-  cloudCodeUrl?: string
   /** Override for agy `AGY_CLI_AUTO_COMPACT_OVERRIDE` (`80%`, `800K`, `0.5M`, token count). */
   autoCompactOverride?: string
   /** Direct Gemini API Key (`GEMINI_API_KEY`) when `authMode === 'gemini_api_key'`. */
@@ -107,9 +104,6 @@ export interface BuildAgyEnvWithProxyInput {
 export function buildAgyEnvWithProxy(input: BuildAgyEnvWithProxyInput): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...(input.base ?? process.env) }
   if (input.sessionId !== undefined && input.sessionId !== '') env.DSH_MCP_SESSION = input.sessionId
-  if (input.account?.dir !== undefined && input.account.dir !== '') {
-    Object.assign(env, isolatedHomeEnv(input.account.dir))
-  }
   const compact = input.autoCompactOverride?.trim()
   if (compact !== undefined && compact !== '') env.AGY_CLI_AUTO_COMPACT_OVERRIDE = compact
   const apiKey = input.geminiApiKey?.trim()
@@ -120,12 +114,7 @@ export function buildAgyEnvWithProxy(input: BuildAgyEnvWithProxyInput): NodeJS.P
     if (baseUrl !== undefined && baseUrl !== '') env.GOOGLE_GEMINI_BASE_URL = baseUrl
     else delete env.GOOGLE_GEMINI_BASE_URL
   }
-  // Applied before the proxy vars so it composes with `proxyUrl`. `agy` reads
-  // this as `Overriding CloudCodeServerURL`; it is the only wire-level seam.
-  // Empty = inherit whatever the launching environment exported (the documented
-  // workaround for issue #265), never delete it.
-  const cloudCode = input.cloudCodeUrl?.trim()
-  if (cloudCode !== undefined && cloudCode !== '') env.CLOUD_CODE_URL = cloudCode
+  delete env.CLOUD_CODE_URL
   const proxy = input.proxy?.trim()
   if (proxy !== undefined && proxy !== '') {
     Object.assign(env, proxyEnvFor(proxy))
@@ -139,8 +128,7 @@ export function buildAgyEnvWithProxy(input: BuildAgyEnvWithProxyInput): NodeJS.P
 }
 
 export function buildAgyEnv(input: BuildAgyEnvInput): NodeJS.ProcessEnv {
-  const isKeyAcc = isGeminiKeyAccountId(input.account?.id)
-  const useKey = isKeyAcc || (input.account === undefined && input.cfg.authMode === 'gemini_api_key')
+  const useKey = false
   const creds = useKey ? geminiKeyCredentialsReader?.(input.account?.id) : null
   const apiKey = useKey
     ? (input.geminiApiKey ?? creds?.apiKey ?? geminiApiKeyReader?.() ?? '').trim()
@@ -149,7 +137,6 @@ export function buildAgyEnv(input: BuildAgyEnvInput): NodeJS.ProcessEnv {
   const env = buildAgyEnvWithProxy({
     ...(input.account === undefined ? {} : { account: input.account }),
     proxy: resolveProxy(input.account, input.cfg),
-    cloudCodeUrl: input.cfg.cloudCodeUrl,
     autoCompactOverride: input.cfg.autoCompactOverride,
     ...(apiKey !== '' ? { geminiApiKey: apiKey, geminiBaseUrl } : {}),
     ...(input.base === undefined ? {} : { base: input.base }),

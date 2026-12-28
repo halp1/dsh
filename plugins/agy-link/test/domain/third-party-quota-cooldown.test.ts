@@ -23,8 +23,7 @@ test('isThirdPartyQuotaError matches explicit third-party / Gemini redirect mess
 test('AccountPoolManager.recordFailure redirects third-party quota on google/argon to anthropic+openai without cooling google', () => {
   const dir = mkdtempSync(join(tmpdir(), 'agy-3p-quota-'))
   const pool = new AccountPoolManager(dir)
-  const acc1 = pool.getAccounts()[0]!
-  const acc2 = pool.commitStagingAccount('acc_second', join(dir, 'acc_second'), 'second')
+  const acc1 = pool.getAccount('acc_primary')!
   pool.setActiveAccount(acc1.id, 'google')
   pool.setActiveAccount(acc1.id, 'anthropic')
   pool.setActiveAccount(acc1.id, 'openai')
@@ -37,8 +36,9 @@ test('AccountPoolManager.recordFailure redirects third-party quota on google/arg
   assert.ok(updated.cooldowns?.anthropic, 'anthropic pool should be cooled')
   assert.ok(updated.cooldowns?.openai, 'openai pool should be cooled')
   assert.equal(pool.getPoolData().activeAccountIds?.google, acc1.id, 'google active account pointer stays untouched')
-  assert.equal(pool.getPoolData().activeAccountIds?.anthropic, acc2.id, 'anthropic pointer advances to next account')
-  assert.equal(pool.getPoolData().activeAccountIds?.openai, acc2.id, 'openai pointer advances to next account')
+  assert.equal(pool.selectAccount('google')?.id, acc1.id, 'Gemini keeps serving on the same account')
+  assert.equal(pool.selectAccount('anthropic'), null)
+  assert.equal(pool.selectAccount('openai'), null)
 })
 
 test('settleRunFailure routes model-less third-party quota errors on google to anthropic', () => {
@@ -67,8 +67,7 @@ test('settleRunFailure routes model-less third-party quota errors on google to a
 test('createLiveQuotaController and createPoolQuotaHooks never cool google on third-party quota errors', () => {
   const dir = mkdtempSync(join(tmpdir(), 'agy-3p-live-'))
   const pool = new AccountPoolManager(dir)
-  const acc1 = pool.getAccounts()[0]!
-  pool.commitStagingAccount('acc_second', join(dir, 'acc_second'), 'second')
+  const acc1 = pool.getAccount('acc_primary')!
 
   const ctrl = createLiveQuotaController({
     pool,
@@ -84,9 +83,7 @@ test('createLiveQuotaController and createPoolQuotaHooks never cool google on th
     errorText: THIRD_PARTY_ERR,
   })
 
-  const state = ctrl.failoverState()
-  assert.equal(state?.family, 'anthropic')
-  assert.equal(state?.crossFamily, true)
+  assert.equal(ctrl.failoverState(), null, 'no other account to fail over to')
   const afterLive = pool.getAccounts().find((a) => a.id === acc1.id)!
   assert.equal(afterLive.cooldowns?.google, undefined)
   assert.ok(afterLive.cooldowns?.anthropic)

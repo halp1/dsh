@@ -74,22 +74,6 @@ async function handleCredits(deps: CommandDeps, parts: readonly string[]): Promi
 
 async function handleResetCard(deps: CommandDeps, parts: readonly string[]): Promise<CommandResult> {
   const tail = parts.slice(1)
-  const claimIdx = tail.findIndex((p) => p.toLowerCase() === 'claim')
-  if (claimIdx >= 0) {
-    const resetId = (tail[claimIdx + 1] ?? '').trim()
-    if (resetId === '') return err('usage: /agy reset-card [id|alias] claim <resetId>')
-    const selector = tail.slice(0, claimIdx).join(' ').trim()
-    const target = resolveTargetAccount(deps, selector)
-    if ('error' in target) return err(target.error)
-    const quota = deps.quota?.()
-    if (!quota?.claimBankedReset) return err('Banked reset claim is not available')
-    const res = await quota.claimBankedReset(target.account, resetId)
-    if (!res.ok) return err(`Failed to claim reset card \`${resetId}\`: ${res.error ?? 'unknown error'}`)
-    deps.notifyPicker?.()
-    deps.routingBus?.()?.notify()
-    return ok(`Claimed banked quota reset \`${resetId}\` for **${target.account.alias}** (\`${target.account.id}\`) and refreshed quota.`)
-  }
-
   const target = resolveTargetAccount(deps, tail.join(' ').trim())
   if ('error' in target) return err(target.error)
   const resets = target.account.bankedResets ?? []

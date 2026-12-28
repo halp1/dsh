@@ -1,11 +1,9 @@
-// Add-account (pool OAuth) flow: the begin/complete/cancel handlers, the local
-// form state, and the watcher that closes the form and toasts when the backend
-// reports the polled auth flow as done/failed.
+// Sign-in flow for agy's own login: `agy login --no-browser` on the host prints
+// the consent URL, the panel opens it, and the pasted code is piped back.
 
 import type { ManagedAccount } from '../../common/pool-types.ts';
-import { en, type AgyLocaleKey } from '../locales.ts';
-import { postPool } from '../api.ts';
-import { useEffect, useRef, useState } from '../react.ts';
+import { postJson } from '../api.ts';
+import { useState } from '../react.ts';
 import type { StatusPayload } from '../status.ts';
 import type { ShowToast } from '../ui/Toast.ts';
 import type { Translator } from './useTranslation.ts';
@@ -18,167 +16,86 @@ export interface AuthFlowDeps {
 	t: Translator;
 }
 
+type AuthPhase = 'idle' | 'waiting' | 'exchanging' | 'done' | 'failed';
+
 export interface AuthFlow {
 	addingAccount: boolean;
 	setAddingAccount: (value: boolean) => void;
-	importMode: boolean;
-	setImportMode: (value: boolean) => void;
-	reauthAccountId: string | null;
-	aliasInput: string;
-	setAliasInput: (value: string) => void;
-	addProxyInput: string;
-	setAddProxyInput: (value: string) => void;
 	authCodeInput: string;
 	setAuthCodeInput: (value: string) => void;
-	tokenInput: string;
-	setTokenInput: (value: string) => void;
-	safeMessage: (code?: string) => string;
-	handleBeginAddAccount: () => Promise<void>;
+	authUrl: string | undefined;
+	authMessage: string | undefined;
+	handleBeginSignIn: () => Promise<void>;
 	handleBeginReauth: (acc: ManagedAccount) => Promise<void>;
-	handleCompleteAddAccount: () => Promise<void>;
-	handleCancelAddAccount: () => Promise<void>;
-	handleImportToken: () => Promise<void>;
-	poolAuth: StatusPayload['poolAuth'] | undefined;
-	flowPhase: 'idle' | 'waiting' | 'exchanging' | 'done' | 'failed';
+	handleSubmitCode: () => Promise<void>;
+	handleCancelSignIn: () => Promise<void>;
+	flowPhase: AuthPhase;
 	flowActive: boolean;
 }
 
-function toSafeMessage(t: Translator, code?: string): string {
-	const key = `auth.code.${code ?? ''}` as AgyLocaleKey;
-	return code && key in en ? t(key) : t('api.genericError');
-}
-
-async function startPoolBeginRequest(
-	payload: Record<string, unknown>,
-	actionKey: string,
-	deps: Pick<AuthFlowDeps, 'refresh' | 'showToast' | 'setLoadingAction' | 't'> & { flowStartedRef: { current: boolean } },
-): Promise<void> {
-	const { refresh, showToast, setLoadingAction, t, flowStartedRef } = deps;
-	setLoadingAction(actionKey);
-	const res = await postPool('begin-add', payload);
-	setLoadingAction(null);
-	if (res && res.ok) {
-		flowStartedRef.current = true;
-		await refresh();
-		showToast(res.browserOpened ? t('auth.browserOpened') : t('auth.browserManual'), res.browserOpened ? 'info' : 'warn');
-	} else {
-		showToast(res?.code ? toSafeMessage(t, res.code) : t('auth.startFailed'), 'error');
-	}
+function toFlowPhase(phase: string | undefined): AuthPhase {
+	if (phase === 'pending') return 'waiting';
+	if (phase === 'submitting') return 'exchanging';
+	if (phase === 'ok') return 'done';
+	if (phase === 'failed') return 'failed';
+	return 'idle';
 }
 
 export function useAuthFlow({ status, refresh, showToast, setLoadingAction, t }: AuthFlowDeps): AuthFlow {
-	const [aliasInput, setAliasInput] = useState('');
 	const [addingAccount, setAddingAccount] = useState(false);
-	const [importMode, setImportMode] = useState(false);
-	const [reauthAccountId, setReauthAccountId] = useState<string | null>(null);
 	const [authCodeInput, setAuthCodeInput] = useState('');
-	const [addProxyInput, setAddProxyInput] = useState('');
-	const [tokenInput, setTokenInput] = useState('');
-	const flowStartedRef = useRef(false);
 
-	const safeMessage = (code?: string): string => toSafeMessage(t, code);
-	const beginDeps = { refresh, showToast, setLoadingAction, t, flowStartedRef };
-
-	const resetForm = () => {
-		setAuthCodeInput('');
-		setAliasInput('');
-		setAddProxyInput('');
-		setTokenInput('');
-		setImportMode(false);
-		setReauthAccountId(null);
-	};
-
-	useEffect(() => {
-		if (!addingAccount || !flowStartedRef.current) return;
-		const pa = status?.poolAuth;
-		if (!pa) return;
-		if (pa.phase === 'done') {
-			flowStartedRef.current = false;
-			setAddingAccount(false);
-			resetForm();
-			showToast(safeMessage(pa.code), 'success');
-		} else if (pa.phase === 'failed') {
-			flowStartedRef.current = false;
-			showToast(safeMessage(pa.code), 'error');
-		}
-		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [addingAccount, status?.poolAuth?.phase, status?.poolAuth?.code]);
-
-	const handleBeginAddAccount = async (): Promise<void> => {
-		const alias = aliasInput.trim();
-		const proxyUrl = addProxyInput.trim();
-		await startPoolBeginRequest({
-			...(reauthAccountId ? { accountId: reauthAccountId } : {}),
-			...(alias ? { alias } : {}),
-			...(proxyUrl ? { proxyUrl } : {}),
-		}, 'pool:beginAdd', beginDeps);
-	};
-
-	const handleBeginReauth = async (acc: ManagedAccount): Promise<void> => {
-		setAddingAccount(true);
-		setImportMode(false);
-		setReauthAccountId(acc.id);
-		setAliasInput(acc.alias);
-		setAddProxyInput(acc.proxyUrl ?? '');
-		setAuthCodeInput('');
-		await startPoolBeginRequest({
-			accountId: acc.id,
-			...(acc.proxyUrl ? { proxyUrl: acc.proxyUrl } : {}),
-		}, `reauth:${acc.id}`, beginDeps);
-	};
-
-	const handleCompleteAddAccount = async (): Promise<void> => {
-		if (!authCodeInput.trim()) return;
-		setLoadingAction('pool:completeAdd');
-		const res = await postPool('complete-add', { code: authCodeInput.trim() });
+	const handleBeginSignIn = async (): Promise<void> => {
+		setLoadingAction('auth:begin');
+		const res = await postJson('/plugins/agy-link/auth', {});
 		setLoadingAction(null);
-		if (res && res.ok) {
-			flowStartedRef.current = false;
-			resetForm();
+		await refresh();
+		if (res?.phase === 'pending' && typeof res.url === 'string') {
+			const opened = (globalThis as { open?: (url: string, target?: string) => unknown }).open?.(res.url, '_blank');
+			showToast(opened ? t('auth.browserOpened') : t('auth.browserManual'), opened ? 'info' : 'warn');
+		} else if (res?.phase === 'ok') {
 			setAddingAccount(false);
-			await refresh();
-			showToast(safeMessage(res.code), 'success');
+			showToast(t('auth.code.primary_activated'), 'success');
 		} else {
-			showToast(safeMessage(res?.code), 'error');
+			showToast(typeof res?.message === 'string' ? res.message : t('auth.startFailed'), 'error');
 		}
 	};
 
-	const handleCancelAddAccount = async (): Promise<void> => {
-		flowStartedRef.current = false;
-		await postPool('cancel-add', {});
-		resetForm();
+	const handleSubmitCode = async (): Promise<void> => {
+		const code = authCodeInput.trim();
+		if (code === '') return;
+		setLoadingAction('auth:code');
+		const res = await postJson('/plugins/agy-link/auth-code', { code });
+		setLoadingAction(null);
+		await refresh();
+		if (res?.phase === 'ok') {
+			setAuthCodeInput('');
+			setAddingAccount(false);
+			showToast(t('auth.code.primary_activated'), 'success');
+		} else {
+			showToast(typeof res?.message === 'string' ? res.message : t('api.genericError'), 'error');
+		}
+	};
+
+	const handleCancelSignIn = async (): Promise<void> => {
+		await postJson('/plugins/agy-link/auth-cancel', {});
+		setAuthCodeInput('');
 		setAddingAccount(false);
 		await refresh();
 	};
 
-	const handleImportToken = async (): Promise<void> => {
-		if (!tokenInput.trim()) return;
-		setLoadingAction('pool:importToken');
-		const res = await postPool('import', {
-			token: tokenInput.trim(),
-			...(aliasInput.trim() ? { alias: aliasInput.trim() } : {}),
-			...(addProxyInput.trim() ? { proxyUrl: addProxyInput.trim() } : {}),
-		});
-		setLoadingAction(null);
-		if (res && res.ok) {
-			resetForm();
-			setAddingAccount(false);
-			await refresh();
-			showToast(`${t('auth.importSuccess')}${res.email ? ` (${res.email})` : ''}`, 'success');
-		} else {
-			showToast(res?.error ? `${t('auth.importFailed')}: ${res.error}` : t('auth.importFailed'), 'error');
-		}
+	const handleBeginReauth = async (_acc: ManagedAccount): Promise<void> => {
+		setAddingAccount(true);
+		setAuthCodeInput('');
+		await handleBeginSignIn();
 	};
 
-	const poolAuth = status?.poolAuth;
-	const flowPhase = poolAuth?.phase ?? 'idle';
-
+	const flowPhase = toFlowPhase(status?.auth?.phase);
 	return {
-		addingAccount, setAddingAccount, importMode, setImportMode, reauthAccountId,
-		aliasInput, setAliasInput, addProxyInput, setAddProxyInput,
-		authCodeInput, setAuthCodeInput, tokenInput, setTokenInput,
-		safeMessage, handleBeginAddAccount, handleBeginReauth, handleCompleteAddAccount,
-		handleCancelAddAccount, handleImportToken,
-		poolAuth, flowPhase, flowActive: flowPhase === 'waiting' || flowPhase === 'exchanging',
+		addingAccount, setAddingAccount, authCodeInput, setAuthCodeInput,
+		authUrl: status?.auth?.url,
+		authMessage: status?.auth?.message,
+		handleBeginSignIn, handleBeginReauth, handleSubmitCode, handleCancelSignIn,
+		flowPhase, flowActive: flowPhase === 'waiting' || flowPhase === 'exchanging',
 	};
 }

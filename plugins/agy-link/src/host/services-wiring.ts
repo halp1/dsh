@@ -13,14 +13,11 @@ import type { AgentLike, BackgroundWakeWatcher } from '../features/background/wa
 import type { TranslationSessionLike } from '../features/translation/types.ts'
 import { TranslationWorkerPool } from '../features/translation/worker.ts'
 import { createPoolQuotaHooks } from '../provider/quota-failover.ts'
-import { supportsSshIsolation } from '../runtime/agy/env.ts'
 import { ownsNativeSubagentApproval } from './acp-mcp-approval.ts'
 import { AcpMcpSessionCaches } from './acp-mcp-session-cache.ts'
 import { AgyAdapter } from './adapter.ts'
 import { DEFAULT_BRIDGE_READY_TIMEOUT_MS } from './bridge-ready.ts'
 import { enterHostStep, type BridgeSteps } from './bridge-steps.ts'
-import { readAccountCredential } from './credential-backup.ts'
-import { prepareAccountTokenForSpawn, readPrimaryCredential, recoverPrimaryCredential, reinstallCredential } from './credential-slot.ts'
 import {
   findSessionLogFile,
   hasPendingHumanNextStep,
@@ -94,65 +91,6 @@ export async function resolveBackgroundAgentInCtx(
   return null
 }
 
-/**
- * Gate 3: restore the Windows machine-wide primary credential slot once no
- * secondary run owns it any more.
- */
-export function createPrimarySlotRestorer(opts: {
-  pool: AccountPoolManager
-  acpPool: () => AcpSessionPool
-  getConfig: () => PluginConfig
-  log: (msg: string, level?: 'info' | 'warn') => void
-}): (trigger: string) => Promise<void> {
-  let restoringSlot = false
-  return async (trigger: string): Promise<void> => {
-    if (restoringSlot || process.platform !== 'win32' || process.env.NODE_TEST_CONTEXT !== undefined) return
-    restoringSlot = true
-    try {
-      const cfg = opts.getConfig()
-      const res = await recoverPrimaryCredential(opts.pool, {
-        baseDir: opts.pool.dir,
-        log: opts.log,
-        respectExternalSignIn: cfg.respectExternalSignIn,
-        ...(cfg.proxyUrl?.trim() ? { proxyUrl: cfg.proxyUrl.trim() } : {}),
-      })
-      if (res.reason === 'restored') {
-        opts.acpPool().noteSlotRecovery()
-        opts.log('[agy-link] restored the primary credential in the Windows slot (' + trigger + ')')
-      }
-    } catch (e) {
-      opts.log('credential slot recovery failed (' + trigger + '): ' + String(e))
-    } finally {
-      restoringSlot = false
-    }
-  }
-}
-
-export function reinstallAccountCredentialSlot(opts: {
-  pool: AccountPoolManager
-  acpPool: AcpSessionPool
-  getConfig: () => PluginConfig
-  version: () => string | null
-  log: (msg: string, level?: 'info' | 'warn') => void
-  account: ManagedAccount
-}): boolean {
-  const { account, pool, acpPool, log } = opts
-  if (isGeminiKeyAccountId(account.id)) return false
-  const isPrimary = Boolean(account.systemHome || !account.dir)
-  if (process.platform !== 'win32' || (!isPrimary && supportsSshIsolation(opts.version()))) return false
-  const raw = isPrimary
-    ? (readPrimaryCredential(pool.dir)?.raw ?? null)
-    : readAccountCredential(join(account.dir, '.gemini', 'antigravity-cli', 'antigravity-oauth-token'), log)
-  if (raw === null || raw === '') return false
-  const ok = reinstallCredential(
-    raw,
-    { baseDir: pool.dir, log, syncPrimaryDisk: isPrimary, respectExternalSignIn: opts.getConfig().respectExternalSignIn },
-    account.alias || account.id,
-  )
-  if (ok) acpPool.noteSlotOverwrite()
-  return ok
-}
-
 export function createAgyAdapterForHost(opts: {
   ctx: Context
   getConfig: () => PluginConfig
@@ -216,9 +154,6 @@ export function createAgyAdapterForHost(opts: {
     isMirrorToolAvailable: opts.isMirrorToolAvailable,
     getMediaBaseUrl: () => (opts.webServerPort.current ? `http://127.0.0.1:${opts.webServerPort.current}/plugins/agy-link/media` : null),
     onAccountUsed: (accountId) => { if (!isGeminiKeyAccountId(accountId)) opts.quotaRefresher.trigger(accountId) },
-    ensureFreshToken: (acc) => isGeminiKeyAccountId(acc.id)
-      ? Promise.resolve(true)
-      : prepareAccountTokenForSpawn({ account: acc, quota, poolDir: pool.dir, log, respectExternalSignIn: getConfig().respectExternalSignIn }),
     refreshQuota: async () => {
       await quota.refreshAllQuotas(false).catch(() => undefined)
       await catalog.forceRefreshAndNotify().catch(() => undefined)
@@ -263,9 +198,6 @@ export function createAgyAdapterForHost(opts: {
     noteAcpReport: (sessionKey, text, seq) => opts.backgroundWakeup.noteAcpReport(sessionKey, text, seq),
     hasPendingHumanSteer: (sessionId) => hasPendingHumanNextStep(ctx, sessionId),
     subscribeHumanSteer: (sessionId, onSteer) => subscribeHumanNextStep(ctx, sessionId, onSteer),
-    reinstallCredentialSlot: (account) => reinstallAccountCredentialSlot({
-      pool, acpPool, getConfig, version: opts.version, log, account,
-    }),
   })
 }
 

@@ -240,7 +240,7 @@ test('#225 runAcpAttempt arms the release only with backgroundWakeup and records
         persistBinding: false, binding: undefined, messages: [], newlySentImageIds: [], family: 'google', sandbox: false, agent: '',
         workspaceRoot: root, signal: undefined, agyOnEvent: undefined,
       }
-      const slot: AttemptSlot = { armHandoff: () => ({ onFirstEvent: () => {}, dispose: () => {}, released: () => false, timedOut: () => false }), releaseOnce: () => {} }
+      const slot: AttemptSlot = { releaseOnce: () => {} }
       const rec = await runAcpAttempt(pool, deps, input, slot)
       assert.ok(rec, 'the attempt streams')
       assert.equal(promptOpts.length, 1)

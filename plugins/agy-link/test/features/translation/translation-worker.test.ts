@@ -81,8 +81,7 @@ function makeHarness(onChildLine: (turnInChild: number, line: string, child: Fak
 test('TranslationWorkerPool reuses a warm worker across turns without exit and avoids broken flags', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'agy-worker-reuse-'))
   const pool = new AccountPoolManager(dir)
-  const acc = pool.createAccountSlot('w1')
-  pool.setActiveAccount(acc.id)
+  const acc = pool.getAccounts()[0]!
 
   const h = makeHarness((turn, _line, child) => {
     queueMicrotask(() => child.emitResult(`译文#${turn}`, { deltas: [`译文#${turn}`] }))
@@ -130,8 +129,7 @@ test('TranslationWorkerPool reuses a warm worker across turns without exit and a
 test('TranslationWorkerPool leaves telemetry flags off when disableTelemetry is false', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'agy-worker-telemetry-off-'))
   const pool = new AccountPoolManager(dir)
-  const acc = pool.createAccountSlot('w1')
-  pool.setActiveAccount(acc.id)
+  const acc = pool.getAccounts()[0]!
   const h = makeHarness((_turn, _line, child) => {
     queueMicrotask(() => child.emitResult('ok', { deltas: ['ok'] }))
   })
@@ -228,16 +226,12 @@ test('TranslationWorkerPool learns --effort refusal and transparently retries wi
   assert.equal(h.spawns[1]!.args.includes('--effort'), false)
 })
 
-test('TranslationWorkerPool classifies 429 rotation, TOS_VIOLATION quarantine, and keyring network jitter', async (t) => {
+test('TranslationWorkerPool classifies 429 cooldown, TOS_VIOLATION quarantine, and keyring network jitter', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'agy-worker-err-'))
   const pool = new AccountPoolManager(dir)
-  const primary = pool.getAccounts().find((a) => a.systemHome)!
-  pool.setAccountEnabled(primary.id, false)
-  const a1 = pool.createAccountSlot('a1')
-  const a2 = pool.createAccountSlot('a2')
-  pool.setActiveAccount(a1.id)
+  const acc = pool.getAccounts()[0]!
 
-  let mode: '429' | 'tos-ok' | 'jitter' = '429'
+  let mode: '429' | 'tos-ok' | 'jitter' = 'jitter'
   const h = makeHarness((_turn, _line, child) => {
     queueMicrotask(() => {
       if (mode === '429') {
@@ -263,21 +257,22 @@ test('TranslationWorkerPool classifies 429 rotation, TOS_VIOLATION quarantine, a
     rmSync(dir, { recursive: true, force: true })
   })
 
-  const r429 = await workers.tryTranslate({ prompt: 'p1', model: 'gemini-3.8-flash', effort: 'low', maxTokens: 256, timeoutMs: 5_000 })
+  const rJitter = await workers.tryTranslate({ prompt: 'p1', model: 'gemini-3.8-flash', effort: 'low', maxTokens: 256, timeoutMs: 5_000 })
+  assert.equal(rJitter?.code, Err.NETWORK, 'keyring validation timeout must not falsely trigger AUTH')
+  assert.equal(pool.getAccount(acc.id)?.authRequired, undefined)
+
+  mode = '429'
+  const r429 = await workers.tryTranslate({ prompt: 'p2', model: 'gemini-3.8-flash', effort: 'low', maxTokens: 256, timeoutMs: 5_000 })
   assert.equal(r429?.ok, false)
   assert.equal(r429?.code, Err.RATE_LIMIT)
-  assert.equal(pool.getActiveAccountId('google'), a2.id, 'must cool a1 and rotate to a2')
-
-  mode = 'jitter'
-  const rJitter = await workers.tryTranslate({ prompt: 'p2', model: 'gemini-3.8-flash', effort: 'low', maxTokens: 256, timeoutMs: 5_000 })
-  assert.equal(rJitter?.code, Err.NETWORK, 'keyring validation timeout must not falsely trigger AUTH')
-  assert.equal(pool.getAccount(a2.id)?.authRequired, undefined)
+  assert.ok(pool.getAccount(acc.id)?.cooldowns.google, '429 cools the google family')
+  pool.clearCooldown(acc.id, 'google')
 
   mode = 'tos-ok'
   const rTos = await workers.tryTranslate({ prompt: 'p3', model: 'gemini-3.8-flash', effort: 'low', maxTokens: 256, timeoutMs: 5_000 })
   assert.equal(rTos?.ok, false)
   assert.equal(rTos?.code, Err.AGY_ERROR)
-  assert.equal(pool.getAccount(a2.id)?.authRequired, true, 'TOS_VIOLATION inside ok body still quarantines')
+  assert.equal(pool.getAccount(acc.id)?.authRequired, true, 'TOS_VIOLATION inside ok body still quarantines')
 })
 
 test('TranslationWorkerPool honors queue abort and dispose() kills active worker', async () => {
@@ -314,11 +309,7 @@ test('TranslationWorkerPool honors queue abort and dispose() kills active worker
 test('TranslationWorkerPool covers empty response, validation/overloaded/eligibility/auth errors, abort, timeout, exit, and idle TTL', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'agy-worker-cov-'))
   const pool = new AccountPoolManager(dir)
-  const primary = pool.getAccounts().find((a) => a.systemHome)!
-  pool.setAccountEnabled(primary.id, false)
-  const a1 = pool.createAccountSlot('a1')
-  const a2 = pool.createAccountSlot('a2')
-  pool.setActiveAccount(a1.id)
+  const acc = pool.getAccounts()[0]!
 
   type Mode = 'empty' | 'validation' | 'overloaded' | 'eligibility' | 'auth' | 'generic-err' | 'child-error' | 'child-close' | 'hang-abort' | 'hang-timeout' | 'ok'
   let mode: Mode = 'empty'
@@ -371,9 +362,8 @@ test('TranslationWorkerPool covers empty response, validation/overloaded/eligibi
   mode = 'auth'
   assert.equal((await workers.tryTranslate({ prompt: 'p', model: 'gemini-3.8-flash', effort: 'low', maxTokens: 64, timeoutMs: 2_000 }))?.code, Err.AUTH)
 
-  // Clear auth/unsupported state so remaining cases run cleanly on a2.
-  pool.clearAuthRequired(a2.id)
-  pool.setActiveAccount(a2.id)
+  // Clear auth state so the remaining cases run on the same account.
+  pool.clearAuthRequired(acc.id, true)
 
   mode = 'generic-err'
   assert.equal((await workers.tryTranslate({ prompt: 'p', model: 'gemini-3.8-flash', effort: 'low', maxTokens: 64, timeoutMs: 2_000 }))?.code, Err.AGY_ERROR)
@@ -402,9 +392,8 @@ test('TranslationWorkerPool covers empty response, validation/overloaded/eligibi
   await new Promise((r) => setTimeout(r, 50))
   assert.equal(lastSpawn.child.killCalls, 1, 'idle TTL timer must reap idle worker')
 
-  // All accounts disabled -> QUOTA
-  pool.setAccountEnabled(a1.id, false)
-  pool.setAccountEnabled(a2.id, false)
+  // Disabled account -> QUOTA
+  pool.setAccountEnabled(acc.id, false)
   now += 100
   assert.equal((await workers.tryTranslate({ prompt: 'p', model: 'gemini-3.8-flash', effort: 'low', maxTokens: 64, timeoutMs: 2_000 }))?.code, Err.QUOTA)
 })
@@ -417,8 +406,7 @@ test('TranslationWorkerPool covers empty response, validation/overloaded/eligibi
 test('issue #220: the worker attaches -p to an empty value instead of leaving it bare', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'agy-worker-p-flag-'))
   const pool = new AccountPoolManager(dir)
-  const acc = pool.createAccountSlot('w2')
-  pool.setActiveAccount(acc.id)
+  const acc = pool.getAccounts()[0]!
   const h = makeHarness((_turn, _line, child) => {
     queueMicrotask(() => child.emitResult('ok', { deltas: ['ok'] }))
   })

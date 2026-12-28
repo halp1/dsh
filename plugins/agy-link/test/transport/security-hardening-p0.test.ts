@@ -1,7 +1,7 @@
 // Adversarial regression tests for Phase 0-A security hardening invariants:
 // GET route auth, proxy/settings redaction, /embed CSP sandbox + auth,
 // UNC/existence-oracle pre-stat guard, fail-closed confinement, symlink opener guard,
-// /agy recordInput: false, /auth homeDir confinement, and orphan MCP matching.
+// /agy recordInput: false, /auth ignoring client homeDir, and orphan MCP matching.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
@@ -194,13 +194,20 @@ test('security P0: /open blocks symlink to executable and expanded dangerous ext
   }
 })
 
-test('security P0: /agy sets recordInput:false, /auth rejects arbitrary homeDir, fallback rejects spoofed X-Forwarded-Host', async () => {
+test('security P0: /agy sets recordInput:false, /auth never forwards a client homeDir, fallback rejects spoofed X-Forwarded-Host', async () => {
   const def = agyCommandDefinition({} as never)
   assert.equal(def.recordInput, false)
 
-  const s = setup()
+  const beginCalls: unknown[][] = []
+  const s = setup({
+    auth: {
+      status: () => ({ phase: 'idle' }),
+      begin: async (...args: unknown[]) => { beginCalls.push(args); return { phase: 'idle' } },
+    },
+  })
   const badHome = await s.call('/plugins/agy-link/auth', fakeReq('POST', '/', { homeDir: '/etc/shadow-dir' }))
-  assert.equal(badHome.status(), 400)
+  assert.equal(badHome.status(), 200)
+  assert.equal(JSON.stringify(beginCalls).includes('/etc/shadow-dir'), false)
 
   // Non-loopback Host must not trust arbitrary X-Forwarded-Host to match an evil Origin.
   assert.equal(

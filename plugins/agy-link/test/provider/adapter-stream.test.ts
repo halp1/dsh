@@ -312,8 +312,8 @@ test('prepareCall binds model metadata and dispatch (dsh-llm >= 0.1.1-rc.2 contr
   // unconditionally; an adapter built against the old base class crashed
   // with "registration.adapter.prepareCall is not a function".
   const { adapter } = makeAdapter()
-  const prepared = await adapter.prepareCall('antigravity', 'gemini-3.7-flash')
-  assert.equal(prepared.model.provider, 'antigravity')
+  const prepared = await adapter.prepareCall('antigravity-cli', 'gemini-3.7-flash')
+  assert.equal(prepared.model.provider, 'antigravity-cli')
   assert.equal(prepared.model.id, 'gemini-3.7-flash')
   assert.ok(typeof prepared.model.defaultMaxTokens === 'number' && prepared.model.defaultMaxTokens > 0)
   assert.equal(typeof prepared.stream, 'function')

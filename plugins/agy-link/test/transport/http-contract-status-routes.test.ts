@@ -29,7 +29,7 @@ test('/status answers 200 with the client-visible shape', async () => {
   assert.equal(body.lastRun, null)
   // Field names the client half depends on (frozen contract).
   for (const key of [
-    'permissionMode', 'workspaceRoot', 'addDirs', 'defaultModel', 'defaultEffort', 'askTool', 'auth', 'poolAuth',
+    'permissionMode', 'workspaceRoot', 'addDirs', 'defaultModel', 'defaultEffort', 'askTool', 'auth',
     'autoWarmup', 'warmupModels', 'autoTranslate', 'translateModel', 'translateEffort',
     'translateTargetLanguage', 'imageModel', 'imageEffort', 'imageOutputDir',
     'btwModel', 'btwEffort', 'mcpSchemaDoctor',
@@ -37,6 +37,7 @@ test('/status answers 200 with the client-visible shape', async () => {
   ]) {
     assert.ok(key in body, 'status must keep field ' + key)
   }
+  assert.equal('poolAuth' in body, false)
   assert.equal(body.showHeaderBadge, true)
   assert.equal(body.showTranslateAction, true)
   assert.equal(body.showOrchestration, true)
@@ -72,7 +73,7 @@ test('/session-view answers for the family of the model this session selected', 
   }
   // The session's own selection outranks the configured default model.
   const sessionsSvc = () => ({
-    get: () => ({ log: [{ type: 'model/selection', data: { provider: 'antigravity', model: 'gemini-4-argon-high' } }] }),
+    get: () => ({ log: [{ type: 'model/selection', data: { provider: 'antigravity-cli', model: 'gemini-4-argon-high' } }] }),
   })
   const setup = () => {
     const webServer = fakeWebServer()

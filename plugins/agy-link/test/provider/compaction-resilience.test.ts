@@ -34,7 +34,7 @@ function msg(role: 'user' | 'assistant' | 'system' | 'tool', text: string, extra
 
 function opts(messages: Message[], extra: Partial<GenerateOptions> & Record<string, unknown> = {}): GenerateOptions {
   return {
-    provider: 'antigravity',
+    provider: 'antigravity-cli',
     model: 'gemini-4-neon',
     messages,
     ...extra,
@@ -210,7 +210,7 @@ describe('compaction deadlock & parent 429 loop resilience', () => {
     }
   })
 
-  test('4. Live parent 429 loop kills stuck compaction quickly (< 3s) and fails over across accounts or fails fast when alone', async () => {
+  test('4. Live parent 429 loop kills stuck compaction quickly and fails fast with RATE_LIMIT', async () => {
     const root = mkdtempSync(join(tmpdir(), 'agy-parent-loop-e2e-'))
     const restoreEnv = sandboxEnv(root)
     const prevMode = process.env.FAKE_AGY_MODE
@@ -225,28 +225,9 @@ describe('compaction deadlock & parent 429 loop resilience', () => {
       process.env.FAKE_AGY_STOP_HOOK = '1'
       writeFileSync(invFile, '')
 
-      // 2 isolated accounts -> first loops 429 -> killed quickly -> rotated to second -> compaction succeeds
-      const pool2 = new AccountPoolManager(join(root, 'pool2'))
-      pool2.setAccountEnabled('acc_primary', false)
-      const acc1 = pool2.createAccountSlot('A1')
-      const acc2 = pool2.createAccountSlot('A2')
-      const { adapter: a2 } = makeAdapter(join(root, 'a2'), {}, { pool: pool2 })
-      const t0 = Date.now()
-      const chunks2 = await collect(a2.stream(opts([msg('user', 'summarize history')], { purpose: 'compaction' as never })))
-      const elapsed2 = Date.now() - t0
-      const finish2 = chunks2[chunks2.length - 1] as { type: string; reason: { kind: string } }
-      assert.equal(finish2.reason.kind, 'stop')
-      assert.ok(elapsed2 < 9000, `expected failover well before the 15s fake loop, took ${elapsed2}ms`)
-      assert.ok((acc1.cooldowns.google?.cooldownUntil ?? 0) > Date.now(), 'looping account cooled down')
-      assert.equal(pool2.getPoolData().lastActiveAccountId, acc2.id)
-      assert.equal(readFileSync(invFile, 'utf8').split('\n').filter(Boolean).length, 2)
-
-      // 1 isolated account (no alternative) -> MUST still kill deadlocked parent quickly and surface RATE_LIMIT
-      writeFileSync(invFile, '')
+      // No alternative account: the deadlocked parent must still be killed quickly and surface RATE_LIMIT.
       process.env.FAKE_AGY_FAIL_ALL = '1'
       const pool1 = new AccountPoolManager(join(root, 'pool1'))
-      pool1.setAccountEnabled('acc_primary', false)
-      pool1.createAccountSlot('Solo')
       const { adapter: a1 } = makeAdapter(join(root, 'a1'), {}, { pool: pool1 })
       const t1 = Date.now()
       const chunks1 = await collect(a1.stream(opts([msg('user', 'summarize solo')], { purpose: 'compaction' as never })))
@@ -255,6 +236,7 @@ describe('compaction deadlock & parent 429 loop resilience', () => {
       assert.equal(finish1.reason.kind, 'error')
       assert.equal(finish1.reason.failure?.code, Err.RATE_LIMIT)
       assert.ok(elapsed1 < 9000, `expected solo parent 429 breaker well before the 15s fake loop, took ${elapsed1}ms`)
+      assert.ok((pool1.getAccounts()[0]!.cooldowns.google?.cooldownUntil ?? 0) > Date.now(), 'looping account cooled down')
     } finally {
       process.env.FAKE_AGY_MODE = prevMode
       if (prevInv === undefined) delete process.env.FAKE_AGY_INVOCATION_FILE
@@ -278,14 +260,12 @@ describe('compaction deadlock & parent 429 loop resilience', () => {
     const prevArgs = process.env.FAKE_AGY_ARGS_FILE
     try {
       const pool = new AccountPoolManager(join(root, 'pool'))
-      pool.setAccountEnabled('acc_primary', false)
-      const accA = pool.createAccountSlot('NeonA')
-      const accB = pool.createAccountSlot('FlashB')
+      const acc = pool.getAccounts()[0]!
       const future = new Date(Date.now() + 3600_000).toISOString()
       const now = Date.now()
-      // NeonA supports gemini-4-neon (and orchestrator-neon via backing evidence), currently cooling down;
-      // FlashB supports gemini-4-hydrogen only.
-      pool.updateAccountQuotas(accA.id, {
+      // The account serves gemini-4-neon (and orchestrator-neon via backing
+      // evidence) and gemini-4-hydrogen; neon is cooling down.
+      pool.updateAccountQuotas(acc.id, {
         google: {
           remainingFraction: 0.8,
           resetTime: future,
@@ -296,15 +276,7 @@ describe('compaction deadlock & parent 429 loop resilience', () => {
           ],
         },
       })
-      pool.updateAccountQuotas(accB.id, {
-        google: {
-          remainingFraction: 0.8,
-          resetTime: future,
-          updatedAt: now,
-          models: [{ modelId: 'gemini-4-hydrogen', remainingFraction: 0.8, resetTime: future }],
-        },
-      })
-      pool.recordFailure(accA.id, 'google', '429 cooldown')
+      for (const m of ['gemini-4-neon', 'gemini-pro-orchestrator-neon']) pool.recordModelFailure(acc.id, m, '429 cooldown')
 
       const store = new SessionStore(join(root, 'sessions.json'))
       const cfg = defaultConfig()
@@ -321,7 +293,7 @@ describe('compaction deadlock & parent 429 loop resilience', () => {
         /All Antigravity accounts are unavailable/,
       )
 
-      // Aux with allowAuxModelFallback picks FlashB + gemini-4-hydrogen
+      // Aux with allowAuxModelFallback stays on the account with gemini-4-hydrogen
       const auxSel = await selectSessionAccount({
         deps: { pool, store },
         cfg,
@@ -330,27 +302,11 @@ describe('compaction deadlock & parent 429 loop resilience', () => {
         sessionKey: 's1',
         allowAuxModelFallback: true,
       })
-      assert.equal(auxSel.account?.id, accB.id)
+      assert.equal(auxSel.account?.id, acc.id)
       assert.equal(auxSel.activeModel, 'gemini-4-hydrogen')
 
       // Live compaction via adapter: honors sessionPendingModel ('gemini-4-neon' over stale 'gemini-pro-orchestrator-neon')
       pool.clearCooldown()
-      pool.updateAccountQuotas(accA.id, {
-        google: {
-          remainingFraction: 0.8,
-          resetTime: future,
-          updatedAt: now,
-          models: [{ modelId: 'gemini-4-neon', remainingFraction: 0.8, resetTime: future }],
-        },
-      })
-      pool.updateAccountQuotas(accB.id, {
-        google: {
-          remainingFraction: 0.8,
-          resetTime: future,
-          updatedAt: now,
-          models: [{ modelId: 'gemini-4-hydrogen', remainingFraction: 0.8, resetTime: future }],
-        },
-      })
       const argsFile = join(root, 'args.json')
       process.env.FAKE_AGY_MODE = 'parent-429-loop'
       process.env.FAKE_AGY_FAIL_MODEL = 'gemini-4-neon'
@@ -371,7 +327,7 @@ describe('compaction deadlock & parent 429 loop resilience', () => {
         })),
       )
       const finish = chunks[chunks.length - 1] as { type: string; reason: { kind: string } }
-      assert.equal(finish.reason.kind, 'stop', 'compaction cooled NeonA on gemini-4-neon and fell back to FlashB on gemini-4-hydrogen')
+      assert.equal(finish.reason.kind, 'stop', 'compaction cooled gemini-4-neon and fell back to gemini-4-hydrogen')
       const finalArgs = JSON.parse(readFileSync(argsFile, 'utf8')) as string[]
       assert.equal(finalArgs[finalArgs.indexOf('--model') + 1], 'gemini-4-hydrogen')
       assert.equal(syncedModel, false, 'aux compaction fallback must never overwrite session model picker')

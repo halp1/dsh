@@ -5,8 +5,6 @@
 // needs no host dependencies: the keychain hook, the scheduler and the
 // persistence/store are supplied by the caller. AccountPoolManager keeps thin
 // delegating methods with the original signatures, so callers are unchanged.
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs'
-import { isAbsolute, join, relative } from 'node:path'
 import {
   argonSharesGoogleGroup,
   effectiveFamilyCooldown,
@@ -27,7 +25,7 @@ import type { PoolSelectionPolicy } from '../../common/routing-types.ts'
 import { applyModelFailure, clearModelCooldown, cooldownUntilFor, dropLegacyModelScopedFamilyCooldowns } from './model-cooldown.ts'
 import { isAccountEligible, orderCandidates, resolveGoogleAnchorAccountId, type DedicatedGroupSource } from './selection.ts'
 import { AccountAuthFlags } from './auth-state.ts'
-import { materializePrimaryAccount, settleRemovedAccount } from './primary-slot.ts'
+import { materializePrimaryAccount } from './primary-slot.ts'
 import {
   clearAccountActivePointersInData,
   clearAccountCooldownOne,
@@ -57,7 +55,6 @@ export interface PoolAdminDeps {
   /** Record an account id the pool created, so persist won't treat it as foreign. */
   markKnown(id: string): void
   /** Host keychain hook (macOS isolated accounts), injected to stay host-free. */
-  ensureIsolatedKeychain(dir: string): void
   /** Pool surface used by the Argon eligibility check. */
   pool: DedicatedGroupSource
   /** The class scheduler (sticky sequential drain) that stays in the manager. */
@@ -83,146 +80,6 @@ export class PoolAdmin {
     if (!peer) return undefined
     const cur = peer === 'argon' && data.activeAccountIds?.argon ? this.account(data.activeAccountIds.argon) : undefined
     return cur && cur.quotas?.argon !== undefined && !argonSharesGoogleGroup(cur) ? undefined : peer
-  }
-
-  /**
-   * Create an isolated staging directory for an unverified account login attempt.
-   */
-  createStagingSlot(): { id: string; dir: string } {
-    const id = `acc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
-    const dir = join(this.deps.baseDir, `staging_${id}`)
-    mkdirSync(join(dir, '.gemini', 'antigravity-cli'), { recursive: true })
-    return { id, dir }
-  }
-
-  /**
-   * Commit a successfully authenticated staging account into the pool.
-   */
-  commitStagingAccount(id: string, dir: string, alias?: string, email?: string, proxyUrl?: string): ManagedAccount {
-    const data = this.deps.getData()
-    const finalDir = join(this.deps.baseDir, id)
-    try {
-      if (existsSync(dir)) {
-        renameSync(dir, finalDir)
-      }
-    } catch {
-      // If rename fails, keep dir
-    }
-    const count = data.accounts.length + 1
-    const newAccount: ManagedAccount = {
-      id,
-      // Defaults are canonical server data, never client-localized text.
-      alias: alias?.trim() || `Backup Google account ${count}`,
-      defaultAlias: !alias?.trim(),
-      dir: existsSync(finalDir) ? finalDir : dir,
-      ...(email ? { email } : {}),
-      ...(proxyUrl ? { proxyUrl } : {}),
-      enabled: true,
-      createdAt: Date.now(),
-      cooldowns: {},
-      quotas: {},
-    }
-
-    if (process.platform === 'darwin' && newAccount.dir) {
-      this.deps.ensureIsolatedKeychain(newAccount.dir)
-    }
-
-    data.accounts.push(newAccount)
-    this.deps.markKnown(newAccount.id)
-    this.deps.persist()
-    return newAccount
-  }
-
-  cleanupStagingSlot(dir: string): void {
-    try {
-      if (existsSync(dir)) {
-        rmSync(dir, { recursive: true, force: true })
-      }
-    } catch {
-      // Ignore cleanup error
-    }
-  }
-
-  /**
-   * Remove every staging_* directory left behind by interrupted add-account
-   * attempts. Staging dirs are never referenced by committed accounts, so
-   * sweeping them at boot is always safe. Returns the number removed.
-   */
-  sweepStaleStaging(minAgeMs = 30 * 60_000): number {
-    let removed = 0
-    const cutoff = Date.now() - Math.max(0, minAgeMs)
-    try {
-      for (const entry of readdirSync(this.deps.baseDir)) {
-        if (!entry.startsWith('staging_')) continue
-        const full = join(this.deps.baseDir, entry)
-        if (minAgeMs > 0) {
-          try { if (statSync(full).mtimeMs > cutoff) continue } catch { continue }
-        }
-        rmSync(full, { recursive: true, force: true })
-        removed++
-      }
-    } catch {
-      // Ignore sweep errors
-    }
-    return removed
-  }
-
-  /**
-   * Create a new isolated account slot and prepare its filesystem home.
-   */
-  createAccountSlot(alias?: string): ManagedAccount {
-    const data = this.deps.getData()
-    const id = `acc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
-    const dir = join(this.deps.baseDir, id)
-    mkdirSync(join(dir, '.gemini', 'antigravity-cli'), { recursive: true })
-    if (process.platform === 'darwin') {
-      this.deps.ensureIsolatedKeychain(dir)
-    }
-
-    const count = data.accounts.length + 1
-    const newAccount: ManagedAccount = {
-      id,
-      alias: alias?.trim() || `Backup Google account ${count}`,
-      defaultAlias: !alias?.trim(),
-      dir,
-      enabled: true,
-      createdAt: Date.now(),
-      cooldowns: {},
-      quotas: {},
-    }
-
-    data.accounts.push(newAccount)
-    this.deps.markKnown(newAccount.id)
-    this.deps.persist()
-    return newAccount
-  }
-
-  deleteAccount(id: string): boolean {
-    const data = this.deps.getData()
-    const idx = data.accounts.findIndex((a) => a.id === id)
-    if (idx === -1) return false
-    const [removed] = data.accounts.splice(idx, 1)
-    if (removed) {
-      // Only ever delete directories the pool itself created under baseDir.
-      // pool.json is hand-editable by design, and a hostile or typo'd `dir`
-      // ("~", "/", an unrelated project folder) used to be rmSync'd
-      // recursively — a data-destruction foot-gun. Out-of-base or system-HOME
-      // directories are left untouched.
-      const rel = removed.dir !== '' ? relative(this.deps.baseDir, removed.dir) : ''
-      const contained = rel !== '' && !rel.startsWith('..') && !isAbsolute(rel)
-      if (removed.dir && contained && !removed.systemHome && existsSync(removed.dir)) {
-        try {
-          rmSync(removed.dir, { recursive: true, force: true })
-        } catch {
-          // Ignore deletion errors
-        }
-      }
-    }
-    // Primary-slot bookkeeping (id, dismissal markers, durable credentials).
-    settleRemovedAccount(data, removed, this.deps.baseDir)
-    clearAccountActivePointersInData(data, id)
-    this.deps.persist()
-    return true
   }
 
   /** Explicit `/agy auth` is the only way to re-create a deleted primary slot. */

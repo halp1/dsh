@@ -109,7 +109,6 @@ rl.on('line', (line) => {
 
 function makeSlot(): AttemptSlot {
   return {
-    armHandoff: () => ({ onFirstEvent: () => {}, dispose: () => {}, released: () => false, timedOut: () => false }),
     releaseOnce: () => {},
   }
 }

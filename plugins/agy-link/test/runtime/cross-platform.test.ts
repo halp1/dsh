@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
-import { binCandidates, consoleOutputEncoding, decodeConsoleLine, isolatedHomeEnv, linuxDbusDisabledEnv, isCmdShim, nodeScriptEnv, resolveAgyBin, startAgyProcess, windowsQuote, buildStreamInputLine, shouldUsePromptStdin, ARGV_PROMPT_LIMIT, withAgyQuietEnv } from '../../src/host/runner.ts'
+import { binCandidates, consoleOutputEncoding, decodeConsoleLine, isCmdShim, nodeScriptEnv, resolveAgyBin, startAgyProcess, windowsQuote, buildStreamInputLine, shouldUsePromptStdin, ARGV_PROMPT_LIMIT, withAgyQuietEnv } from '../../src/host/runner.ts'
 import { spawn } from 'node:child_process'
 import { join } from 'node:path'
 
@@ -58,50 +58,11 @@ test('binCandidates are per-platform', () => {
   assert.deepEqual(mac, [join('/opt/homebrew/bin', 'agy')])
 })
 
-test('isolatedHomeEnv always sets HOME + GEMINI_CLI_HOME', () => {
-  const env = isolatedHomeEnv('/tmp/acc1')
-  assert.equal(env.HOME, '/tmp/acc1')
-  assert.equal(env.GEMINI_CLI_HOME, join('/tmp/acc1', '.gemini'))
-  if (process.platform === 'win32') {
-    // Windows libuv/Go ignore $HOME — USERPROFILE/HOMEDRIVE/HOMEPATH required.
-    assert.equal(env.USERPROFILE, '/tmp/acc1')
-    const drive = isolatedHomeEnv('C:\\Users\\acc1')
-    assert.equal(drive.HOMEDRIVE, 'C:')
-    assert.equal(drive.HOMEPATH, '\\Users\\acc1')
-  } else if (process.platform === 'linux') {
-    // Linux/Unix: DBUS_SESSION_BUS_ADDRESS must be blocked so agy doesn't fall
-    // through to the desktop user's Secret Service session bus (gnome-keyring).
-    assert.equal(env.DBUS_SESSION_BUS_ADDRESS, 'unix:path=' + join('/tmp/acc1', '.no-dbus-session'))
-  }
-})
-
-test('linuxDbusDisabledEnv uses a per-account private bus path, never shared /tmp', () => {
-  const a = linuxDbusDisabledEnv('/home/acc1').DBUS_SESSION_BUS_ADDRESS
-  const b = linuxDbusDisabledEnv('/home/acc2').DBUS_SESSION_BUS_ADDRESS
-  assert.equal(a, 'unix:path=' + join('/home/acc1', '.no-dbus-session'))
-  assert.ok(!a.includes('/tmp/'), 'must not point at a world-writable shared /tmp socket')
-  assert.notEqual(a, b, 'each account gets its own address')
-})
-
 test('isCmdShim detects cmd/bat case-insensitively', () => {
   assert.equal(isCmdShim('C:\\npm\\agy.CMD'), true)
   assert.equal(isCmdShim('C:\\npm\\agy.bat'), true)
   assert.equal(isCmdShim('C:\\npm\\agy.exe'), false)
   assert.equal(isCmdShim('/usr/local/bin/agy'), false)
-})
-
-// Issue #13: GUI hosts must not flash a console for wrapper spawns.
-test('Windows execFile call sites pass windowsHide', async () => {
-  const { readFile } = await import('node:fs/promises')
-  const oauth = await readFile(new URL('../../src/host/oauth.ts', import.meta.url), 'utf8')
-  const runner = await readFile(new URL('../../src/host/runner.ts', import.meta.url), 'utf8')
-  assert.match(oauth, /windowsVerbatimArguments: true, windowsHide: true/)
-  // openAccountTerminal spawns cmd.exe with windowsHide nearby to prevent flashing console windows
-  const cmdSpawns = [...runner.matchAll(/run\('cmd\.exe'[\s\S]{0,300}?\n/g)].map((m) => m[0])
-  assert.ok(cmdSpawns.length >= 1, `expected >=1 cmd.exe spawns, found ${cmdSpawns.length}`)
-  for (const call of cmdSpawns) {
-    assert.match(call, /windowsHide:\s*true/, `missing windowsHide in: ${call.slice(0, 120)}`)
-  }
 })
 
 // CRLF tolerance: a child emitting \r\n lines must deliver clean lines.

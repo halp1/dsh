@@ -10,12 +10,8 @@ import {
 } from '../../common/types.ts'
 import { logSize, readLogSlice } from '../../host/agy-log.ts'
 import type { RunRecording } from '../../host/recording.ts'
-import { ensureIsolatedKeychain } from '../../runtime/agy/keychain.ts'
 import { resolveModelSlug } from '../../domain/models/parse.ts'
-import { readAccountCredential } from '../../domain/credentials/backup.ts'
-import { accountTokenFilePath } from '../../domain/credentials/docs.ts'
 
-import { supportsSshIsolation } from '../../runtime/agy/env.ts'
 import { buildAgyEnv } from '../../runtime/net/account-env.ts'
 import { prepareOrchestratorSettingsForAcp } from './orchestrator-prep.ts'
 import { createAttemptRecorder, type AttemptDeps, type AttemptInput, type AttemptSlot } from '../../provider/attempt.ts'
@@ -44,7 +40,7 @@ import { AcpTranscriptUsageTailer, flushTranscriptUsageSamples } from './transcr
 import { reportAcpCacheTurn } from './cache-turn.ts'
 import { bindAcpPermissionBridge, bindInteractiveKeepalive, FIRST_OUTPUT_GATE_MS, firstLine, formatScheduleReleaseNotice, loadInlineAcpImages, maybeWarnRestrictedSubagent, mergeAddDirs, resolveAcpPromptBudgets } from './turn-format.ts'
 import { createBackgroundWaitMonitor, persistInterimAcpBinding } from './bg-wait-notice.ts'
-import { healAcpAuthOnce, isAcpPreStreamAuthError } from './auth-heal.ts'
+import { isAcpPreStreamAuthError } from './auth-heal.ts'
 
 /** Drive one prompt and classify what happened. Never settles, never cleans up. */
 async function runAcpPrompt(opts: {
@@ -408,10 +404,6 @@ export async function runAcpAttempt(
   if (input.signal?.aborted) {
     return settleEarlyAbort(deps, input, slot, input.binding?.conversationId ?? null, 'request aborted before ACP session opened')
   }
-  if (account && account.dir) {
-    ensureIsolatedKeychain(account.dir)
-    if (!account.systemHome && !isGeminiKeyAccountId(account.id)) readAccountCredential(accountTokenFilePath(account, account.dir), deps.log)
-  }
   const env = buildAgyEnv({
     ...(account === undefined ? {} : { account }),
     cfg,
@@ -429,28 +421,10 @@ export async function runAcpAttempt(
   })
   if (!prep.ok) return null
   const settingsTag = prep.settingsTag
-  if (account && deps.ensureFreshToken && input.tokenRefreshedFor !== account.id) {
-    const fresh = await raceAbort(deps.ensureFreshToken(account), input.signal, 'aborted').catch(() => false)
-    if (input.signal?.aborted) {
-      return settleEarlyAbort(deps, input, slot, input.binding?.conversationId ?? null, 'request aborted during token pre-flight')
-    }
-    if (!fresh) deps.log?.('acp: token pre-flight for ' + account.id + ' could not be refreshed')
-  }
   let proc!: AcpProcess
   let sid = ''
   let prompt = input.prompt
   let openedStatus: 'created' | 'resumed' | 'loaded' | 'cached' | 'rebuilt' = 'created'
-  let agyVer = deps.agyVersion?.() ?? null
-  if (process.platform === 'win32' && account?.dir && !account.systemHome && agyVer === null && deps.resolveAgyVersion) {
-    agyVer = await raceAbort(deps.resolveAgyVersion(), input.signal, 'aborted').catch(() => null)
-  }
-  const usesSharedSlot =
-    !isGeminiKeyAccountId(account?.id)
-    && process.platform === 'win32'
-    && !(account?.dir && !account.systemHome && supportsSshIsolation(agyVer))
-  // Gate 2 allows one self-heal on wrong-account mismatch, plus one retry after pre-stream auth refresh.
-  let identityRetried = false
-  let authRetried = false
   let unbindRoute: (() => void) | undefined
   const releaseRoute = (): void => { unbindRoute?.(); unbindRoute = undefined }
   for (;;) {
@@ -465,9 +439,7 @@ export async function runAcpAttempt(
         ...(procAddDirs.length > 0 ? { addDirs: procAddDirs } : {}),
         preemptAutoUpdate: cfg.suppressAgyAutoUpdate,
         ...(account?.email ? { expectedEmail: account.email } : {}),
-        ...(account?.dir && !account.systemHome && !isGeminiKeyAccountId(account.id) ? { expectedIsolated: true } : {}),
         ...(settingsTag === undefined ? {} : { settingsTag }),
-        usesSharedSlot,
       })
       releaseRoute()
       if (proc.processRoute && input.bridgeRoute && proc.processRoute !== input.bridgeRoute) {
@@ -518,13 +490,6 @@ export async function runAcpAttempt(
       }
       const identityFailure = identityFailureKind(msg)
       // mismatch = another account in the log (AUTH); unproven = userinfo died on the network (NETWORK).
-      if (identityFailure !== null && !identityRetried && account && deps.reinstallCredentialSlot) {
-        identityRetried = true
-        deps.log?.(`${msg} — reinstalling the credential slot and retrying the ACP process once`)
-        pool.discardProcess(proc)
-        if (deps.reinstallCredentialSlot(account)) continue
-        return await settleIdentityFailure(deps, input, slot, sid || null, msg, identityFailure)
-      }
       if (identityFailure !== null) {
         deps.log?.(`${msg} — ${identityFailure === 'mismatch' ? 'refusing to run on the wrong account' : 'retrying without quarantining the account'}`)
         pool.discardProcess(proc)
@@ -532,11 +497,6 @@ export async function runAcpAttempt(
       }
       if (isAcpPreStreamAuthError(msg)) {
         pool.discardProcess(proc)
-        if (!authRetried && account) {
-          authRetried = true
-          deps.log?.(`acp pre-stream auth failure (${msg}) — discarding process, refreshing credentials for ${account.alias || account.id}, and retrying once`)
-          if (await healAcpAuthOnce({ deps, account, usesSharedSlot })) continue
-        }
         deps.log?.(`acp pre-stream auth failure (${msg}) — discarded unauthenticated process, falling back to CLI -p`)
         return null
       }
@@ -548,7 +508,6 @@ export async function runAcpAttempt(
 
   let promptPromise: Promise<AcpPromptOutcome>
   let recorder!: ReturnType<typeof createAttemptRecorder>
-  let handoff!: ReturnType<AttemptSlot['armHandoff']>
   let gate!: Promise<'stream' | 'done' | 'timeout'>
   try {
     if (input.signal?.aborted) {
@@ -567,7 +526,6 @@ export async function runAcpAttempt(
     recorder.rec.requestAbort = () => { recorder.rec.markAbortRequested(); proc.cancelSession(sid) }
     if (!input.isAux && sessionKey !== '') deps.registerActiveRun(sessionKey, recorder.rec)
     // Fallback path returns `null` keeping the slot held so CLI -p re-runs on the same account.
-    handoff = slot.armHandoff()
 
     const initEv = { kind: 'init' as const, conversationId: sid, raw: { transport: 'acp' } }
     recorder.rec.append(initEv)
@@ -594,5 +552,5 @@ export async function runAcpAttempt(
   }
 
   const started = await gate
-  return settleDispatchedAcpAttempt({ pool, deps, input, recorder, slot, handoff, proc, sid, started, promptPromise })
+  return settleDispatchedAcpAttempt({ pool, deps, input, recorder, slot, proc, sid, started, promptPromise })
 }

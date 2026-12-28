@@ -20,9 +20,7 @@ const server = {
 }
 
 test('session MCP mode leaves all registry paths untouched', () => {
-  const targets = mcpRegistryTargets({ mcpConfigScope: 'acp', mcpConfigPath: '/denied.json', workspaceRoot: '/workspace' }, ['/account'], () => {
-    throw new Error('must not enumerate account registry paths')
-  }, '/cwd')
+  const targets = mcpRegistryTargets({ mcpConfigScope: 'acp', mcpConfigPath: '/denied.json', workspaceRoot: '/workspace' }, '/cwd')
   assert.deepEqual(targets, [])
 })
 

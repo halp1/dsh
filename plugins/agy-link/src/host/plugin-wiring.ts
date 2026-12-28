@@ -32,10 +32,9 @@ import { createLazyMcpCapability } from './mcp-toolbox.ts'
 import { sweepDir } from './media.ts'
 import { sweepMediaCache } from './media-transcode.ts'
 import { defineAgyMirrorTool, MIRROR_TOOL_NAME } from './mirror-tool.ts'
-import { setRuntimeAgyVersion } from './oauth.ts'
 import { optionalService } from './optional-service.ts'
 import type { QuotaPollerHandle } from './quota-poller.ts'
-import { compareVersions, isolatedHomeEnv, MIN_AGY_VERSION } from './runner.ts'
+import { compareVersions, MIN_AGY_VERSION } from './runner.ts'
 import type { HostServices } from './services.ts'
 import { tslCommandDefinition } from './tsl-command.ts'
 
@@ -68,7 +67,6 @@ export function mountBootProbes(
     const vp = (async () => {
       try {
         services.status.version = await services.resolveVersion()
-        setRuntimeAgyVersion(services.status.version)
         catalog.syncAgyVersion(services.status.version)
         if (services.status.version && compareVersions(services.status.version, MIN_AGY_VERSION) < 0) {
           services.status.dormantReason = 'agy ' + services.status.version + ' is older than ' + MIN_AGY_VERSION + ' — run: agy update'
@@ -323,14 +321,13 @@ export function mountMcpBridgeController(
 ) {
   const { getConfig, log, pool, adapter, bridgeState } = services
   let bridgeStarting = false
-  const accountDirs = () => pool.getAccounts().flatMap((acc) => (acc.dir ? [acc.dir] : []))
   const resolveSessionAgent = (id: string) => resolveAgentsSvcFromCtx(ctx)?.get(id)
   const askBridge = mountAskQuestionBridge(ctx, {
-    bridgeScript: bridgeScriptPath, askState: services.askBridgeState, getConfig, accountDirs,
+    bridgeScript: bridgeScriptPath, askState: services.askBridgeState, getConfig,
     resolveAgent: resolveSessionAgent, activeRun: (id) => adapter.activeRun(id), log,
   })
   const registryTargets = (cfg: ReturnType<typeof getConfig>): string[] =>
-    mcpRegistryTargets(cfg, accountDirs(), isolatedHomeEnv, process.cwd())
+    mcpRegistryTargets(cfg, process.cwd())
 
   const applyStandaloneDoctor = () => {
     const cur = getConfig()
@@ -369,7 +366,7 @@ export function mountMcpBridgeController(
         }
         bridgeState.bridge = bridge
         const uniqueTargets = registryTargets(current)
-        const cacheTargets = [...uniqueTargets, agyMcpConfigPath(), ...accountDirs().map(dir => agyMcpConfigPath('', isolatedHomeEnv(dir)))]
+        const cacheTargets = [...uniqueTargets, agyMcpConfigPath()]
         void pruneStaleBridgeToolStateCaches(cacheTargets, bridge.port, log).catch(() => {})
         for (const file of uniqueTargets) registerBridgeMcpConfig(bridgeState, file, current.mcpSchemaDoctor)
         log('mcp bridge ready at ' + bridge.url + ' (registries: ' + uniqueTargets.join(', ') + ')' + (toolsSvc ? '' : ' (tools service not yet available)'))

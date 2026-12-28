@@ -163,7 +163,6 @@ function makeAttemptInput(dir: string, overrides: Record<string, unknown> = {}) 
 
 function makeSlot() {
   return {
-    armHandoff: () => ({ onFirstEvent: () => undefined }),
     releaseOnce: () => undefined,
   }
 }
@@ -828,7 +827,7 @@ test('BridgeReadyGate handles settle, timeout, abort, failure, and teardownBridg
   try {
     setTimeout(() => gate.settle(), 20)
     try {
-      for await (const _chunk of adapter.stream({ provider: 'antigravity', model: 'gemini-4-neon', messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }] as unknown as Message[] })) {
+      for await (const _chunk of adapter.stream({ provider: 'antigravity-cli', model: 'gemini-4-neon', messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }] as unknown as Message[] })) {
         // terminates with AGY_NOT_INSTALLED
       }
     } catch { /* expected */ }

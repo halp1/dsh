@@ -138,7 +138,7 @@ function attemptInput(dir: string, overrides: Partial<AttemptInput> = {}): Attem
   }
 }
 
-const slot = (): AttemptSlot => ({ releaseOnce: () => {}, armHandoff: () => null })
+const slot = (): AttemptSlot => ({ releaseOnce: () => {} })
 
 function meAccount(): never {
   return { id: 'acc-me', alias: 'me', email: 'me@example.com', enabled: true, createdAt: 1, cooldowns: {}, quotas: {} } as never
@@ -572,41 +572,14 @@ function identityPool(dir: string, emails: string[], created: string[]) {
   })
 }
 
-test('a wrong identity in the acp log reinstalls the slot once and then succeeds', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'agy-acp-gate2-'))
-  const created: string[] = []
-  let reinstalls = 0
-  try {
-    const deps = attemptDeps({
-      store: new SessionStore(join(dir, 'sessions.json')),
-      reinstallCredentialSlot: () => { reinstalls++; return true },
-    })
-    const input = attemptInput(dir, { account: meAccount() })
-    const pool = identityPool(dir, ['other@example.com', 'me@example.com'], created)
-    try {
-      const rec = await runWithMode(pool, deps, input, 'chat')
-      assert.ok(rec !== null, 'the retry after a slot reinstall must succeed')
-      await waitSettled(rec)
-      assert.equal(reinstalls, 1)
-      assert.equal(created.length, 2, 'the mismatched process must be replaced, not reused')
-    } finally {
-      pool.dispose()
-    }
-  } finally {
-    await cleanupDir(dir)
-  }
-})
-
-test('a second identity mismatch refuses the turn instead of billing the wrong account', async () => {
+test('an identity mismatch refuses the turn instead of billing the wrong account', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'agy-acp-gate2-bad-'))
   const created: string[] = []
   const logs: string[] = []
-  let reinstalls = 0
   try {
     const deps = attemptDeps({
       store: new SessionStore(join(dir, 'sessions.json')),
       log: (m: string) => logs.push(m),
-      reinstallCredentialSlot: () => { reinstalls++; return true },
     })
     const input = attemptInput(dir, { account: meAccount() })
     const pool = identityPool(dir, ['other@example.com'], created)
@@ -615,7 +588,7 @@ test('a second identity mismatch refuses the turn instead of billing the wrong a
       assert.ok(rec !== null, 'a refused turn still settles (with an error)')
       await waitSettled(rec as RunRecording)
       assert.equal((rec as RunRecording).failureInfo?.code, 'AUTH', 'never answer on the wrong account')
-      assert.equal(reinstalls, 1, 'exactly one self-heal attempt')
+      assert.equal(created.length, 1, 'no second process is spawned for the wrong account')
       assert.ok(logs.some((m) => m.includes('refusing to run on the wrong account')), logs.join(' | '))
     } finally {
       pool.dispose()

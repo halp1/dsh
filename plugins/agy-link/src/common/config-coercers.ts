@@ -29,10 +29,9 @@ export function asWarmupWindows(v: unknown): WarmupWindowMode | undefined {
   return s === 'weekly' || s === '5h' || s === 'both' ? s : undefined
 }
 
+/** Only agy's own Antigravity sign-in is supported; every stored value resolves to it. */
 export function asAuthMode(v: unknown): AuthMode | undefined {
-  if (typeof v !== 'string') return undefined
-  const s = v.trim().toLowerCase()
-  return s === 'google_pool' || s === 'pool_fallback' || s === 'gemini_api_key' ? s : undefined
+  return typeof v === 'string' ? 'google_pool' : undefined
 }
 
 export function asPoolFallbackOrder(v: unknown): PoolFallbackOrder | undefined {

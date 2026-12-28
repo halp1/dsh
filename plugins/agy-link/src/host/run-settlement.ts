@@ -27,7 +27,6 @@ import { modelFamilyOf, type ManagedAccount, type ModelFamily, type RouteTier } 
 import { parseModelNotRecognized } from '../provider/effort-policy.ts'
 import type { AccountPoolManager } from './pool.ts'
 import type { GeminiKeyPoolManager } from './gemini-key-pool.ts'
-import type { SlotUnavailableError } from './credential-slot.ts'
 
 export type SettlementPool = Pick<
   AccountPoolManager,
@@ -155,22 +154,6 @@ export function settleRunFailure(
     }
   }
   return null
-}
-
-/**
- * The slot refused to hand over: quarantine the account, except when only the
- * primary re-assertion failed for an isolated secondary (then just move on).
- */
-export function settleSlotUnavailable(
-  pool: SettlementPool,
-  account: ManagedAccount,
-  family: ModelFamily,
-  model: string | undefined,
-  err: SlotUnavailableError,
-): void {
-  const isPrimaryAccount = Boolean(account.systemHome) || !account.dir
-  if (err.target !== 'primary' || isPrimaryAccount) pool.markAuthRequired(account.id, err.message)
-  else pool.advanceAccount(account.id, family, model)
 }
 
 export interface OneShotResult {

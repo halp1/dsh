@@ -4,6 +4,7 @@ Plugins for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness),
 
 | Plugin | Build step |
 | --- | --- |
+| [agy-link](plugins/agy-link) | tsdown |
 | [ask](plugins/ask) | none |
 | [auto-limit](plugins/auto-limit) | none |
 | [background](plugins/background) | tsdown |

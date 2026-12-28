@@ -61,8 +61,8 @@ test('hooks-registry: resolves paths, formats platform commands, isolates ports,
   )
   assert.equal(agyHooksConfigPath('/explicit/hooks.json', '/tmp/mcp.json'), '/explicit/hooks.json')
   assert.deepEqual(
-    hooksRegistryTargets({ hooksConfigPath: '', mcpConfigPath: '/tmp/h/mcp.json' }, ['/pool/a1'], (d) => ({ GEMINI_CLI_HOME: d })),
-    [join('/tmp/h', 'hooks.json'), join('/pool/a1', '.gemini', 'config', 'hooks.json')],
+    hooksRegistryTargets({ hooksConfigPath: '', mcpConfigPath: '/tmp/h/mcp.json' }),
+    [join('/tmp/h', 'hooks.json')],
   )
 
   const posixElectron = hookCommandFor('/opt/dsh/bridge.mjs', 5123, '/Applications/DSH', true, 'darwin', 4242)

@@ -26,7 +26,6 @@ import { conversationsDirFor, diffConversations, snapshotConversations, type Dir
 import type { RunRecording } from '../host/recording.ts'
 import type { RunRegistry } from '../host/run-registry.ts'
 import { StreamJsonParser } from '../host/parser.ts'
-import { ensureIsolatedKeychain } from '../runtime/agy/keychain.ts'
 import {
   buildStreamInputLine,
   shouldUsePromptStdin,
@@ -103,15 +102,6 @@ export interface AttemptRunStateDeps {
 export interface AttemptCredentialDeps {
   pool?: AccountPoolManager
   geminiKeys?: GeminiKeyPoolManager
-  /** Refresh an isolated account's token before an ACP spawn (see adapter deps). */
-  ensureFreshToken?: (account: ManagedAccount) => Promise<boolean>
-  /**
-   * Rewrite the Windows credential slot with the account this attempt must run
-   * as. Host-injected: the features layer may not touch host credential code.
-   * Returns false when the slot cannot be written (non-Windows, unreadable
-   * credential), which turns an identity mismatch into a hard failure.
-   */
-  reinstallCredentialSlot?: (account: ManagedAccount) => boolean
   /** Cached `agy --version` string (enables lock-free SSH_CONNECTION isolation on Windows agy >= 1.5). */
   agyVersion?: () => string | null
   /** On-demand `agy --version` probe when boot probe has not settled yet. */
@@ -314,7 +304,7 @@ export interface AttemptRecorder {
   startTracker?: () => void
   /** Tell the subagent tracker which DSH session it belongs to (header badge scope). */
   setTrackerSession?: (sessionKey: string) => void
-  feedLine: (line: string, onEvent: ((ev: AgyEvent) => void) | undefined, onFirstEvent: (() => void) | undefined) => void
+  feedLine: (line: string, onEvent: ((ev: AgyEvent) => void) | undefined) => void
   drain: (onEvent: ((ev: AgyEvent) => void) | undefined) => void
   flushTracker: () => void
   stop: () => void
@@ -423,11 +413,8 @@ export function createAttemptRecorder(
     },
     startTracker: () => { tracker?.start() },
     setTrackerSession: (sessionKey) => { tracker?.setSessionKey(sessionKey) },
-    feedLine: (line, onEvent, onFirstEvent) => {
+    feedLine: (line, onEvent) => {
       watchdog.markEvent()
-      // First output = agy resolved its credential; give the machine-wide slot
-      // back so other accounts' sessions can run concurrently.
-      onFirstEvent?.()
       for (const ev of parser.feed(line + '\n')) {
         if (ev.kind === 'init' && ev.conversationId) {
           state.streamCid = ev.conversationId

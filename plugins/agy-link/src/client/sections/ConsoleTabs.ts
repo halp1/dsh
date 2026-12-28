@@ -80,7 +80,6 @@ export interface ConsoleTabsProps {
 	isWarmupAllBusy?: boolean;
 	isRefreshAllBusy?: boolean;
 	onAddAccount?: () => void;
-	onAddApiKey?: () => void;
 	onWarmupAll?: () => void;
 	onRefreshAll?: () => void;
 }
@@ -251,16 +250,7 @@ function renderAccountsTab(p: ConsoleTabsProps): unknown {
 			authMode: curMode,
 			handlers: p.accountHandlers,
 		}),
-		sectionCard('pool-schedule', t('section.poolSchedule'), renderRoutingScheduleRows({
-			t,
-			status,
-			curMode,
-			loadingAction,
-			setCfg,
-			showToast: p.showToast,
-			...(p.onAddApiKey ? { onOpenAddApiKey: p.onAddApiKey } : {}),
-			onSaveGeminiKey: (payload) => (p.accountHandlers.saveGeminiKey ? p.accountHandlers.saveGeminiKey(payload) : Promise.resolve(false)),
-		})),
+		sectionCard('pool-schedule', t('section.poolSchedule'), renderRoutingScheduleRows({ t, status, loadingAction, setCfg })),
 	);
 }
 

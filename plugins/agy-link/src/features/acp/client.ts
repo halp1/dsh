@@ -4,7 +4,6 @@ import { EventEmitter } from 'node:events'
 import type { AccountPlanTier } from '../../common/pool-types.ts'
 import { parseAcpPlanTier } from '../../common/plan-tier.ts'
 import { raceAbort, type PermissionMode } from '../../common/types.ts'
-import { preemptAgyAutoUpdate } from '../../host/auto-updater.ts'
 import { killTree } from '../../runtime/agy/process.ts'
 import { consoleOutputEncoding, makeLineDecoder } from '../../runtime/agy/console.ts'
 import { withAgyQuietEnv } from '../../runtime/agy/env.ts'
@@ -191,7 +190,6 @@ export class AcpProcess extends EventEmitter {
   private ensureStarted(): void {
     if (this.child !== null) return
     const env = withAgyQuietEnv(this.opts.env ?? process.env)
-    if (this.opts.preemptAutoUpdate !== false) preemptAgyAutoUpdate(env)
     const args = buildAcpSpawnArgs(this.opts, this.resolveLogFile())
 
     const child = spawnAcpChild(this.opts, args, env)

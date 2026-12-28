@@ -123,7 +123,7 @@ function resolveStatusCatalogView(
 }
 
 function handleStatus(services: HostServices, req: unknown, res: unknown): void {
-  const { getConfig, bin, store, pool, quota, warmup, auth, poolAuth, adapter, acpPool, backgroundWakeup, translation, lastRun } = services
+  const { getConfig, bin, store, pool, quota, warmup, auth, adapter, acpPool, backgroundWakeup, translation, lastRun } = services
   const { version: versionCache, dormantReason } = services.status
       runRoute(res, async () => {
         const cfg = getConfig()
@@ -186,7 +186,6 @@ function handleStatus(services: HostServices, req: unknown, res: unknown): void 
           orchestratorExecutorEffort: cfg.orchestratorExecutorEffort,
           askTool: cfg.askTool,
           auth: auth.status(),
-          poolAuth: poolAuth.status(),
           pool: safePoolData,
           // Real in-flight refreshes. The client used to derive "syncing" from
           // its own click, which cleared the moment the route answered — so a

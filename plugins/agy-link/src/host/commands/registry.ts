@@ -5,7 +5,6 @@ import { err, HELP, ok, type CommandContext, type CommandDeps, type CommandHandl
 import { handleStatus } from './status.ts'
 import { handlePool } from './pool.ts'
 import { handlePoolExtras } from './pool-extras.ts'
-import { handleAuthModeAndGeminiKey } from './gemini-key.ts'
 import { handleAuth } from './auth.ts'
 import { handleConfig } from './config.ts'
 import { handleSession, handleGoal, handleClear } from './session.ts'
@@ -27,15 +26,13 @@ export const COMMAND_REGISTRY: readonly CommandEntry[] = [
   {
     subs: [
       'pool', 'accounts',
-      'use', 'set-active',
-      'enable-account', 'disable-account', 'add-account',
-      'refresh-quota', 'clear-cooldown', 'remove-account', 'plan',
+      'enable-account', 'disable-account',
+      'refresh-quota', 'clear-cooldown', 'plan',
     ],
     handle: handlePool,
   },
   { subs: ['credits', 'reset-card'], handle: handlePoolExtras },
-  { subs: ['auth', 'auth-status', 'auth-code', 'import', 'import-token'], handle: handleAuth },
-  { subs: ['auth-mode', 'fallback-order', 'pool-policy', 'gemini-key'], handle: handleAuthModeAndGeminiKey },
+  { subs: ['auth', 'auth-status', 'auth-code'], handle: handleAuth },
   { subs: ['models'], handle: handleModels },
   {
     subs: [
@@ -52,7 +49,7 @@ export const COMMAND_REGISTRY: readonly CommandEntry[] = [
   { subs: ['clear'], handle: handleClear },
   { subs: ['image', 'img'], handle: handleImage },
   { subs: ['btw', 'fork', 'grill', 'grill-me', 'learn', 'compact'], handle: handleSlashBridge },
-  { subs: ['plugins', 'mcp', 'agents', 'skills', 'sync-ecosystem', 'sync'], handle: handleEcosystem },
+  { subs: ['plugins', 'mcp', 'agents', 'skills'], handle: handleEcosystem },
   { subs: ['doctor'], handle: handleDoctor },
   { subs: ['cache-stats', 'cache'], handle: handleCacheStats },
 ]

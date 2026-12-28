@@ -69,16 +69,8 @@ export function agyHooksConfigPath(
 
 export function hooksRegistryTargets(
   cfg: Pick<PluginConfig, 'hooksConfigPath' | 'mcpConfigPath'>,
-  accountDirs: readonly string[],
-  isolatedHome: (dir: string) => NodeJS.ProcessEnv,
 ): string[] {
-  const targets = [agyHooksConfigPath(cfg.hooksConfigPath, cfg.mcpConfigPath)]
-  if (cfg.hooksConfigPath === '') {
-    for (const dir of accountDirs) {
-      if (dir !== '') targets.push(agyHooksConfigPath('', '', isolatedHome(dir)))
-    }
-  }
-  return Array.from(new Set(targets))
+  return [agyHooksConfigPath(cfg.hooksConfigPath, cfg.mcpConfigPath)]
 }
 
 export function hooksEntryKey(port: number): string {

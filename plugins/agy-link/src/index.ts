@@ -9,11 +9,9 @@
 // this file is the composition root.
 import type { Context } from '@deepseek-ai/cordis'
 import { fileURLToPath } from 'node:url'
-import { runBootHygiene } from './host/boot-hygiene.ts'
 import { scheduleBootMaintenance } from './host/boot-maintenance.ts'
 import { observeBridgeAssemblies } from './host/bridge-steps.ts'
 import { teardownBridgeState } from './host/mcp-bridge.ts'
-import { closeProxyAgents } from './host/net.ts'
 import {
   createAdapterSync,
   mountBackgroundSchedulers,
@@ -33,16 +31,13 @@ export const inject = ['llm', 'commands']
 
 export function apply(ctx: Context, entryConfig: Record<string, unknown> = {}): void {
   const services = createHostServices(ctx, entryConfig)
-  const { getConfig, log, pool, quota, auth, poolAuth, acpPool, notifyPicker, bridgeState, webServerPort } = services
+  const { getConfig, log, pool, quota, auth, acpPool, notifyPicker, bridgeState, webServerPort } = services
 
   observeBridgeAssemblies(ctx, services.bridgeSteps, () => bridgeState.bridge !== null || (getConfig().mcpBridge && getConfig().enabled))
-  runBootHygiene(services)
 
   const stopBootMaintenance = scheduleBootMaintenance({
     accounts: () => services.pool.getAccounts(),
-    sweepStaging: () => services.pool.sweepStaleStaging(),
     sweepLogs: () => services.pool.sweepOldLogs(getConfig().logRetentionDays),
-    ...(getConfig().syncAccountCustomizations ? { syncEcosystem: () => services.ecosystem?.syncAllAsync() } : {}),
     log,
     reapOrphans: getConfig().reapOrphanMcp,
   })
@@ -102,9 +97,7 @@ export function apply(ctx: Context, entryConfig: Record<string, unknown> = {}): 
     services.btw.dispose()
     acpPool.dispose()
     auth.dispose()
-    void poolAuth.cancel()
     tools.disposeTools()
     void teardownBridgeState(bridgeState)
-    void closeProxyAgents()
   })
 }

@@ -14,32 +14,25 @@ const baseDeps = {
   store: () => ({ all: () => ({}) }),
 }
 
-test('agy auth defaults to primary and selects existing accounts unambiguously', async () => {
-  const { AccountPoolManager } = await import('../../src/host/pool.ts')
-  const { mkdtempSync } = await import('node:fs')
-  const { tmpdir } = await import('node:os')
-  const { join } = await import('node:path')
-  const pool = new AccountPoolManager(mkdtempSync(join(tmpdir(), 'agy-cmd-auth-')))
-  const account = pool.createAccountSlot('Backup Google account 3')
-  let selected = ''
-  const flow = {
-    beginPrimary: async () => { selected = 'primary'; return { ok: true, url: 'https://example.com' } },
-    beginAccount: async (id: string) => { selected = id; return { ok: true, url: 'https://example.com' } },
-    status: () => ({ phase: 'failed', code: 'identity_mismatch' }),
+test('agy auth starts agy login with the configured proxy and maps login states', async () => {
+  const begun: unknown[][] = []
+  let phase = 'signed-out'
+  const auth = {
+    begin: async (...args: unknown[]) => { begun.push(args); return { phase: 'pending', url: 'https://accounts.google.com/x' } },
+    resolvedStatus: async () => ({ phase, message: 'identity_mismatch' }),
+    submitCode: async (code: string) => ({ phase: code === 'good' ? 'ok' : 'failed', message: 'bad code' }),
   }
-  const def = agyCommandDefinition({ ...baseDeps, pool: () => pool, poolAuth: () => flow } as never)
-  await def.handler({ rawInput: 'auth' } as never)
-  assert.equal(selected, 'primary')
-  await def.handler({ rawInput: 'auth Backup Google account 3' } as never)
-  assert.equal(selected, account.id)
-  await def.handler({ rawInput: `auth ${account.id}` } as never)
-  assert.equal(selected, account.id)
-  assert.match((await def.handler({ rawInput: 'auth missing' } as never)).text ?? '', /not found/)
-  assert.match((await def.handler({ rawInput: 'auth-status' } as never)).text ?? '', /identity_mismatch/)
-  const listing = await def.handler({ rawInput: 'pool' } as never)
-  assert.ok(listing.text?.includes(account.id))
-  pool.createAccountSlot('Backup Google account 3')
-  assert.match((await def.handler({ rawInput: 'auth Backup Google account 3' } as never)).text ?? '', /Multiple accounts/)
+  const def = agyCommandDefinition({ ...baseDeps, cfg: () => ({ ...defaultConfig(), proxyUrl: 'http://cfg:1' }), auth: () => auth } as never)
+  const started = await def.handler({ rawInput: 'auth' } as never)
+  assert.equal(started.kind, 'success')
+  assert.match(started.text ?? '', /accounts\.google\.com/)
+  assert.deepEqual(begun, [[undefined, 'http://cfg:1']])
+  assert.equal((await def.handler({ rawInput: 'auth-status' } as never)).kind, 'success')
+  phase = 'failed'
+  assert.equal((await def.handler({ rawInput: 'auth-status' } as never)).kind, 'error')
+  assert.equal((await def.handler({ rawInput: 'auth-code bad' } as never)).kind, 'error')
+  assert.equal((await def.handler({ rawInput: 'auth-code good' } as never)).kind, 'success')
+  assert.equal((await agyCommandDefinition(baseDeps as never).handler({ rawInput: 'auth' } as never)).kind, 'error')
 })
 
 // Issue #27: without input.hint, DSH composer drops `/agy <sub>` to plain chat.
@@ -60,7 +53,7 @@ test('agy enable-account and disable-account toggle account state and reflect in
   const { join } = await import('node:path')
   const dir = mkdtempSync(join(tmpdir(), 'agy-cmd-test-'))
   const pool = new AccountPoolManager(dir)
-  const sec = pool.createAccountSlot('Secondary')
+  const sec = pool.ensurePrimaryAccount()
 
   const testDeps = {
     ...baseDeps,
@@ -209,40 +202,6 @@ test('agy session commands inspect and drop conversation bindings', async () => 
   assert.equal(storeData['session-xyz'], undefined)
 })
 
-test('agy import subcommand parses token and alias and calls poolAuth.importRefreshToken', async () => {
-  let importedToken = ''
-  let importedAlias: string | undefined
-  const flow = {
-    importRefreshToken: async (token: string, alias?: string) => {
-      importedToken = token
-      importedAlias = alias
-      return { ok: true, isNew: true, email: 'cli@example.com', account: { alias: alias || 'cli@example.com' } }
-    },
-  }
-  const def = agyCommandDefinition({
-    ...baseDeps,
-    store: () => ({ clear: () => {} }),
-    poolAuth: () => flow,
-  } as never)
-
-  // Empty input returns usage
-  const emptyRes = await def.handler({ rawInput: 'import' } as never)
-  assert.match(emptyRes.text ?? '', /用法|Usage/)
-
-  // Raw token + alias
-  const res = await def.handler({ rawInput: 'import 1//my-token My CLI Account' } as never)
-  assert.equal(importedToken, '1//my-token')
-  assert.equal(importedAlias, 'My CLI Account')
-  assert.match(res.text ?? '', /成功导入凭据/)
-
-  // JSON token input
-  const jsonToken = '{"token":{"refresh_token":"1//json-tok"}}'
-  const jsonRes = await def.handler({ rawInput: `import ${jsonToken} JSON Account` } as never)
-  assert.equal(importedToken, jsonToken)
-  assert.equal(importedAlias, 'JSON Account')
-  assert.match(jsonRes.text ?? '', /成功导入凭据/)
-})
-
 test('agy config, status, models, use, refresh-quota and non-destructive auth-code commands work end-to-end', async () => {
   const { AccountPoolManager } = await import('../../src/host/pool.ts')
   const { mkdtempSync, rmSync } = await import('node:fs')
@@ -251,8 +210,7 @@ test('agy config, status, models, use, refresh-quota and non-destructive auth-co
   const dir = mkdtempSync(join(tmpdir(), 'agy-cmd-full-'))
   try {
     const pool = new AccountPoolManager(dir)
-    const sec = pool.createAccountSlot('Backup')
-    pool.clearAuthRequired(sec.id, true)
+    const sec = pool.ensurePrimaryAccount()
     const overrides: Record<string, unknown> = {}
     let pickerNotified = 0
     let refreshForced: boolean | undefined = undefined
@@ -266,7 +224,10 @@ test('agy config, status, models, use, refresh-quota and non-destructive auth-co
       notifyPicker: () => { pickerNotified++ },
       bin: () => '/usr/local/bin/agy',
       version: () => '1.5.12',
-      auth: () => ({ resolvedStatus: async () => ({ phase: 'ok', message: 'signed in' }) }),
+      auth: () => ({
+        resolvedStatus: async () => ({ phase: 'ok', message: 'signed in' }),
+        submitCode: async () => ({ phase: 'ok' }),
+      }),
       catalog: () => ({
         get: () => ({ source: 'discovered', models: [{ id: 'gemini-4-argon', name: 'Gemini 4 Argon', efforts: ['low', 'high'] }] }),
         forceRefresh: async () => ({ source: 'discovered', models: [{ id: 'gemini-4-argon', name: 'Gemini 4 Argon', efforts: ['low', 'high'] }] }),
@@ -286,9 +247,6 @@ test('agy config, status, models, use, refresh-quota and non-destructive auth-co
       pool: () => pool,
       quota: () => ({
         refreshAllQuotas: async (force?: boolean) => { refreshForced = force },
-      }),
-      poolAuth: () => ({
-        submitCode: async () => ({ ok: true }),
       }),
     } as never)
 
@@ -327,23 +285,16 @@ test('agy config, status, models, use, refresh-quota and non-destructive auth-co
     const modelsOut = await def.handler({ rawInput: 'models' } as never)
     assert.match(modelsOut.text ?? '', /gemini-4-argon/)
 
-    const useOut = await def.handler({ rawInput: `use ${sec.id}` } as never)
-    assert.match(useOut.text ?? '', new RegExp(sec.id))
-
     await def.handler({ rawInput: 'refresh-quota' } as never)
     assert.equal(refreshForced, true, '/agy refresh-quota should pass force=true')
 
     const authCodeOut = await def.handler({ rawInput: 'auth-code 4/code123' } as never)
-    assert.match(authCodeOut.text ?? '', /Logged in/)
+    assert.equal(authCodeOut.kind, 'success')
     assert.equal(storeCleared, false, 'auth-code must NOT wipe unrelated multi-account session bindings')
 
-    assert.match((await def.handler({ rawInput: 'add-account BackupNew' } as never)).text ?? '', /BackupNew/)
     assert.match((await def.handler({ rawInput: `clear-cooldown ${sec.id}` } as never)).text ?? '', /Cleared cooldown/)
-    assert.match((await def.handler({ rawInput: `remove-account ${sec.id}` } as never)).text ?? '', /Removed account/)
-    assert.match((await def.handler({ rawInput: 'remove-account' } as never)).text ?? '', /usage:/)
     assert.match((await def.handler({ rawInput: 'enable-account' } as never)).text ?? '', /usage:/)
-    assert.match((await def.handler({ rawInput: 'use' } as never)).text ?? '', /usage:/)
-    assert.match((await def.handler({ rawInput: 'use missing_id' } as never)).text ?? '', /not found/)
+    assert.match((await def.handler({ rawInput: 'enable-account missing_id' } as never)).text ?? '', /not found/)
     assert.match((await def.handler({ rawInput: 'dispatch 0' } as never)).text ?? '', /无限等待/)
     assert.match((await def.handler({ rawInput: 'dispatch 999' } as never)).text ?? '', /999 分钟/)
     assert.match((await def.handler({ rawInput: 'parallel on' } as never)).text ?? '', /开启/)
@@ -362,7 +313,7 @@ test('agy config, status, models, use, refresh-quota and non-destructive auth-co
         toolErrors: ['ENOENT: no such file', 'blocked by system protection', 'requires permission approval'],
       }),
     } as never)
-    assert.match((await defErr.handler({ rawInput: 'auth-status' } as never)).text ?? '', /not available/)
+    assert.equal((await defErr.handler({ rawInput: 'auth-status' } as never)).kind, 'error')
     assert.match((await defErr.handler({ rawInput: 'refresh-quota' } as never)).text ?? '', /not available/)
     const statusErrOut = await defErr.handler({ rawInput: 'status' } as never)
     assert.match(statusErrOut.text ?? '', /last run tool errors/)
@@ -474,7 +425,8 @@ test('commands normalize case, handle multi-word aliases, pick newest session bi
   const cfg = defaultConfig()
   const overrides: Record<string, unknown> = {}
   const pool = new AccountPoolManager(dir)
-  const mwAcc = pool.createAccountSlot('Work Team Alpha')
+  const mwAcc = pool.ensurePrimaryAccount()
+  pool.setAccountAlias(mwAcc.id, 'Work Team Alpha')
   pool.recordFailure(mwAcc.id, 'google', '429')
   let authCodeSeen = ''
   let pickerCount = 0
@@ -484,7 +436,11 @@ test('commands normalize case, handle multi-word aliases, pick newest session bi
     cfg: () => cfg,
     bin: () => 'agy',
     version: () => '1.5.12',
-    auth: () => null,
+    auth: () => ({
+      submitCode: async (code: string) => { authCodeSeen = code; return { phase: 'ok' } },
+      status: () => ({ phase: 'idle' }),
+      resolvedStatus: async () => ({ phase: 'ok' }),
+    }),
     catalog: () => ({
       get: () => ({ source: 'fallback', models: [{ id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash' }] }),
       forceRefresh: async () => ({ source: 'discovered', models: [{ id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash' }] }),
@@ -497,12 +453,6 @@ test('commands normalize case, handle multi-word aliases, pick newest session bi
       cleanupStaleAccounts: () => {},
     }),
     pool: () => pool,
-    poolAuth: () => ({
-      beginPrimary: async () => ({ ok: true }),
-      beginAccount: async () => ({ ok: true }),
-      submitCode: async (code: string) => { authCodeSeen = code; return { ok: true } },
-      status: () => ({ phase: 'idle' }),
-    }),
     lastRun: () => null,
     runDoctor: async () => '',
     acpStatus: () => ({ activeProcesses: 0, sessions: 0, keys: [] }),
@@ -531,9 +481,7 @@ test('commands normalize case, handle multi-word aliases, pick newest session bi
   assert.equal(overrides.workspaceRoot, '')
 
   // Multi-word alias support across pool actions + quoted multi-token auth-code
-  assert.match((await def.handler({ rawInput: 'use Work Team Alpha claude' } as never)).text ?? '', new RegExp(mwAcc.id))
-  assert.equal(pool.getActiveAccountId('anthropic'), mwAcc.id)
-  const badFam = await def.handler({ rawInput: 'use Work Team Alpha badfam' } as never)
+  const badFam = await def.handler({ rawInput: 'clear-cooldown Work Team Alpha badfam' } as never)
   assert.equal(badFam.kind, 'error')
   assert.match(badFam.text ?? '', /Unknown model family "badfam"/)
   assert.match((await def.handler({ rawInput: 'disable-account Work Team Alpha' } as never)).text ?? '', /Disabled/)
@@ -541,9 +489,8 @@ test('commands normalize case, handle multi-word aliases, pick newest session bi
   assert.match((await def.handler({ rawInput: 'enable-account Work Team Alpha' } as never)).text ?? '', /Enabled/)
   assert.equal(pool.getAccount(mwAcc.id)?.enabled, true)
   assert.match((await def.handler({ rawInput: 'clear-cooldown Work Team Alpha gemini' } as never)).text ?? '', /Cleared cooldown/)
-  assert.match((await def.handler({ rawInput: 'auth-code "code part one"' } as never)).text ?? '', /Logged in/)
+  assert.equal((await def.handler({ rawInput: 'auth-code "code part one"' } as never)).kind, 'success')
   assert.equal(authCodeSeen, 'code part one')
-  assert.match((await def.handler({ rawInput: 'remove-account Work Team Alpha' } as never)).text ?? '', new RegExp(`Removed account ${mwAcc.id}`))
 
   // /agy session info picks newest binding by updatedAt and reports binding count
   const sessInfo = await def.handler({ rawInput: 'SESSION INFO', agent: { id: 'sess-1' } } as never)

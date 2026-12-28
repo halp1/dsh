@@ -81,7 +81,7 @@ test('agyNotInstalledMessage lists a configured but missing agyBin', () => {
 })
 
 test('resolveCallContext throws AGY_NOT_INSTALLED with actionable detail', () => {
-  const options = { provider: 'antigravity', model: 'gemini-3.8-flash', messages: [] } as unknown as AgyGenerateOptions
+  const options = { provider: 'antigravity-cli', model: 'gemini-3.8-flash', messages: [] } as unknown as AgyGenerateOptions
   assert.throws(
     () =>
       resolveCallContext({

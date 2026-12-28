@@ -8,6 +8,7 @@ import {
   type ConnectionTrustLike,
   type HttpRequestLike,
   type HttpResponseLike,
+  connectionRejection,
 } from './media-http.ts'
 
 export interface OpenFileDeps {
@@ -147,7 +148,7 @@ export function handleOpenFileWithDeps(
     res.end(JSON.stringify({ error: 'POST only' }))
     return
   }
-  const authRejection = opts.connection?.requestRejection({ headers: req.headers ?? {} })
+  const authRejection = opts.connection && connectionRejection(opts.connection, { headers: req.headers ?? {} })
   if (authRejection !== undefined) {
     res.writeHead(authRejection, { 'Content-Type': 'application/json' })
     res.end(JSON.stringify({ ok: false, error: authRejection === 401 ? 'authentication required' : 'cross-origin open denied' }))

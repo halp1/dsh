@@ -7,7 +7,6 @@
 // `startAgyProcess` is organised into small helpers that share one RunState.
 import { spawn, type ChildProcess } from 'node:child_process'
 import { WATCHDOG_GRACE_MS, IDLE_BACKGROUND_GRACE_MS } from '../../common/timeouts.ts'
-import { preemptAgyAutoUpdate } from './auto-updater.ts'
 import { isCmdShim, windowsQuote } from './bin.ts'
 import { backgroundTasksFrom } from './idle-line.ts'
 import { makeLineDecoder, consoleOutputEncoding } from './console.ts'
@@ -60,13 +59,7 @@ export interface RunOptions {
    * a browser login is legitimately silent on stdout for minutes.
    */
   stderrKeepalive?: boolean
-  /**
-   * Pre-empt agy's own auto-updater before spawn (issue #49). Default true:
-   * agy >= 1.4.2 spawns `--bg-updater`, whose `agy --version` grandchild
-   * allocates a visible console window on Windows before any env switch can
-   * apply. Refreshing `last_check.timestamp` keeps agy on its 15-minute fast
-   * path so that chain never starts (see auto-updater.ts).
-   */
+  /** Ignored: agy's own auto-updater is never pre-empted. */
   preemptAutoUpdate?: boolean
   /**
    * Grace before the `root agent idle; waiting …` reaper kills the tree.
@@ -521,7 +514,6 @@ export function startAgyProcess(opts: RunOptions): RunningProcess {
   // Issue #49: the quiet env cannot stop agy's internal `--bg-updater` child
   // (that chain allocates its own console), so pre-empt the update *check*
   // instead. Node-script spawns (the MCP bridge) never touch it.
-  if (opts.preemptAutoUpdate !== false && !isNode) preemptAgyAutoUpdate(env)
   // EPIPE on stdin arrives ASYNC as an 'error' event (the try/catch around
   // write/end only guards sync throws). Without a listener Node turns it into
   // an uncaughtException and kills the whole DSH host

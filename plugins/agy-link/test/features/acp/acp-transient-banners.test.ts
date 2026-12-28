@@ -75,7 +75,6 @@ function makeInput(dir: string, overrides: Partial<AttemptInput> = {}): AttemptI
 function makeSlot(): AttemptSlot {
   return {
     releaseOnce: () => {},
-    armHandoff: () => ({ onFirstEvent: () => {}, dispose: () => {}, released: () => false, timedOut: () => false }),
   }
 }
 

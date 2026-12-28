@@ -2,8 +2,6 @@ import { createHash } from 'node:crypto'
 import type { ReadableRecordingLike, ResolvedBackgroundWork } from '../../common/background-types.ts'
 import type { PermissionMode } from '../../common/types.ts'
 import { GEMINI_KEY_ACCOUNT_ID, GEMINI_KEY_ACCOUNT_PREFIX } from '../../common/routing-types.ts'
-import { isWslUncPath } from '../../domain/credentials/docs.ts'
-import { slotGuardStats } from '../../domain/credentials/guards.ts'
 import { ActiveWorkGuard } from './active-work.ts'
 import { AcpProcess, type AcpProcessOptions } from './client.ts'
 import { ownedAcpLogDir } from './ownership.ts'
@@ -103,7 +101,7 @@ export class AcpSessionPool {
 
   private keyFor(opts: { env?: NodeJS.ProcessEnv; sessionKey?: string; accountId?: string; mode: PermissionMode; sandbox: boolean; agent: string; settingsTag?: string; cwd?: string }): string {
     const scope = opts.env?.DSH_MCP_ROUTE
-    const wsl = process.platform === 'win32' && isWslUncPath(opts.cwd) ? '|wsl' : ''
+    const wsl = process.platform === 'win32' && /^(?:\\\\|\/\/)(?:wsl\.localhost|wsl\$)(?:[\\/]|$)/i.test((opts.cwd ?? '').trim()) ? '|wsl' : ''
     const base = `${opts.accountId || 'primary'}|${opts.mode}|${opts.sandbox ? '1' : '0'}|${opts.agent}|${opts.settingsTag ?? ''}${wsl}`
     if (!scope) return base
     const sessionId = opts.sessionKey?.trim() || ''
@@ -155,15 +153,8 @@ export class AcpSessionPool {
     preemptAutoUpdate?: boolean
     /** Account this process must authenticate as (gate 2 identity check). */
     expectedEmail?: string
-    /** Account has its own isolated HOME; keyring fallback means wrong account. */
-    expectedIsolated?: boolean
-    /** True when this process depends on the shared Windows Credential Manager slot (legacy agy < 1.5). */
-    usesSharedSlot?: boolean
     settingsTag?: string // different startup settings must not reuse this process
   }): AcpProcess {
-    if (process.platform === 'win32' && req.usesSharedSlot === true) {
-      this.evictOtherAccounts(req.accountId)
-    }
     const key = this.keyFor(req)
     const existing = this.procs.get(key)
     if (existing && existing.isAlive()) {
@@ -195,7 +186,6 @@ export class AcpSessionPool {
       ...(req.addDirs && req.addDirs.length > 0 ? { addDirs: req.addDirs } : {}),
       ...(req.preemptAutoUpdate !== undefined ? { preemptAutoUpdate: req.preemptAutoUpdate } : {}),
       ...(req.expectedEmail ? { expectedEmail: req.expectedEmail } : {}),
-      ...(req.expectedIsolated === true ? { expectedIsolated: true } : {}),
       ...(this.opts.log ? { log: this.opts.log } : {}),
     }
     const proc = this.opts.createProcess ? this.opts.createProcess(procOpts) : new AcpProcess(procOpts)
@@ -263,7 +253,6 @@ export class AcpSessionPool {
     addDirs?: readonly string[]
     preemptAutoUpdate?: boolean
     expectedEmail?: string
-    usesSharedSlot?: boolean
   }): Promise<boolean> {
     const key = this.keyFor(req)
     const existing = this.procs.get(key)
@@ -554,9 +543,6 @@ export class AcpSessionPool {
     // only killed from an empty pool; a stray is a DIRECT child of this host, so
     // a second DSH instance or a terminal `agy` is never a target.
     const strayPids = this.straySweeper?.observe(Date.now(), () => this.trackedPids(), this.procs.size === 0 && this.draining.size === 0) ?? []
-    // The credential-slot state machine observes overwrites/recoveries itself;
-    // report the union so a host-level recovery is visible from this endpoint.
-    const guards = slotGuardStats()
     return {
       activeProcesses: keys.length,
       sessions,
@@ -566,8 +552,8 @@ export class AcpSessionPool {
       strayProcesses: strayPids.length,
       strayPids: [...strayPids],
       reapedStrays: this.straySweeper?.reapedTotal() ?? 0,
-      slotOverwriteDetectedCount: Math.max(this.slotOverwriteDetectedCount, guards.overwriteDetected),
-      lastSlotRecoveryAt: Math.max(this.lastSlotRecoveryAt ?? 0, guards.lastRecoveryAt ?? 0) || null,
+      slotOverwriteDetectedCount: this.slotOverwriteDetectedCount,
+      lastSlotRecoveryAt: this.lastSlotRecoveryAt ?? null,
       availableCommands: [...cmdMap.values()],
     }
   }

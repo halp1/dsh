@@ -1,10 +1,9 @@
-// The post-run failure classification shared by the one-shot runner and
-// external leases (src/host/run-settlement.ts). Pins each branch's pool side
+// The post-run failure classification used by the one-shot runner
+// (src/host/run-settlement.ts). Pins each branch's pool side
 // effects, including eligibility/auth, which the one-shot e2e tests do not hit.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { settleRunFailure, settleSlotUnavailable, NOT_SIGNED_IN_ERROR, type RunFailureFacts } from '../../src/host/run-settlement.ts'
-import { SlotUnavailableError } from '../../src/host/credential-slot.ts'
+import { settleRunFailure, NOT_SIGNED_IN_ERROR, type RunFailureFacts } from '../../src/host/run-settlement.ts'
 import type { ManagedAccount } from '../../src/common/pool-types.ts'
 
 function poolDouble() {
@@ -19,7 +18,7 @@ function poolDouble() {
   return { pool, calls, names: () => calls.map((c) => c[0]) }
 }
 
-const account = { id: 'acc_b', dir: '/tmp/b', enabled: true } as unknown as ManagedAccount
+const account = { id: 'acc_primary', dir: '', systemHome: true, enabled: true } as unknown as ManagedAccount
 const facts = (rawErr: string, extra: Partial<RunFailureFacts> = {}): RunFailureFacts => ({
   rawErr, resultText: '', resultOk: false, resultError: rawErr, text: '', ...extra,
 })
@@ -42,7 +41,7 @@ test('hard quota cools the error model family and advances when it differs', () 
   const d = poolDouble()
   const out = settleRunFailure(d.pool, account, 'google', 'gemini-3-flash', facts('RESOURCE_EXHAUSTED for model claude-sonnet-4-5 "model": "claude-sonnet-4-5"'))
   assert.equal(out?.kind, 'quota')
-  assert.deepEqual(d.calls.map((c) => c.slice(0, 3)), [['recordFailure', 'acc_b', 'anthropic'], ['advanceAccount', 'acc_b', 'google']])
+  assert.deepEqual(d.calls.map((c) => c.slice(0, 3)), [['recordFailure', 'acc_primary', 'anthropic'], ['advanceAccount', 'acc_primary', 'google']])
   // Without a parseable error model the requested family is used and nothing advances.
   const d2 = poolDouble()
   settleRunFailure(d2.pool, account, 'google', undefined, facts('RESOURCE_EXHAUSTED'))
@@ -101,15 +100,6 @@ test('non-consumable failure with partial text, and unclassified output', () => 
     { kind: 'non_consumable', error: licBanner },
   )
   assert.deepEqual(d.calls, [])
-})
-
-test('settleSlotUnavailable: quarantine, except a primary-reassert failure on a secondary', () => {
-  const d = poolDouble()
-  settleSlotUnavailable(d.pool, account, 'google', undefined, new SlotUnavailableError('x'))
-  settleSlotUnavailable(d.pool, account, 'google', undefined, new SlotUnavailableError('y', 'primary'))
-  const primary = { id: 'acc_primary', dir: '', systemHome: true } as unknown as ManagedAccount
-  settleSlotUnavailable(d.pool, primary, 'google', undefined, new SlotUnavailableError('z', 'primary'))
-  assert.deepEqual(d.names(), ['markAuthRequired', 'advanceAccount', 'markAuthRequired'])
 })
 
 test('settleRunFailure classifies transport/network errors as transient without mutating pool', () => {

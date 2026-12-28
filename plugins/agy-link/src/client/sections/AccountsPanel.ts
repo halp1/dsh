@@ -129,7 +129,7 @@ function renderFamilyBar(params: {
 		clearingCooldown: loadingAction === `clearCooldown:${acc.id}:${familyKey}`,
 		unactivated5h: unactivated.has(`${familyKey}:5h`),
 		unactivatedWeekly: unactivated.has(`${familyKey}:weekly`),
-		onSetActive: () => void handlers.setActiveAccount(acc.id, familyKey),
+		onSetActive: () => void handlers.setActiveAccount?.(acc.id, familyKey),
 		onClearCooldown: () => void handlers.clearCooldown(acc.id, familyKey),
 		lowQuotaCooldown,
 	})

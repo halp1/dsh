@@ -68,7 +68,7 @@ function makeServices(opts: {
     pool,
     store: opts.store,
     sessionsSvc: () => ({
-      get: () => ({ log: [{ type: 'model/selection', data: { provider: 'antigravity', model: opts.sessionModel } }] }),
+      get: () => ({ log: [{ type: 'model/selection', data: { provider: 'antigravity-cli', model: opts.sessionModel } }] }),
     }),
     lastRun: null,
     ...(opts.adapter ? { adapter: opts.adapter } : {}),

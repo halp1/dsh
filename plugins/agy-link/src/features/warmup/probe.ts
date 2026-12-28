@@ -10,14 +10,11 @@
 import type { ManagedAccount } from '../../common/pool-types.ts'
 import { extractAgyQuotaBanner, looksLikeHardRateLimit, type PluginConfig } from '../../common/types.ts'
 import { isValidationRequiredText } from '../../common/upstream-refusal.ts'
-import { acquireCredentialSlot } from '../../host/credential-slot.ts'
 import { StreamJsonParser } from '../../host/parser.ts'
 import type { AccountPoolManager } from '../../host/pool.ts'
 import { resolveAgyBin } from '../../runtime/agy/bin.ts'
-import { ensureIsolatedKeychain } from '../../runtime/agy/keychain.ts'
 import { probeProcess } from '../../runtime/agy/process.ts'
 import { parseEffortUnsupported, sameModelId } from '../../provider/effort-policy.ts'
-import { supportsSshIsolation } from '../../runtime/agy/env.ts'
 import { buildAgyEnv } from '../../runtime/net/account-env.ts'
 import { describeWarmupError, isModelUnavailableError, toCliWarmupModel } from './policy.ts'
 
@@ -63,10 +60,6 @@ export interface WarmupProbeContext {
   agyVersion: () => string | null
   log: (msg: string) => void
   bin?: () => string | null
-  /** Pre-refresh expiring token into the CLI safety window before spawning `agy`. */
-  prepareToken?: (account: ManagedAccount) => Promise<boolean>
-  /** Test seam; defaults to the real `acquireCredentialSlot` outside node:test. */
-  acquireSlot?: typeof acquireCredentialSlot
 }
 
 /**
@@ -150,48 +143,7 @@ async function runDefaultCliProbe(
     return { code: 127, stdout: '', stderr: 'agy binary not found', durationMs: 0 }
   }
   const cfg = ctx.cfg()
-  if (account.dir && !account.systemHome) {
-    ensureIsolatedKeychain(account.dir)
-  }
-  if (ctx.prepareToken) {
-    const tokenReady = await ctx.prepareToken(account).catch(() => false)
-    if (!tokenReady) {
-      return {
-        code: 1,
-        stdout: '',
-        stderr: 'account credential unavailable or expired before warmup probe',
-        durationMs: 0,
-      }
-    }
-  }
   const start = Date.now()
-  let slotLease: Awaited<ReturnType<typeof acquireCredentialSlot>>
-  const slotAcquirer =
-    ctx.acquireSlot
-    ?? (process.env.NODE_TEST_CONTEXT === undefined ? acquireCredentialSlot : undefined)
-  const needsWinSlot =
-    process.platform === 'win32'
-    && slotAcquirer !== undefined
-    && !(account.dir && !account.systemHome && supportsSshIsolation(ctx.agyVersion()))
-  if (needsWinSlot && slotAcquirer) {
-    try {
-      slotLease = await slotAcquirer(account, ctx.pool, {
-        baseDir: ctx.pool.dir,
-        proxyUrl: account.proxyUrl?.trim() || ctx.proxy() || undefined,
-        dispatchTimeoutMs: 10_000,
-        parallel: cfg.parallelSameAccount !== false,
-        respectExternalSignIn: cfg.respectExternalSignIn,
-        log: ctx.log,
-      })
-    } catch (e) {
-      return {
-        code: 1,
-        stdout: '',
-        stderr: `credential slot busy or unavailable: ${String(e)}`,
-        durationMs: Date.now() - start,
-      }
-    }
-  }
   try {
     const cliModel = toCliWarmupModel(model)
     const args = [
@@ -224,12 +176,8 @@ async function runDefaultCliProbe(
       stderr: out.stderrTail,
       durationMs: Date.now() - start,
     }
-  } finally {
-    try {
-      slotLease?.release()
-    } catch {
-      // best-effort
-    }
+  } catch (e) {
+    return { code: 1, stdout: '', stderr: String(e), durationMs: Date.now() - start }
   }
 }
 

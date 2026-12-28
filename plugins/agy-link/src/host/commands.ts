@@ -18,7 +18,7 @@ export function buildAgyCommandDeps(opts: {
   agents: () => { get(id: unknown): unknown } | undefined
 }): CommandDeps {
   const { services, goals, agents } = opts
-  const { getConfig, log, bin, version, resolveVersion, store, pool, quota, catalog, auth, poolAuth, adapter, acpPool, ecosystem, imageService, readSessionImage, mediaDir, setOverride, notifyPicker, readEffortUnsupported, rememberEffortUnsupported, sessionsSvc, backgroundWakeup } = services
+  const { getConfig, log, bin, version, resolveVersion, store, pool, quota, catalog, auth, adapter, acpPool, ecosystem, imageService, readSessionImage, mediaDir, setOverride, notifyPicker, readEffortUnsupported, rememberEffortUnsupported, sessionsSvc, backgroundWakeup } = services
   return {
     cfg: getConfig,
     bin,
@@ -27,7 +27,6 @@ export function buildAgyCommandDeps(opts: {
     catalog: () => catalog,
     store: () => store,
     pool: () => pool,
-    poolAuth: () => poolAuth,
     quota: () => quota,
     geminiKeys: () => services.geminiKeys,
     routingBus: () => services.routingBus,

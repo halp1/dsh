@@ -87,7 +87,7 @@ test('returns the full services shape with sane defaults', (t) => {
   for (const key of ['getConfig', 'log', 'notifyPicker', 'bin', 'version', 'setOverride', 'readEffortUnsupported', 'rememberEffortUnsupported', 'sessionsSvc', 'mediaDir', 'onConfigWritten']) {
     assert.equal(typeof (services as unknown as Record<string, unknown>)[key], 'function', key + ' should be a function')
   }
-  for (const key of ['status', 'store', 'pool', 'quota', 'warmup', 'catalog', 'auth', 'poolAuth', 'runs', 'adapter', 'translation', 'bridgeState', 'webServerPort']) {
+  for (const key of ['status', 'store', 'pool', 'quota', 'warmup', 'catalog', 'auth', 'runs', 'adapter', 'translation', 'bridgeState', 'webServerPort']) {
     assert.equal(typeof (services as unknown as Record<string, unknown>)[key], 'object', key + ' should be an object')
   }
   assert.ok(services.sessionAuto instanceof Map)
@@ -354,9 +354,7 @@ test('createHostServices wires per-account catalog into pool.isModelSupported an
   }
   const services = createHostServices(asCtx({ get: (k) => (k === 'agents' ? fakeAgents : undefined) }), {})
   const acc1 = services.pool.getAccounts()[0]!
-  const acc2 = services.pool.createAccountSlot('Secondary')
 
-  // Populate discovered catalog ONLY for acc1 (with Argon), leave acc2 un-probed
   ;(services.catalog as any).accountCatalogs.set(acc1.id, {
     source: 'discovered',
     models: [{ id: 'gemini-4-argon', name: 'Gemini 4 Argon', efforts: ['high'] }],
@@ -365,13 +363,12 @@ test('createHostServices wires per-account catalog into pool.isModelSupported an
   ;(services.catalog as any).current = (services.catalog as any).accountCatalogs.get(acc1.id)
 
   assert.equal(services.pool.isModelSupported(acc1, 'gemini-4-argon'), true, 'pool must see acc1 discovered catalog')
-  assert.equal(services.pool.isModelSupported(acc2, 'gemini-4-argon'), false, 'un-probed acc2 must not inherit acc1 Argon')
 
   // Verify syncSessionModel reaches dsh-agent's resolve(id).model.select(...)
   ;(services.adapter as any).deps.syncSessionModel('sess-1', 'gemini-3.8-flash', 'high')
   await new Promise((r) => setTimeout(r, 10))
   assert.equal(selected.length, 1)
-  assert.deepEqual(selected[0], { provider: 'antigravity', model: 'gemini-3.8-flash', reasoningEffort: 'high' })
+  assert.deepEqual(selected[0], { provider: 'antigravity-cli', model: 'gemini-3.8-flash', reasoningEffort: 'high' })
 })
 
 test('rememberEffortUnsupported logs instead of throwing when persistence fails', (t) => {
@@ -455,45 +452,30 @@ test('issue #139: activeCwds degrades to empty when the sessions service is unus
   assert.deepEqual(services.activeCwds(), [])
 })
 
-test('global ModelCatalog discovery skips disabled primaryAccountId and rejects when all accounts are disabled', async (t) => {
+test('global ModelCatalog discovery probes the enabled account and rejects when it is disabled', async (t) => {
   const root = sandbox(t)
   const isWin = process.platform === 'win32'
   const fakeBin = join(root, isWin ? 'agy.cmd' : 'agy')
-  const logFile = join(root, 'probe-homes.log')
   writeFileSync(
     fakeBin,
     isWin
-      ? [
-          '@echo off',
-          `echo home=%HOME%>> "${logFile}"`,
-          'echo gemini-3.8-flash-low\tGemini 3.8 Flash (Low)',
-          'echo gemini-3.8-flash-high\tGemini 3.8 Flash (High)',
-        ].join('\r\n')
-      : [
-          '#!/bin/sh',
-          'echo "home=$HOME" >> "' + logFile + '"',
-          'echo "gemini-3.8-flash-low\tGemini 3.8 Flash (Low)"',
-          'echo "gemini-3.8-flash-high\tGemini 3.8 Flash (High)"',
-        ].join('\n'),
+      ? ['@echo off', 'echo gemini-3.8-flash-low\tGemini 3.8 Flash (Low)', 'echo gemini-3.8-flash-high\tGemini 3.8 Flash (High)'].join('\r\n')
+      : ['#!/bin/sh', 'echo "gemini-3.8-flash-low\tGemini 3.8 Flash (Low)"', 'echo "gemini-3.8-flash-high\tGemini 3.8 Flash (High)"'].join('\n'),
   )
   chmodSync(fakeBin, 0o755)
   process.env.DSH_AGY_BIN = fakeBin
 
   const services = createHostServices(asCtx({}), {})
   const primary = services.pool.getAccounts().find((a) => a.systemHome)!
-  const secondary = services.pool.createAccountSlot('sec')
-  services.pool.setAccountEnabled(primary.id, false)
 
   await services.catalog.forceRefresh()
-  const logged = readFileSync(join(root, 'probe-homes.log'), 'utf8').trim().split('\n')
-  assert.equal(logged.at(-1), `home=${secondary.dir}`, 'disabled primary must be skipped in favor of enabled secondary')
   assert.equal(
-    services.catalog.getAccountCatalog(secondary.id)?.models.some((m) => m.id === 'gemini-3.8-flash'),
+    services.catalog.getAccountCatalog(primary.id)?.models.some((m) => m.id === 'gemini-3.8-flash'),
     true,
     'global discovery must also populate the probed account catalog so accountSupportsModel sees it immediately',
   )
 
-  services.pool.setAccountEnabled(secondary.id, false)
+  services.pool.setAccountEnabled(primary.id, false)
   await services.catalog.forceRefresh()
   assert.match(services.catalog.get().lastError ?? '', /no enabled account available/)
 })
@@ -573,7 +555,7 @@ test('ACP service wires the same session key through the lease and prompt, descr
   }
 
   const options: GenerateOptions = {
-    provider: 'antigravity' as GenerateOptions['provider'], model: 'gemini-3-flash',
+    provider: 'antigravity-cli' as GenerateOptions['provider'], model: 'gemini-3-flash',
     sessionId: sessionId as GenerateOptions['sessionId'], signal, tools: schemas, messages: [
       { id: 'user-message' as Message['id'], role: 'user', source: { kind: 'user' },
         content: [{ type: 'text', text: 'Send a message' }] },

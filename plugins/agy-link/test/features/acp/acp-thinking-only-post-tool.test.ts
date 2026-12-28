@@ -72,7 +72,6 @@ function makeInput(dir: string): AttemptInput {
 function makeSlot(): AttemptSlot {
   return {
     releaseOnce: () => {},
-    armHandoff: () => ({ onFirstEvent: () => {}, dispose: () => {}, released: () => false, timedOut: () => false }),
   }
 }
 

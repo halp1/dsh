@@ -1,6 +1,6 @@
 // Route-table surface + method gating of /plugins/agy-link/*.
 //
-// Pins the frozen 48-entry route table, the registerRoutes disposer, and the
+// Pins the frozen route table, the registerRoutes disposer, and the
 // per-route method contract (POST-only 405 vs. method-agnostic GET routes).
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
@@ -44,9 +44,8 @@ test('every POST-only route rejects GET/PUT/DELETE with 405 before touching serv
       assert.deepEqual(captured.json(), { error: 'POST only' }, path + ' ' + method)
     }
   }
-  // POST-only + 17 GET/method-agnostic routes (incl. /btw/state, /btw/stream, /conversations/list) + 4 lease routes (their own
-  // `{ok,code,error}` envelope; gated in test/lease-routes.test.ts).
-  assert.equal(POST_ONLY_ROUTES.length + 17 + 4, EXPECTED_ROUTES.length)
+  // POST-only + 17 GET/method-agnostic routes (incl. /btw/state, /btw/stream, /conversations/list).
+  assert.equal(POST_ONLY_ROUTES.length + 17, EXPECTED_ROUTES.length)
 })
 
 test('GET-style routes do not gate on method (current contract, asserted verbatim)', async (t) => {

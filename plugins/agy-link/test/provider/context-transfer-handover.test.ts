@@ -180,10 +180,10 @@ test('A→B→A foreign catch-up uses full contextTransfer budget (no 8K truncat
     }
     const messages: Message[] = [
       msg('user', 'turn 1 on A'),
-      msg('assistant', 'reply 1 on A', { provider: 'antigravity', replayState: { response: { conversationId: 'conv-a' } } }),
+      msg('assistant', 'reply 1 on A', { provider: 'antigravity-cli', replayState: { response: { conversationId: 'conv-a' } } }),
       msg('user', 'turn 2 on B'),
       msg('assistant', 'FOREIGN-MARKER-START ' + 'm'.repeat(20_000) + ' FOREIGN-MARKER-END', {
-        provider: 'antigravity',
+        provider: 'antigravity-cli',
         replayState: { response: { conversationId: 'conv-b' } },
       }),
       msg('user', 'back on A now'),
@@ -268,9 +268,9 @@ test('first-contact and foreign digests place historical images in-place while k
     })
     const returnMessages: Message[] = [
       imgMsg('img-a', 'turn 1 on A'),
-      msg('assistant', 'reply 1 on A', { provider: 'antigravity', replayState: { response: { conversationId: 'conv-a' } } }),
+      msg('assistant', 'reply 1 on A', { provider: 'antigravity-cli', replayState: { response: { conversationId: 'conv-a' } } }),
       imgMsg('img-b', 'turn 2 on B with screenshot'),
-      msg('assistant', 'reply 2 on B', { provider: 'antigravity', replayState: { response: { conversationId: 'conv-b' } } }),
+      msg('assistant', 'reply 2 on B', { provider: 'antigravity-cli', replayState: { response: { conversationId: 'conv-b' } } }),
       msg('user', 'continue on A with text only'),
     ]
     const ctxForeign = makeCallCtx('sess-img', dir, cfg)
@@ -404,7 +404,7 @@ test('finalizeAttempt preserves watermark on unconsumed failures and logs [water
 
 test('cold, warm and switched accounts receive the latest profile and every pending report exactly once', async () => {
   await withTempDshHome(async dir => {
-    const cfg = { ...defaultConfig(), forwardSystemPrompt: true, cloakSystemPrompt: false }
+    const cfg = { ...defaultConfig(), forwardSystemPrompt: true }
     const key = 'isolated-role'
     const ctx = makeCallCtx(key, dir, cfg)
     const store = new SessionStore(join(dir, 'bindings.json'))
@@ -481,7 +481,7 @@ test('route hints qualify only advertised collisions and preserve the leading sl
     const cfg = { ...defaultConfig(), mcpBridge: true }
     const ctx = makeCallCtx('routing', dir, cfg)
     const makePrompt = async (names: string[], bridgeServer?: string) => (await buildPromptPlan({
-      bridgeServer, options: { messages: [msg('user', '/plan')], model: 'test', provider: 'antigravity',
+      bridgeServer, options: { messages: [msg('user', '/plan')], model: 'test', provider: 'antigravity-cli',
         tools: names.map(name => ({ name, description: '', parameters: {} })) },
       cfg, ctx, policy: purposePolicy(ctx), account: undefined, model: 'test', activeModel: 'test',
       deps: { store: new SessionStore(join(dir, 'sessions.json')), getActiveRun: () => undefined,

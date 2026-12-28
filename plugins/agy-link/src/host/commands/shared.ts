@@ -6,7 +6,6 @@ import type { AuthHelper } from '../auth.ts'
 import type { ModelCatalog } from '../models.ts'
 import type { SessionStore } from '../sessions.ts'
 import type { AccountPoolManager } from '../pool.ts'
-import type { PoolAuthFlow } from '../pool-auth.ts'
 import type { QuotaService } from '../quota.ts'
 import type { OneShotResult } from '../oneshot.ts'
 import type { EcosystemService } from '../../features/ecosystem/index.ts'
@@ -66,7 +65,6 @@ export interface CommandDeps {
   catalog: () => ModelCatalog
   store: () => SessionStore
   pool?: () => AccountPoolManager
-  poolAuth?: () => PoolAuthFlow
   quota?: () => QuotaService
   geminiKeys?: () => GeminiKeyPoolManager
   routingBus?: () => RoutingChangeBus
@@ -129,27 +127,18 @@ export const HELP = [
   '**/agy** — Antigravity (agy CLI) bridge',
   '- `/agy status` — binary, version, auth, mode, catalog, bindings',
   '- `/agy cache-stats` (`/agy cache`) — per-day cache hit rate and cold-start reasons',
-  '- `/agy pool` / `/agy accounts` — account pool, live quota %, cooldowns',
+  '- `/agy pool` / `/agy accounts` — signed-in account, live quota %, cooldowns',
   '- `/agy goal [status|set <obj>|edit <obj>|pause|resume|complete|clear]` — inspect or control the current DSH goal',
   '- `/agy session [info|clear]` — view or drop the current session agy binding',
-  '- `/agy add-account [alias]` — create an isolated account slot (then run `/agy auth <id>`)',
-  '- `/agy use <id|alias> [family]` / `/agy set-active` — switch active account (`gemini|argon|claude|gpt`)',
-  '- `/agy enable-account <id|alias>` — enable an account slot',
-  '- `/agy disable-account <id|alias>` — disable an account slot (skips in rotation)',
-  '- `/agy refresh-quota` — query Google backend for fresh quota %',
+  '- `/agy enable-account` / `/agy disable-account` — enable or disable the account',
+  '- `/agy refresh-quota` — read fresh quota % from `agy usage`',
   '- `/agy clear-cooldown [id|alias] [family]` — reset cooldown timers (and any active low-quota bench)',
-  '- `/agy remove-account <id|alias>` — delete an account slot',
   '- `/agy plan <id|alias> <pro|pro-trial|plus|ultra|free|enterprise|auto>` — pin the plan badge (quota data cannot tell Pro from Ultra)',
   '- `/agy credits [id|alias] [on|off|default|balance]` — toggle AI Credits overage or query credit balance',
-  '- `/agy reset-card [id|alias] [claim <resetId>]` — inspect or redeem banked quota reset cards',
-  '- `/agy auth [id|alias|email]` — login to the primary or reauthenticate an existing account',
-  '- `/agy auth-status` — check the current or most recent login result',
-  '- `/agy auth-mode <google_pool|pool_fallback|gemini_api_key>` — switch Google pool, pool + key waterfall fallback, or standalone Gemini API Key mode',
-  '- `/agy fallback-order <credits_then_key|key_then_credits>` — set L2 AI Credits vs L3 Gemini Key fallback order',
-  '- `/agy pool-policy <expiry_first|manual_order>` — select expiry-first vs manual account ordering',
-  '- `/agy gemini-key [status|list|add <key> [alias]|set <key>|use <id|alias>|enable|disable|rm|clear-cooldown|clear]` — manage `GEMINI_API_KEY` pool',
-  '- `/agy auth-code <code>` — finish login by pasting the code (fallback)',
-  '- `/agy import <refresh_token_or_json> [alias]` (`/agy import-token`) — import account via refresh token or JSON',
+  '- `/agy reset-card [id|alias]` — list banked quota reset cards (redeem them in Antigravity)',
+  '- `/agy auth` — sign in through `agy login`',
+  '- `/agy auth-status` — check whether agy is signed in',
+  '- `/agy auth-code <code>` — finish `/agy auth` by pasting the authorization code',
   '- `/agy models` — refresh and list discovered models',
   '- `/agy image <prompt> [-a ratio] [-n name] [-i ref] [-o out] [--model id] [--effort lvl]` (`/agy img`) — generate/edit image',
   '- `/agy btw <question>` — ask an isolated side question in read-only mode without altering session state',
@@ -159,7 +148,6 @@ export const HELP = [
   '- `/agy compact [focus]` — summarize session context and reset the agy conversation binding',
   '- `/agy plugins [list|enable <id>|disable <id>]` — inspect or toggle installed Antigravity plugins',
   '- `/agy mcp` / `/agy skills` / `/agy agents [list|use <name>|off]` — inspect MCP servers, skills/rules, and custom agents',
-  '- `/agy sync-ecosystem` / `/agy sync` — mirror primary plugins, skills, rules, agents, and MCP config to pool accounts',
   '- `/agy mode <skip|auto|plan|accept-edits>` — permission mode (next turn)',
   '- `/agy sandbox [on|off]` — toggle OS terminal sandbox (`--sandbox`)',
   '- `/agy agent [name|off]` — select default custom Markdown agent (`--agent`)',

@@ -122,33 +122,6 @@ export async function handlePool(deps: CommandDeps, ctx: CommandContext): Promis
   const { sub, arg, parts } = ctx
   if (sub === 'pool' || sub === 'accounts') return renderPool(deps)
 
-  if (sub === 'use' || sub === 'set-active') {
-    const tailParts = parts.slice(1)
-    if (tailParts.length === 0) return err('usage: /agy use <id|alias> [family]')
-    const pool = deps.pool?.()
-    if (!pool) return err('Account pool not available')
-    const split = splitSelectorAndFamily(pool, tailParts)
-    if (split.invalidFamily) {
-      return err(`Unknown model family "${split.invalidFamily}". Expected: gemini, argon, claude, gpt.`)
-    }
-    const resolved = resolveAccountId(pool, split.selector)
-    if ('error' in resolved) return err(resolved.error)
-    const family: ModelFamily = split.family ?? 'google'
-    const prev = pool.peekActiveAccountId?.(family) ?? pool.getActiveAccountId(family)
-    const success = pool.setActiveAccount(resolved.id, family)
-    if (!success) return err(`Account ${resolved.id} not found or not eligible for ${FAMILY_LABELS[family] ?? family} (disabled / cooling / auth required)`)
-    if (resolved.id === prev) deps.notifyPicker?.()
-    if (!split.family) {
-      const activeIds = pool.getPoolData().activeAccountIds
-      const synced = QUOTA_FAMILIES
-        .filter((fam) => activeIds?.[fam] === resolved.id)
-        .map((fam) => FAMILY_LABELS[fam] ?? fam)
-      const scope = synced.length > 0 ? ` (${synced.join(', ')})` : ''
-      return ok(`Active account set to **${resolved.id}**${scope} — model picker synced.`)
-    }
-    return ok(`Active account for **${FAMILY_LABELS[family] ?? family}** set to **${resolved.id}** — model picker synced.`)
-  }
-
   if (sub === 'enable-account' || sub === 'disable-account') {
     const selector = parts.slice(1).join(' ').trim()
     if (!selector) return err(`usage: /agy ${sub} <id|alias>`)
@@ -163,25 +136,6 @@ export async function handlePool(deps: CommandDeps, ctx: CommandContext): Promis
       deps.notifyPicker?.()
     }
     return success ? ok(`${enabled ? 'Enabled' : 'Disabled'} account ${resolved.id}`) : err(`Account ${arg} not found`)
-  }
-
-  if (sub === 'add-account') {
-    const pool = deps.pool?.()
-    if (!pool) return err('Account pool not available')
-    const alias = parts.slice(1).join(' ').trim()
-    const acc = pool.createAccountSlot(alias || undefined)
-    // Quarantine until the terminal login completes: without the flag the
-    // scheduler immediately routed real runs to the empty slot — a
-    // guaranteed failure plus cooldown noise. The first successful run or
-    // quota refresh clears it (recordSuccess / clearAuthRequired).
-    pool.markAuthRequired(acc.id, 'not signed in yet — complete the terminal login')
-    return ok([
-      `**Account slot created: [${acc.alias}]** (id: \`${acc.id}\`)`,
-      `- Isolated directory: \`${acc.dir}\``,
-      `- Run \`/agy auth ${acc.id}\` to authenticate this Google account.`,
-      `- The slot stays OUT of rotation (authRequired) until the login completes and a quota refresh verifies it.`,
-      `- Once logged in, run: \`/agy pool\` or click 🔄 刷新额度 in WebUI.`,
-    ].join('\n'))
   }
 
   if (sub === 'refresh-quota') {
@@ -222,24 +176,6 @@ export async function handlePool(deps: CommandDeps, ctx: CommandContext): Promis
     pool.clearCooldown(targetId, targetFamily, true)
     deps.notifyPicker?.()
     return ok('Cleared cooldown timers and any active low-quota bench (until the next quota refresh).')
-  }
-
-  if (sub === 'remove-account') {
-    const selector = parts.slice(1).join(' ').trim()
-    if (!selector) return err('usage: /agy remove-account <id|alias>')
-    const pool = deps.pool?.()
-    if (!pool) return err('Account pool not available')
-    const resolved = resolveAccountId(pool, selector)
-    if ('error' in resolved) return err(resolved.error)
-    const prevActive = pool.peekActiveAccountId?.('google') ?? pool.getActiveAccountId('google')
-    const success = pool.deleteAccount(resolved.id)
-    if (success) {
-      deps.store().cleanupStaleAccounts?.(new Set(pool.getAccounts().map((a) => a.id)))
-      if (!(typeof pool.onAccountSwitch === 'function' && (pool.peekActiveAccountId?.('google') ?? pool.getActiveAccountId('google')) !== prevActive)) {
-        deps.notifyPicker?.()
-      }
-    }
-    return success ? ok(`Removed account ${resolved.id}`) : err(`Account ${resolved.id} not found`)
   }
 
   if (sub === 'plan') {

@@ -26,7 +26,7 @@ const POLICY = 'REVIEW_POLICY: You are the final authorization reviewer for exac
 async function buildReviewPlan(messages: Message[]): Promise<string> {
   const dir = mkdtempSync(join(tmpdir(), 'agy-review-prompt-'))
   try {
-    const cfg = { ...defaultConfig(), forwardSystemPrompt: false, cloakSystemPrompt: false }
+    const cfg = { ...defaultConfig(), forwardSystemPrompt: false }
     const options = { provider: PROVIDER_ID, model: 'gemini-3.8-flash', sessionId: 's-review' as never, system: POLICY, messages }
     const ctx = resolveCallContext({ options, cfg, bin: 'agy', cwd: dir, warnOnce: () => {} })
     assert.equal(ctx.isReview, true, 'fixture must be recognised as a review request')

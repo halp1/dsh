@@ -160,7 +160,6 @@ test('runMaintenancePass aggregates every step, survives a throwing step, and sk
         { id: 'a', dir: isolated, enabled: true } as never,
         { id: 'primary', dir: systemHome, systemHome: true, enabled: true } as never,
       ],
-      sweepStaging: () => 2,
       sweepLogs: () => {
         throw new Error('disk on fire')
       },
@@ -169,7 +168,6 @@ test('runMaintenancePass aggregates every step, survives a throwing step, and sk
     })
 
     assert.equal(result.presence, 1, 'only the isolated account is swept')
-    assert.equal(result.staging, 2)
     assert.equal(result.logs, 0, 'a throwing step degrades to 0 instead of aborting the pass')
     assert.equal(existsSync(systemStale), true, 'the system HOME account is never touched')
     assert.equal(logs.length, 1)
@@ -182,7 +180,6 @@ test('runMaintenancePass tolerates an account reader that throws', () => {
     accounts: () => {
       throw new Error('pool disposed')
     },
-    sweepStaging: () => 0,
     sweepLogs: () => 0,
     log: () => {},
     reapOrphans: false,
@@ -195,11 +192,10 @@ test('scheduleBootMaintenance runs deferred passes and stops cleanly', async () 
   const stop = scheduleBootMaintenance(
     {
       accounts: () => [],
-      sweepStaging: () => {
+      sweepLogs: () => {
         passes++
         return 0
       },
-      sweepLogs: () => 0,
       log: () => {},
       reapOrphans: false,
     },
@@ -214,15 +210,10 @@ test('scheduleBootMaintenance runs deferred passes and stops cleanly', async () 
 })
 
 test('the plugin source wires deferred maintenance instead of doing it inline at boot', () => {
-  // Guard against regressing the boot path: these calls must live behind
-  // scheduleBootMaintenance(), never in runBootHygiene().
-  const hygiene = readFileSync(join(process.cwd(), 'src/host/boot-hygiene.ts'), 'utf8')
-  assert.equal(/pool\.sweepStaleStaging\(\)/.test(hygiene), false, 'staging sweep must not run on the load path')
-  assert.equal(/ecosystem\?\.syncAll\(\)/.test(hygiene), false, 'the ecosystem mirror must not run on the load path')
+  // Guard against regressing the boot path: sweeps live behind scheduleBootMaintenance().
   const index = readFileSync(join(process.cwd(), 'src/index.ts'), 'utf8')
   const wiring = readFileSync(join(process.cwd(), 'src/host/plugin-wiring.ts'), 'utf8')
   assert.match(index, /scheduleBootMaintenance\(/)
-  assert.match(index, /syncAllAsync\(\)/)
   // The boot probe must not fan the model discovery out over the whole pool.
   assert.match(wiring, /if \(getConfig\(\)\.poolWideCatalog\)/)
   assert.match(wiring, /activeRunCount\(\) > 0/)
@@ -249,7 +240,6 @@ test('runMaintenancePassAsync awaits async syncEcosystem and isolates step failu
           { id: 'a', dir: isolated, enabled: true } as never,
           { id: 'primary', dir: systemHome, systemHome: true, enabled: true } as never,
         ],
-        sweepStaging: () => 1,
         sweepLogs: () => { throw new Error('boom') },
         syncEcosystem: async () => {
           await new Promise((r) => setTimeout(r, 10))
@@ -260,7 +250,6 @@ test('runMaintenancePassAsync awaits async syncEcosystem and isolates step failu
       }).then((res) => {
         assert.equal(synced, true, 'must await async syncEcosystem')
         assert.equal(res.presence, 1)
-        assert.equal(res.staging, 1)
         assert.equal(res.logs, 0)
         assert.equal(typeof reapOrphanedMcpServersAsync, 'function')
         resolve()
@@ -276,7 +265,6 @@ test('scheduleBootMaintenance prevents overlapping async passes', async () => {
   const stop = scheduleBootMaintenance(
     {
       accounts: () => [],
-      sweepStaging: () => 0,
       sweepLogs: () => 0,
       syncEcosystem: async () => {
         calls++

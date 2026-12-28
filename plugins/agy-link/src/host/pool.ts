@@ -47,8 +47,7 @@ import { isAccountCreditsEligible } from '../domain/accounts/waterfall.ts'
 import type { PoolSelectionPolicy } from '../common/routing-types.ts'
 import { QUOTA_FAMILIES, normalizeModelFamily } from '../common/quota-bench.ts'
 import { resolveAccountPlanTier } from '../common/plan-tier.ts'
-import { detectSystemProxy } from './wincred.ts'
-import { ensureIsolatedKeychain } from './runner.ts'
+import { detectSystemProxy } from '../runtime/net/system-proxy.ts'
 
 export { defaultPoolDir } from '../domain/accounts/paths.ts'
 // Re-exported so the public surface of this module is unchanged: these used to
@@ -106,7 +105,7 @@ export class AccountPoolManager {
     const loaded = this.store.load()
     this.data = loaded.data
     this.recoveredFromLastGood = loaded.recoveredFromLastGood
-    this.data = this.store.bootstrapDefaultAccount(this.data, detectSystemProxy, { firstRun: loaded.firstRun })
+    this.data = this.store.bootstrapDefaultAccount(this.data, detectSystemProxy)
     this.data = this.store.normalizeLegacyPrimary(this.data)
     this.store.snapshot(this.data)
     for (const acc of this.data.accounts) this.store.markKnown(acc.id)
@@ -116,7 +115,6 @@ export class AccountPoolManager {
       getData: () => this.data,
       persist: () => this.persist(),
       markKnown: (id) => this.store.markKnown(id),
-      ensureIsolatedKeychain,
       pool: this,
       selectAccount: (family, model) => this.selectAccount(family, model),
       getPolicy: () => this.policyGetter(),
@@ -187,33 +185,7 @@ export class AccountPoolManager {
     return this.data.accounts.find((a) => a.id === id)
   }
 
-  /** Create an isolated staging directory for an unverified account login attempt. */
-  createStagingSlot(): { id: string; dir: string } {
-    return this.admin.createStagingSlot()
-  }
-
-  /** Commit a successfully authenticated staging account into the pool. */
-  commitStagingAccount(id: string, dir: string, alias?: string, email?: string, proxyUrl?: string): ManagedAccount {
-    return this.admin.commitStagingAccount(id, dir, alias, email, proxyUrl)
-  }
-
-  cleanupStagingSlot(dir: string): void { this.admin.cleanupStagingSlot(dir) }
-  sweepStaleStaging(): number { return this.admin.sweepStaleStaging() }
   sweepOldLogs(maxDays = 7): number { return sweepOldAgyLogs(this.data.accounts, homedir(), maxDays, Date.now(), [join(stateDir(), 'logs')]) }
-  createAccountSlot(alias?: string): ManagedAccount { return this.admin.createAccountSlot(alias) }
-
-  deleteAccount(id: string): boolean {
-    const wasActive = this.data.activeAccountIds?.google === id || this.data.lastActiveAccountId === id
-    const ok = this.admin.deleteAccount(id)
-    if (ok) {
-      this.unsupportedModels.delete(id)
-      this.authStrikes.delete(id)
-      this.onAccountRemoved?.(id)
-      const next = wasActive ? this.data.accounts.find((a) => a.enabled && !a.authRequired)?.id : undefined
-      if (next) this.onAccountSwitch?.(next)
-    }
-    return ok
-  }
 
   ensurePrimaryAccount(proxyUrl?: string, alias?: string): ManagedAccount { return this.admin.ensurePrimaryAccount(proxyUrl || detectSystemProxy(), alias) }
   setAccountProxy(id: string, proxyUrl?: string): boolean { return this.admin.setAccountProxy(id, proxyUrl) }

@@ -2,7 +2,6 @@
 import { isAbsolute } from 'node:path'
 import type { CommandResult } from '@deepseek-ai/dsh-commands'
 import { isEffortId, REASONING_EFFORTS } from '../../common/reasoning.ts'
-import { credentialSlotMutex, fastPathRunCount } from '../credential-slot.ts'
 import { err, ok, type CommandContext, type CommandDeps } from './shared.ts'
 
 export function handleConfig(deps: CommandDeps, ctx: CommandContext): CommandResult {
@@ -140,7 +139,6 @@ export function handleConfig(deps: CommandDeps, ctx: CommandContext): CommandRes
 
   if (sub === 'dispatch' || sub === 'dispatch-retries') {
     const cfg = deps.cfg()
-    const mutex = credentialSlotMutex
     if (arg === '') {
       const cap = cfg.dispatchTimeoutMinutes > 0 ? `${cfg.dispatchTimeoutMinutes} 分钟/次` : '不限时（无限等待）'
       const lines = [
@@ -148,7 +146,6 @@ export function handleConfig(deps: CommandDeps, ctx: CommandContext): CommandRes
         `- 硬超时：**${cap}**（重试次数 ${cfg.dispatchRetries}${cfg.dispatchTimeoutMinutes > 0 ? `，总坚持 ≈ ${(1 + cfg.dispatchRetries) * cfg.dispatchTimeoutMinutes} 分钟` : ''}）`,
         '- 同账号并行：**' + (cfg.parallelSameAccount ? '开（快路径，多会话并行跑同一账号）' : '关（同一时刻仅 1 个 agy 进程）') + '**',
         `- 并发上限：**${cfg.maxConcurrent > 0 ? cfg.maxConcurrent + ' 个流' : '不限制（原生并发）'}**`,
-        `- 当前凭据槽位队列：**${mutex.waiting} 个等待者 / ${mutex.pending - mutex.waiting} 个持有者**，同身份并行活跃 **${fastPathRunCount()}** 个（主账号快路径 + 次级同授权租约）`,
         `- 排队期间：Stop 随时可停；丢失唤醒 5 秒内自愈；每 2 分钟心跳日志`,
         `- 修改：/agy dispatch <分钟|off>　/agy dispatch-retries <次数>　/agy parallel <on|off>`,
       ]

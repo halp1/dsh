@@ -278,14 +278,14 @@ test('resolvePlanTierMutation, PoolAdmin, resetAccountIdentity, and PoolStore pr
       mode: 'sequential' as const,
       defaultCooldownMs: 600_000,
       maxCooldownMs: 3_600_000,
-      accounts: [acc({ id: 'q98', alias: 'q98', planTier: 'pro' })],
+      accounts: [acc({ id: 'acc_primary', alias: 'primary', systemHome: true, dir: '', planTier: 'pro' })],
     }
     storeA.persist(initial)
 
     const loadedA = storeA.load().data
     const loadedB = storeB.load().data
-    storeA.markKnown('q98')
-    storeB.markKnown('q98')
+    storeA.markKnown('acc_primary')
+    storeB.markKnown('acc_primary')
     storeA.snapshot(loadedA)
     storeB.snapshot(loadedB)
 
@@ -295,43 +295,42 @@ test('resolvePlanTierMutation, PoolAdmin, resetAccountIdentity, and PoolStore pr
       getData: () => loadedB,
       persist: () => storeB.persist(loadedB),
       markKnown: (id) => storeB.markKnown(id),
-      ensureIsolatedKeychain: () => {},
       pool: { hasDedicatedGroup: () => false },
       selectAccount: () => null,
     })
 
     // Process B learns Ultra from ACP; Process A still holds stale 'pro' snapshot and saves unrelated cooldown.
-    assert.equal(adminB.setAccountPlanTier('q98', 'ultra', 'acp'), true)
+    assert.equal(adminB.setAccountPlanTier('acc_primary', 'ultra', 'acp'), true)
     loadedA.accounts[0]!.cooldowns.anthropic = { cooldownUntil: Date.now() + 60_000, reason: '429', consecutiveFailures: 1 }
     const mergedA = storeA.persist(loadedA)
     assert.equal(mergedA.accounts[0]!.planTier, 'ultra')
     assert.equal(mergedA.accounts[0]!.planTierSource, 'acp')
 
     // Inferred 'pro' on Process B must not downgrade ACP 'ultra'; explicit ACP 'pro' or free downgrade does; identity reset clears both.
-    assert.equal(adminB.setAccountPlanTier('q98', 'pro', 'inferred'), true)
+    assert.equal(adminB.setAccountPlanTier('acc_primary', 'pro', 'inferred'), true)
     assert.equal(loadedB.accounts[0]!.planTier, 'ultra')
     assert.equal(loadedB.accounts[0]!.planTierSource, 'acp')
 
-    assert.equal(adminB.setAccountPlanTier('q98', 'pro', 'acp'), true)
+    assert.equal(adminB.setAccountPlanTier('acc_primary', 'pro', 'acp'), true)
     assert.equal(loadedB.accounts[0]!.planTier, 'pro')
     assert.equal(loadedB.accounts[0]!.planTierSource, 'acp')
 
     // Plain inferred 'free' cannot clobber ACP-verified 'pro'; allowDowngrade / ACP 'free' can.
-    assert.equal(adminB.setAccountPlanTier('q98', 'free', 'inferred'), true)
+    assert.equal(adminB.setAccountPlanTier('acc_primary', 'free', 'inferred'), true)
     assert.equal(loadedB.accounts[0]!.planTier, 'pro')
     assert.equal(loadedB.accounts[0]!.planTierSource, 'acp')
 
-    assert.equal(adminB.setAccountPlanTier('q98', 'free', 'inferred', { allowDowngrade: true }), true)
+    assert.equal(adminB.setAccountPlanTier('acc_primary', 'free', 'inferred', { allowDowngrade: true }), true)
     assert.equal(loadedB.accounts[0]!.planTier, 'free')
     assert.equal(loadedB.accounts[0]!.planTierSource, undefined)
 
-    adminB.setAccountPlanTier('q98', 'pro', 'acp')
-    assert.equal(adminB.setAccountPlanTier('q98', 'free', 'acp'), true)
+    adminB.setAccountPlanTier('acc_primary', 'pro', 'acp')
+    assert.equal(adminB.setAccountPlanTier('acc_primary', 'free', 'acp'), true)
     assert.equal(loadedB.accounts[0]!.planTier, 'free')
     assert.equal(loadedB.accounts[0]!.planTierSource, 'acp')
 
-    adminB.setAccountPlanTier('q98', 'ultra', 'acp')
-    adminB.resetAccountIdentity('q98', 'other@gmail.com')
+    adminB.setAccountPlanTier('acc_primary', 'ultra', 'acp')
+    adminB.resetAccountIdentity('acc_primary', 'other@gmail.com')
     assert.equal(loadedB.accounts[0]!.planTier, undefined)
     assert.equal(loadedB.accounts[0]!.planTierSource, undefined)
   } finally {

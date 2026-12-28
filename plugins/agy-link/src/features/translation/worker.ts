@@ -26,12 +26,10 @@ import {
   type PluginConfig,
 } from '../../common/types.ts'
 import { resolveModelSlug } from '../../domain/models/parse.ts'
-import { preemptAgyAutoUpdate } from '../../host/auto-updater.ts'
 import { StreamJsonParser } from '../../host/parser.ts'
 import type { AccountPoolManager } from '../../host/pool.ts'
 import { parseEffortUnsupported, parseModelNotRecognized } from '../../provider/effort-policy.ts'
 import { withAgyQuietEnv } from '../../runtime/agy/env.ts'
-import { ensureIsolatedKeychain } from '../../runtime/agy/keychain.ts'
 import { buildStreamInputLine, stripNulBytes } from '../../runtime/agy/process.ts'
 import { buildAgyEnv } from '../../runtime/net/account-env.ts'
 import type { TranslationRunnerRequest, TranslationRunnerResult } from './types.ts'
@@ -357,15 +355,7 @@ export class TranslationWorkerPool {
       }
       this.dropWorker(cur)
     }
-    if (account?.dir && !account.systemHome) {
-      try {
-        ensureIsolatedKeychain(account.dir)
-      } catch {
-        // best-effort isolated keychain check
-      }
-    }
     const env = withAgyQuietEnv(buildAgyEnv({ account, cfg, telemetryFlags: cfg.disableTelemetry }))
-    if (cfg.suppressAgyAutoUpdate !== false) preemptAgyAutoUpdate(env, this.now())
     // `-p=` — the flag must carry its (empty) value itself (issue #220). The
     // worker has no first prompt: its turns arrive over stdin as NDJSON. But agy
     // 1.5.18 takes the token right after a bare `-p` as the prompt, so `-p

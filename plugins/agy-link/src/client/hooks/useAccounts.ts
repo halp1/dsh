@@ -4,13 +4,11 @@
 
 import type { ManagedAccount } from '../../common/pool-types.ts';
 import type { QuotaFamily } from '../../common/quota-bench.ts';
-import { moveUnifiedCredential, resolveUnifiedCredentialOrder } from '../../common/credential-order.ts';
-import { postJson, postPool } from '../api.ts';
+import { postPool } from '../api.ts';
 import type { StatusPayload } from '../status.ts';
 import type { ShowToast } from '../ui/Toast.ts';
 import type { Translator } from './useTranslation.ts';
 import { accountDisplayAlias, type AliasTranslator } from '../sections/account-alias.ts';
-import type { GeminiKeySavePayload } from '../../common/routing-types.ts';
 
 export interface AccountsDeps {
 	status: StatusPayload | null;
@@ -26,22 +24,14 @@ export interface AccountsDeps {
 }
 
 export interface AccountActions {
-	reorderAccounts: (newIds: string[]) => Promise<void>;
-	moveAccount: (accId: string, delta: number) => Promise<void>;
-	reorderCredentials: (newTokens: string[]) => Promise<void>;
-	moveCredential: (token: string, delta: number) => Promise<void>;
-	setActiveAccount: (id: string, family?: QuotaFamily) => Promise<void>;
-	removeAccount: (id: string, alias: string) => Promise<void>;
 	toggleAccountEnabled: (acc: ManagedAccount) => Promise<void>;
 	refreshQuota: (id?: string) => Promise<void>;
 	warmupAccount: (id?: string) => Promise<void>;
 	saveProxy: (id: string) => Promise<void>;
 	saveAlias: (id: string) => Promise<void>;
 	clearCooldown: (id?: string, family?: QuotaFamily) => Promise<void>;
-	claimResetCard: (id: string, resetId: string) => Promise<void>;
 	setAccountCreditsOverride: (id: string, useG1Credits: boolean | null) => Promise<void>;
 	refreshAccountCredits: (id: string) => Promise<void>;
-	saveGeminiKey: (payload: GeminiKeySavePayload) => Promise<boolean>;
 }
 
 export function useAccounts(deps: AccountsDeps): AccountActions {
@@ -49,72 +39,16 @@ export function useAccounts(deps: AccountsDeps): AccountActions {
 		deps.showToast(deps.t('api.genericError'), 'error');
 	};
 	return {
-		...reorderActions(deps, actionFailed),
 		...lifecycleActions(deps, actionFailed),
 		...quotaActions(deps, actionFailed),
 		...extrasActions(deps, actionFailed),
 	};
 }
 
-function reorderActions(
-	deps: AccountsDeps,
-	actionFailed: () => void,
-): Pick<AccountActions, 'reorderAccounts' | 'moveAccount' | 'reorderCredentials' | 'moveCredential'> {
-	const { status, refresh, showToast, setLoadingAction, t } = deps;
-
-	const reorderAccounts = async (newIds: string[]): Promise<void> => {
-		setLoadingAction('pool:reorder');
-		const res = await postPool('reorder', { ids: newIds });
-		setLoadingAction(null);
-		if (res && res.ok) {
-			await refresh();
-			showToast(t('account.reordered'), 'success');
-		} else {
-			actionFailed();
-		}
-	};
-
-	const moveAccount = async (accId: string, delta: number): Promise<void> => {
-		const ids = (status?.pool?.accounts ?? []).map((a) => a.id);
-		const idx = ids.indexOf(accId);
-		if (idx === -1) return;
-		const newIdx = idx + delta;
-		if (newIdx < 0 || newIdx >= ids.length) return;
-		const [moved] = ids.splice(idx, 1);
-		if (moved) ids.splice(newIdx, 0, moved);
-		await reorderAccounts(ids);
-	};
-
-	const reorderCredentials = async (newTokens: string[]): Promise<void> => {
-		setLoadingAction('pool:reorder');
-		const res = await postJson('/plugins/agy-link/config', { key: 'credentialOrder', value: newTokens });
-		setLoadingAction(null);
-		if (res && res.ok) {
-			await refresh();
-			showToast(t('account.reordered'), 'success');
-		} else {
-			actionFailed();
-		}
-	};
-
-	const moveCredential = async (token: string, delta: number): Promise<void> => {
-		const tokens = resolveUnifiedCredentialOrder(
-			(status?.pool?.accounts ?? []).map((a) => a.id),
-			(status?.geminiKeyPool?.keys ?? []).map((k) => k.id),
-			status?.credentialOrder,
-		).map((r) => r.token);
-		const next = moveUnifiedCredential(tokens, token, delta);
-		if (!next) return;
-		await reorderCredentials(next);
-	};
-
-	return { reorderAccounts, moveAccount, reorderCredentials, moveCredential };
-}
-
 function lifecycleActions(
 	deps: AccountsDeps,
 	actionFailed: () => void,
-): Pick<AccountActions, 'setActiveAccount' | 'removeAccount' | 'toggleAccountEnabled' | 'saveAlias'> {
+): Pick<AccountActions, 'toggleAccountEnabled' | 'saveAlias'> {
 	const { refresh, showToast, setLoadingAction, t, setOptimisticActiveByFamily, aliasInputs, setEditingAliasId } = deps;
 
 	const saveAlias = async (id: string): Promise<void> => {
@@ -139,48 +73,6 @@ function lifecycleActions(
 		}
 	};
 
-	const setActiveAccount = async (id: string, family: QuotaFamily = 'google'): Promise<void> => {
-		setOptimisticActiveByFamily((prev) => ({ ...prev, [family]: id }));
-		setLoadingAction(`active:${id}:${family}`);
-		const clearOpt = () => {
-			setOptimisticActiveByFamily((prev) => {
-				if (prev[family] !== id) return prev;
-				const next = { ...prev };
-				delete next[family];
-				return next;
-			});
-		};
-		try {
-			const res = await postPool('set-active', { id, family });
-			if (res && res.ok) {
-				await refresh();
-				showToast(t('account.activeSet'), 'success');
-			} else {
-				clearOpt();
-				showToast(res?.error || t('account.activeSetFailed'), 'error');
-			}
-		} catch {
-			clearOpt();
-			showToast(t('account.activeSetFailed'), 'error');
-		} finally {
-			clearOpt();
-			setLoadingAction(null);
-		}
-	};
-
-	const removeAccount = async (id: string, alias: string): Promise<void> => {
-		setLoadingAction(`remove:${id}`);
-		const res = await postPool('remove', { id });
-		if (res === null || res?.ok === false) {
-			setLoadingAction(null);
-			actionFailed();
-			return;
-		}
-		await refresh();
-		setLoadingAction(null);
-		showToast(t('account.removed', { alias }), 'info');
-	};
-
 	const toggleAccountEnabled = async (acc: ManagedAccount): Promise<void> => {
 		const nextState = !acc.enabled;
 		setLoadingAction(`enable:${acc.id}`);
@@ -197,7 +89,7 @@ function lifecycleActions(
 		showToast(t(nextState ? 'account.enabledToast' : 'account.disabledToast', { alias: displayAlias }), 'success');
 	};
 
-	return { setActiveAccount, removeAccount, toggleAccountEnabled, saveAlias };
+	return { toggleAccountEnabled, saveAlias };
 }
 
 function quotaActions(
@@ -293,23 +185,8 @@ function quotaActions(
 function extrasActions(
 	deps: AccountsDeps,
 	actionFailed: () => void,
-): Pick<AccountActions, 'claimResetCard' | 'setAccountCreditsOverride' | 'refreshAccountCredits' | 'saveGeminiKey'> {
+): Pick<AccountActions, 'setAccountCreditsOverride' | 'refreshAccountCredits'> {
 	const { refresh, showToast, setLoadingAction, t } = deps;
-
-	const claimResetCard = async (id: string, resetId: string): Promise<void> => {
-		setLoadingAction(`claimReset:${id}:${resetId}`);
-		try {
-			const res = await postPool('claim-reset', { id, resetId });
-			if (res === null || res?.ok === false) {
-				showToast(typeof res?.error === 'string' && res.error ? res.error : t('api.genericError'), 'error');
-				return;
-			}
-			await refresh();
-			showToast(t('account.resetClaimed'), 'success');
-		} finally {
-			setLoadingAction(null);
-		}
-	};
 
 	const setAccountCreditsOverride = async (id: string, useG1Credits: boolean | null): Promise<void> => {
 		setLoadingAction(`credits:${id}`);
@@ -346,30 +223,5 @@ function extrasActions(
 		}
 	};
 
-	const saveGeminiKey = async (payload: GeminiKeySavePayload): Promise<boolean> => {
-		setLoadingAction('config:geminiKey');
-		try {
-			const res = await postJson('/plugins/agy-link/config/gemini-key', payload as Record<string, unknown>);
-			if (res === null || res?.ok === false) {
-				showToast(typeof res?.error === 'string' && res.error ? res.error : t('api.genericError'), 'error');
-				return false;
-			}
-			await refresh();
-			const msg = payload.action === 'add'
-				? t('geminiKey.keyAdded')
-				: payload.action === 'remove'
-					? t('geminiKey.keyRemoved')
-					: payload.action === 'clear-cooldown'
-						? t('geminiKey.cooldownCleared')
-						: (payload.action === 'update' || payload.action === 'enable' || payload.action === 'set-active' || payload.action === 'reorder')
-							? t('geminiKey.keyUpdated')
-							: payload.clear ? t('geminiKey.cleared') : t('geminiKey.saved');
-			showToast(msg, 'success');
-			return true;
-		} finally {
-			setLoadingAction(null);
-		}
-	};
-
-	return { claimResetCard, setAccountCreditsOverride, refreshAccountCredits, saveGeminiKey };
+	return { setAccountCreditsOverride, refreshAccountCredits };
 }

@@ -17,7 +17,7 @@ import { RunRecording } from '../../src/host/recording.ts'
 import { collect, makeAdapter, msg, opts, runTurn, toolResultMsg, workDir } from '../helpers/adapter-fixtures.ts'
 
 test('non-persisting aux calls sharing sessionId never mutate or slice via the main SessionBinding', async () => {
-  const { adapter, store } = makeAdapter({ cloakSystemPrompt: false })
+  const { adapter, store } = makeAdapter({})
   process.env.FAKE_AGY_MODE = 'ok'
   const argsFile = join(workDir, 'args-aux-binding-isolation.json')
   process.env.FAKE_AGY_ARGS_FILE = argsFile
@@ -136,7 +136,7 @@ test('isCustomAux gets bounded isBackgroundAux watchdog and rejects whitespace-o
   let captured: AttemptInput | undefined
   try {
     const { adapter } = makeAdapter(
-      { transport: 'acp', cloakSystemPrompt: false },
+      { transport: 'acp' },
       {
         runAcp: async (_deps, input) => {
           captured = input
@@ -166,7 +166,7 @@ test('isCustomAux gets bounded isBackgroundAux watchdog and rejects whitespace-o
 })
 
 test('issue #275: a plugin one-shot never destroys the main binding and emits no compaction card', async () => {
-  const { adapter, store } = makeAdapter({ cloakSystemPrompt: false })
+  const { adapter, store } = makeAdapter({})
   process.env.FAKE_AGY_MODE = 'ok'
   const argsFile = join(workDir, 'args-275-oneshot.json')
   process.env.FAKE_AGY_ARGS_FILE = argsFile

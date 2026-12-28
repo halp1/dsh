@@ -152,7 +152,7 @@ test('translation runs keep ONE agy conversation per DSH session (persona once, 
     const { adapter, store } = makeAdapter()
     // `text` is the short request line (the persona travels in `setup` only).
     const first = await collect(adapter.stream({
-      provider: 'antigravity',
+      provider: 'antigravity-cli',
       model: 'gemini-3.7-flash',
       sessionId: 'sess-bind-1',
       messages: [msg('user', '原文 A')],
@@ -175,7 +175,7 @@ test('translation runs keep ONE agy conversation per DSH session (persona once, 
 
     // Second translation: same conversation, and the prompt is ONLY the text.
     const second = await collect(adapter.stream({
-      provider: 'antigravity',
+      provider: 'antigravity-cli',
       model: 'gemini-3.7-flash',
       sessionId: 'sess-bind-1',
       messages: [msg('user', '原文 B')],
@@ -227,7 +227,7 @@ test('issue #67: an `--effort` refusal is learned and the call replayed without 
     // Learned in-process: later runs do not ask, and the picker stops offering levels.
     assert.equal(adapter.isEffortUnsupported('gemini-4-hydrogen'), true)
     assert.deepEqual(adapter.effortUnsupportedModels(), ['gemini-4-hydrogen'])
-    const resolved = (await adapter.resolveModel('antigravity', 'gemini-4-hydrogen')) as { reasoning?: unknown }
+    const resolved = (await adapter.resolveModel('antigravity-cli', 'gemini-4-hydrogen')) as { reasoning?: unknown }
     assert.equal(resolved.reasoning, undefined, 'a learned model advertises no efforts')
     // A second call for the same model never asks again: one spawn, no --effort.
     rmSync(invocations, { force: true })
@@ -266,7 +266,7 @@ test('issue #115: a refusal contradicting the live discovered catalog is NOT lea
     } as Partial<GenerateOptions>)))
     assert.equal((chunks[chunks.length - 1] as { reason: { kind: string } }).reason.kind, 'stop', 'the replay still ends normally')
     assert.equal(adapter.isEffortUnsupported('gemini-4-hydrogen'), false, 'never blacklist a model whose catalog lists xhigh')
-    const resolved = (await adapter.resolveModel('antigravity', 'gemini-4-hydrogen')) as { reasoning?: { efforts?: Array<{ id: string }> } }
+    const resolved = (await adapter.resolveModel('antigravity-cli', 'gemini-4-hydrogen')) as { reasoning?: { efforts?: Array<{ id: string }> } }
     assert.ok(resolved.reasoning?.efforts?.some((e) => e.id === 'xhigh'), 'the effort row stays visible')
   } finally {
     delete process.env.FAKE_AGY_INVOCATION_FILE
@@ -297,10 +297,10 @@ test('issue #67: a persisted / seeded refusal is honoured before any spawn', asy
     // Seeded from the host's list: the very first spawn already omits the flag.
     assert.equal(readFileSync(invocations, 'utf8').split('\n').filter(Boolean).length, 1)
     assert.equal((JSON.parse(readFileSync(argsFile, 'utf8')) as string[]).includes('--effort'), false)
-    const resolved = (await adapter.resolveModel('antigravity', 'gemini-4-hydrogen')) as { reasoning?: unknown }
+    const resolved = (await adapter.resolveModel('antigravity-cli', 'gemini-4-hydrogen')) as { reasoning?: unknown }
     assert.equal(resolved.reasoning, undefined)
     // An unrelated model keeps its levels.
-    const other = (await adapter.resolveModel('antigravity', 'gemini-4-neon')) as { reasoning?: { efforts?: unknown[] } }
+    const other = (await adapter.resolveModel('antigravity-cli', 'gemini-4-neon')) as { reasoning?: { efforts?: unknown[] } }
     assert.ok(Array.isArray(other.reasoning?.efforts), 'unrelated models keep their effort row')
   } finally {
     delete process.env.FAKE_AGY_ARGS_FILE
@@ -330,7 +330,7 @@ test('parseModelNotRecognized reads the real agy model refusal text', () => {
   assert.equal(parseModelNotRecognized(''), null)
 })
 
-test('unrecognized model refusal on attempt 0 marks unsupported and replays on eligible account', async () => {
+test('unrecognized model refusal marks the model unsupported without a blind retry', async () => {
   const invocations = join(workDir, 'model-unsupported-invocations.txt')
   rmSync(invocations, { force: true })
   process.env.FAKE_AGY_MODE = 'model-unsupported'
@@ -338,10 +338,8 @@ test('unrecognized model refusal on attempt 0 marks unsupported and replays on e
 
   const poolDir = mkdtempSync(join(tmpdir(), 'agy-model-replay-pool-'))
   const pool = new AccountPoolManager(poolDir)
-  const acc1 = pool.getAccounts()[0]!
-  const acc2 = pool.createAccountSlot('Secondary Account')
-  pool.updateAccountQuotas(acc1.id, { anthropic: { remainingFraction: 1 } })
-  pool.updateAccountQuotas(acc2.id, { anthropic: { remainingFraction: 1 } })
+  const acc = pool.getAccounts()[0]!
+  pool.updateAccountQuotas(acc.id, { anthropic: { remainingFraction: 1 } })
 
   try {
     const { adapter } = makeAdapter({}, { pool })
@@ -350,19 +348,12 @@ test('unrecognized model refusal on attempt 0 marks unsupported and replays on e
         opts([msg('user', 'hi')], { model: 'claude-opus-4-6-thinking' } as Partial<GenerateOptions>),
       ),
     )
-    const text = chunks.filter((c) => c.type === 'text-delta').map((c) => (c as { text: string }).text).join('')
     const finish = chunks[chunks.length - 1] as { type: string; reason: { kind: string } }
     assert.equal(finish.type, 'finish')
-    assert.equal(finish.reason.kind, 'stop', 'the replay must end as a normal stop, not an error')
-    assert.match(text, /answered on supported account/)
-
-    // Two spawns: refused attempt on acc1, replay on acc2
+    assert.equal(finish.reason.kind, 'error')
     const spawns = readFileSync(invocations, 'utf8').split('\n').filter(Boolean).length
-    assert.equal(spawns, 2, 'refusal on attempt 0 must trigger exactly one replay')
-
-    // acc1 must be marked unsupported for claude-opus-4-6
-    assert.equal(pool.isModelSupported(acc1, 'claude-opus-4-6-thinking'), false)
-    assert.equal(pool.isModelSupported(acc2, 'claude-opus-4-6-thinking'), true)
+    assert.equal(spawns, 1, 'the only account refused the model: nothing to replay on')
+    assert.equal(pool.isModelSupported(acc, 'claude-opus-4-6-thinking'), false)
   } finally {
     delete process.env.FAKE_AGY_INVOCATION_FILE
     process.env.FAKE_AGY_MODE = 'ok'

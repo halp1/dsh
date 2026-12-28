@@ -198,7 +198,7 @@ test('returning session digests only foreign turns since the watermark', async (
   await waitFor(() => store.get('sess-w'))
   // Turn 2: our own agy reply + a foreign (deepseek) interjection in between.
   await runTurn(adapter, [
-    msgSrc('assistant', 'one', 'antigravity'),
+    msgSrc('assistant', 'one', 'antigravity-cli'),
     msg('user', 'two'),
     msgSrc('assistant', 'deepseek said Z', 'deepseek-official'),
     msg('user', 'final question'),
@@ -220,11 +220,11 @@ test('returning session digests only foreign turns since the watermark', async (
   const argsFile2 = join(workDir, 'args-w2.json')
   process.env.FAKE_AGY_ARGS_FILE = argsFile2
   await runTurn(adapter, [
-    msgSrc('assistant', 'one', 'antigravity'),
+    msgSrc('assistant', 'one', 'antigravity-cli'),
     msg('user', 'two'),
     msgSrc('assistant', 'deepseek said Z', 'deepseek-official'),
     msg('user', 'final question'),
-    msgSrc('assistant', 'final answer', 'antigravity'),
+    msgSrc('assistant', 'final answer', 'antigravity-cli'),
     msg('user', 'third'),
   ], { sessionId: 'sess-w' as never })
   const argv2 = JSON.parse(readFileSync(argsFile2, 'utf8')) as string[]
@@ -244,9 +244,9 @@ test('returning session digests replies from another agy conversation id (cross-
 
   // Turn 2: User asked second, but it was answered on another conversation (conv-other-2)
   await runTurn(adapter, [
-    msgSrc('assistant', 'first reply', 'antigravity', { response: { conversationId: 'conv-fresh-1' } }),
+    msgSrc('assistant', 'first reply', 'antigravity-cli', { response: { conversationId: 'conv-fresh-1' } }),
     msg('user', 'second message'),
-    msgSrc('assistant', 'second reply on another account', 'antigravity', { response: { conversationId: 'conv-other-2' } }),
+    msgSrc('assistant', 'second reply on another account', 'antigravity-cli', { response: { conversationId: 'conv-other-2' } }),
     msg('user', 'third message'),
   ], { sessionId: 'sess-cross' as never })
 

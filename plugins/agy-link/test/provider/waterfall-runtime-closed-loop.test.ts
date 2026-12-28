@@ -276,7 +276,7 @@ test('resolveSessionView reflects live pool_credits and pool_fallback key routes
       pool,
       geminiKeys: keyMgr,
       store,
-      sessionsSvc: () => ({ get: () => ({ log: [{ type: 'model/selection', data: { provider: 'antigravity', model: 'gemini-4-hydrogen' } }] }) }),
+      sessionsSvc: () => ({ get: () => ({ log: [{ type: 'model/selection', data: { provider: 'antigravity-cli', model: 'gemini-4-hydrogen' } }] }) }),
       lastRun: null,
     } as unknown as HostServices
     const creditsView = resolveSessionView(servicesCredits, 'sess-c')
@@ -377,7 +377,7 @@ test('unified pool_fallback + manual_order selects #1 Key for Gemini, #2 OAuth f
         get: (sid: string) => ({
           log: [{
             type: 'model/selection',
-            data: { provider: 'antigravity', model: sid === 'sess-vc' ? 'claude-opus-4-6-thinking' : 'gemini-4-hydrogen' },
+            data: { provider: 'antigravity-cli', model: sid === 'sess-vc' ? 'claude-opus-4-6-thinking' : 'gemini-4-hydrogen' },
           }],
         }),
       }),

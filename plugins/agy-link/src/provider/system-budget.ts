@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { Message } from '@deepseek-ai/dsh-llm'
 import type { SessionBinding } from '../host/sessions.ts'
-import { cloakPromptText } from './prompt-cloak.ts'
 import { snapshotSource, textOf, utf8Bytes } from './prompt-text.ts'
 
 export interface SystemWatermarks {
@@ -53,11 +52,11 @@ export function collectEffectiveSystem(messages: readonly Message[]): string {
 
 /** Only hashes of the latest snapshot per source are useful to the next turn. */
 export function systemDelta(
-  rawSystem: string | undefined, messages: readonly Message[], cloak: boolean,
+  rawSystem: string | undefined, messages: readonly Message[],
   includeSnapshots: boolean, binding?: SessionBinding,
 ): SystemDelta {
   const fallback = rawSystem === undefined ? collectEffectiveSystem(messages) : ''
-  const system = cloakPromptText(rawSystem ?? fallback, cloak)
+  const system = rawSystem ?? fallback
   const nextSystemHash = hash(system)
   const latest = new Map<string, Message>()
   if (includeSnapshots) {
@@ -69,7 +68,7 @@ export function systemDelta(
   const hashes: Array<[string, string]> = []
   const snapshots: string[] = []
   for (const [key, m] of latest) {
-    const text = cloakPromptText(textOf(m), cloak)
+    const text = textOf(m)
     const digest = hash(text)
     hashes.push([key, digest])
     if (binding?.sentSnapshotHashes?.[key] !== digest) snapshots.push(text)

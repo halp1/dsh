@@ -17,9 +17,7 @@ import {
   shouldPollAccount,
   type ManagedAccount,
 } from '../../common/pool-types.ts'
-import { QUOTA_FORCE_CONCURRENCY } from '../../common/timeouts.ts'
 import { staggerJitterMs } from '../../domain/quota/identity.ts'
-import { sweepAccountsByEgress } from './sweep.ts'
 
 /** The pool surface these passes need. */
 export interface PoolSweepPool {
@@ -35,14 +33,9 @@ export interface PoolSweepDeps {
   pool: PoolSweepPool
   /** Refresh one account's quotas (the caller's pipeline; `force` = user action). */
   refreshAccountQuota(account: ManagedAccount, force: boolean): Promise<unknown>
-  proxyOf(account: ManagedAccount): string | undefined
   detectEmailFromLogs(home: string): string | undefined
-  /** Email of the durable primary credential record (Windows only; else undefined). */
-  readStoredPrimaryEmail(): string | undefined
   /** The real HOME the primary account shares with the system `agy`. */
   systemHome(): string
-  forceStaggerMs?: () => number
-  forceConcurrency?: () => number
   now?: () => number
   /** Called once a manual pool sweep knows which accounts will run (shows queued cards immediately). */
   onSweepStart?: (accounts: readonly ManagedAccount[]) => void
@@ -103,23 +96,7 @@ export async function sweepPoolQuotas(deps: PoolSweepDeps, force = false): Promi
     for (const acc of accounts) {
       const flagged = acc.authRequired || Object.values(acc.cooldowns ?? {}).some((cd) => cd && cd.cooldownUntil > now)
       if (!acc.systemHome || !flagged) continue
-      const home = acc.systemHome || !acc.dir ? deps.systemHome() : acc.dir
-      let detected: string | undefined
-      if (process.platform === 'win32') {
-        detected = deps.readStoredPrimaryEmail()
-      }
-      if (!detected) {
-        const fromLogs = deps.detectEmailFromLogs(home)
-        const siblingEmails = new Set(
-          deps.pool
-            .getAccounts()
-            .filter((a) => a.id !== acc.id && a.email)
-            .map((a) => a.email!),
-        )
-        if (fromLogs && !siblingEmails.has(fromLogs)) {
-          detected = fromLogs
-        }
-      }
+      const detected = deps.detectEmailFromLogs(deps.systemHome())
       if (detected && detected !== acc.email) {
         deps.pool.resetAccountIdentity(acc.id, detected)
       }
@@ -151,29 +128,15 @@ export async function sweepPoolQuotas(deps: PoolSweepDeps, force = false): Promi
   // accounts: knocking on a banned account from the same proxy egress risks
   // correlating sibling accounts.
   accounts = accounts.filter((acc) => acc.enabled && !isTerminalAuthError(acc.authError) && acc.quotaUnavailable?.reason !== 'tos_violation')
-  const nextForceGapMs = (): number =>
-    deps.forceStaggerMs?.() ??
-    (process.env.NODE_TEST_CONTEXT !== undefined ? 0 : 400 + Math.floor(Math.random() * 450))
-
-  // Isolated accounts run pure REST calls and never touch the Windows OS
-  // Credential Manager slot; only the single `systemHome` account uses
-  // `credentialSlotMutex` inside `readCliUsageFamilies`. Keep bounded
-  // per-egress concurrency across all platforms to avoid slow serial sweeps.
-  const concurrency = Math.max(1, Math.floor(deps.forceConcurrency?.() ?? QUOTA_FORCE_CONCURRENCY))
   deps.onSweepStart?.(accounts)
   try {
-    await sweepAccountsByEgress(accounts, {
-      egressOf: (acc) => deps.proxyOf(acc) || '__direct__',
-      run: async (acc) => {
-        try {
-          await deps.refreshAccountQuota(acc, force).catch(() => null)
-        } finally {
-          deps.onAccountDone?.(acc)
-        }
-      },
-      staggerMs: nextForceGapMs,
-      concurrency,
-    })
+    for (const acc of accounts) {
+      try {
+        await deps.refreshAccountQuota(acc, force).catch(() => null)
+      } finally {
+        deps.onAccountDone?.(acc)
+      }
+    }
   } finally {
     for (const acc of accounts) deps.onAccountDone?.(acc)
   }

@@ -1,6 +1,6 @@
-// Failure classification and failover: BUSY / steering, soft overload,
-// transport-shaped auth vs AUTH, eligibility refusals, quota failover,
-// the retry policy, throttling, and session account stickiness.
+// Failure classification: BUSY / steering, soft overload, transport-shaped
+// auth vs AUTH, eligibility refusals, quota cooldown, the retry policy and
+// throttling.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -43,22 +43,17 @@ test('"Eligibility check failed" wrapping a TLS handshake timeout is NETWORK, no
   assert.ok(!finish.reason.failure?.message.includes('not eligible'), 'must not show the region hint: ' + finish.reason.failure?.message)
 })
 
-test('live location refusal rotates the refused account away (retry can serve another)', async () => {
+test('live location refusal is ELIGIBILITY without a cooldown penalty', async () => {
   const prevMode = process.env.FAKE_AGY_MODE
   process.env.FAKE_AGY_MODE = 'location-denied'
   const pool = new AccountPoolManager(join(workDir, 'pool-location'))
-  const second = pool.createAccountSlot('Proxied')
   try {
     const { adapter } = makeAdapter({}, { pool })
     const res = await runTurn(adapter, [msg('user', 'hi')], { sessionId: 'sess-location' as never })
     const finish = res.chunks[res.chunks.length - 1] as { type: string; reason: { kind: string; failure?: { code: string; message: string } } }
     assert.equal(finish.reason.failure?.code, Err.ELIGIBILITY)
     assert.ok(finish.reason.failure?.message.includes('location'), finish.reason.failure?.message)
-    // ELIGIBILITY is retryable AND the sticky pointer already moved off the
-    // refused account, so the retry is served by a different account instead of
-    // hitting the same unsupported location again and again.
-    assert.equal(pool.getPoolData().lastActiveAccountId, second.id)
-    // Rotating away is not a cooldown penalty on a healthy account.
+    // A location refusal is not a cooldown penalty on a healthy account.
     assert.equal(pool.getAccounts()[0]!.cooldowns.google, undefined)
   } finally {
     process.env.FAKE_AGY_MODE = prevMode
@@ -167,8 +162,6 @@ test('soft rate limit signal (model overloaded) becomes a retryable OVERLOADED a
   process.env.FAKE_AGY_MODE = 'real-fail'
   process.env.FAKE_AGY_INVOCATION_FILE = invocationFile
   const pool = new AccountPoolManager(join(workDir, `pool-soft-overload-${Date.now()}`))
-  pool.createAccountSlot('Second')
-  const initialActive = pool.getActiveAccountId('google')
   try {
     const { adapter } = makeAdapter({}, { pool })
     const res = await runTurn(adapter, [msg('user', 'Say hello')], { sessionId: 'sess-ratelimit' as never })
@@ -176,14 +169,10 @@ test('soft rate limit signal (model overloaded) becomes a retryable OVERLOADED a
     assert.equal(finish.type, 'finish')
     assert.equal(finish.reason.kind, 'error')
     // Server capacity refusals (model overloaded / 503 / 529): retryable OVERLOADED,
-    // NO cooldown (nothing spent locally), and STAYS on current account to prevent
-    // cascading load onto healthy backup accounts.
+    // and NO cooldown (nothing spent locally).
     assert.equal(finish.reason.failure?.code, Err.OVERLOADED)
     assert.ok(finish.reason.failure?.message.includes('rate limit'))
     assert.ok(adapter.providerRetryPolicy('agy').retryableCodes.includes(Err.OVERLOADED), 'overload must be retryable')
-    const spawns = readFileSync(invocationFile, 'utf8').split('\n').filter(Boolean).length
-    assert.ok(spawns >= 2, `expected a failover spawn, got ${spawns}`)
-    assert.equal(pool.getActiveAccountId('google'), initialActive, 'capacity overload must stay on current account, not rotate')
     for (const acc of pool.getAccounts()) {
       assert.equal(acc.cooldowns.google, undefined, 'a capacity signal must never cool an account down')
     }
@@ -197,8 +186,6 @@ test('transport-shaped auth failure is NETWORK (retryable) instead of AUTH', asy
   const prevMode = process.env.FAKE_AGY_MODE
   process.env.FAKE_AGY_MODE = 'auth-network'
   const pool = new AccountPoolManager(join(workDir, 'pool-auth-network'))
-  const second = pool.createAccountSlot('Second')
-  const initialActive = pool.getActiveAccountId('google')
   try {
     const { adapter } = makeAdapter({}, { pool })
     const chunks = await collect(adapter.stream(opts([msg('user', 'hi')], { sessionId: 'sess-auth-network' as never })))
@@ -212,30 +199,6 @@ test('transport-shaped auth failure is NETWORK (retryable) instead of AUTH', asy
     assert.ok(/transport failure/i.test(finish.reason.failure?.message ?? ''), finish.reason.failure?.message)
     const primary = pool.getAccounts()[0]!
     assert.equal(primary.authRequired, undefined, 'a transport blip must never flag the account for re-login')
-    // No account owns a proxy here: every account leaves through the same
-    // egress, so rotating the sticky pointer only repoints the session and
-    // spends the rotation budget a real quota/eligibility hop needs.
-    assert.equal(pool.getActiveAccountId('google'), initialActive, 'a shared-egress blip must stay on the current account')
-    assert.notEqual(pool.getActiveAccountId('google'), second.id, 'the shared-egress blip must not hop accounts')
-  } finally {
-    process.env.FAKE_AGY_MODE = prevMode
-  }
-})
-
-test('a transport failure rotates when accounts leave through different proxies', async () => {
-  const prevMode = process.env.FAKE_AGY_MODE
-  process.env.FAKE_AGY_MODE = 'auth-network'
-  const pool = new AccountPoolManager(join(workDir, `pool-auth-network-split-${Date.now()}`))
-  const second = pool.createAccountSlot('Second')
-  // A per-account proxy makes the egress account-scoped: this account's route
-  // to Google can be broken while the next account's route is fine.
-  pool.setAccountProxy(second.id, 'socks5://127.0.0.1:7890')
-  try {
-    const { adapter } = makeAdapter({}, { pool })
-    const chunks = await collect(adapter.stream(opts([msg('user', 'hi')], { sessionId: 'sess-auth-network-split' as never })))
-    const finish = chunks[chunks.length - 1] as { type: string; reason: { kind: string; failure?: { code: string } } }
-    assert.equal(finish.reason.failure?.code, Err.NETWORK)
-    assert.equal(pool.getPoolData().lastActiveAccountId, second.id, 'a distinct egress must hand the retry to the other account')
   } finally {
     process.env.FAKE_AGY_MODE = prevMode
   }
@@ -284,8 +247,7 @@ test('a keyring-auth timeout in agy\'s own log is NETWORK, never a sticky AUTH q
   const prevMode = process.env.FAKE_AGY_MODE
   process.env.FAKE_AGY_MODE = 'auth-jitter'
   const pool = new AccountPoolManager(join(workDir, 'pool-auth-jitter'))
-  const slot = pool.createAccountSlot('Jitter')
-  pool.setAccountEnabled('acc_primary', false)
+  const slot = pool.getAccounts()[0]!
   try {
     const { adapter } = makeAdapter({}, { pool })
     const chunks = await collect(adapter.stream(opts([msg('user', 'hi')], { sessionId: 'sess-auth-jitter' as never })))
@@ -295,7 +257,6 @@ test('a keyring-auth timeout in agy\'s own log is NETWORK, never a sticky AUTH q
     assert.ok(/keyring auth timing out/.test(finish.reason.failure?.message ?? ''), finish.reason.failure?.message)
     const flagged = pool.getAccount(slot.id)!
     assert.equal(flagged.authRequired, undefined, 'jitter must never sticky-quarantine the account')
-    assert.equal(pool.getPoolData().lastActiveAccountId, slot.id === flagged.id ? slot.id : pool.getPoolData().lastActiveAccountId)
   } finally {
     process.env.FAKE_AGY_MODE = prevMode
   }
@@ -305,8 +266,7 @@ test('a bare "not signed in" banner does not sticky-quarantine on the first occu
   const prevMode = process.env.FAKE_AGY_MODE
   process.env.FAKE_AGY_MODE = 'auth'
   const pool = new AccountPoolManager(join(workDir, 'pool-auth-confirm'))
-  const slot = pool.createAccountSlot('Ambiguous')
-  pool.setAccountEnabled('acc_primary', false)
+  const slot = pool.getAccounts()[0]!
   try {
     const { adapter } = makeAdapter({}, { pool })
     const chunks = await collect(adapter.stream(opts([msg('user', 'hi')], { sessionId: 'sess-auth-confirm' as never })))
@@ -320,42 +280,12 @@ test('a bare "not signed in" banner does not sticky-quarantine on the first occu
   }
 })
 
-test('a post-tool quota failure fails over inside the same step (no dead replay)', async () => {
-  const prevMode = process.env.FAKE_AGY_MODE
-  const invocationFile = join(workDir, `invocations-${Date.now()}.txt`)
-  process.env.FAKE_AGY_MODE = 'quota-once'
-  process.env.FAKE_AGY_INVOCATION_FILE = invocationFile
-  const pool = new AccountPoolManager(join(workDir, `pool-post-tool-${Date.now()}`))
-  const second = pool.createAccountSlot('Second')
-  try {
-    const { adapter } = makeAdapter({}, { pool })
-    // quota-once spends the FIRST account after a tool step, so the failure
-    // surfaces in the tool-continuation span. That span used to be re-driven
-    // from the settled recording and re-emit the identical failure, ending the
-    // turn while a healthy account was idle.
-    const res = await runTurn(adapter, [msg('user', 'count the files')], { sessionId: 'sess-post-tool' as never })
-    const finish = res.chunks[res.chunks.length - 1] as { type: string; reason: { kind: string; failure?: { code: string } } }
-    assert.equal(finish.type, 'finish')
-    assert.equal(finish.reason.kind, 'stop', 'the surviving account must answer instead of the turn failing')
-    const spawns = readFileSync(invocationFile, 'utf8').split('\n').filter(Boolean).length
-    assert.equal(spawns, 2, 'exactly one failover spawn')
-    const primary = pool.getAccounts()[0]!
-    assert.ok((primary.cooldowns.google?.cooldownUntil ?? 0) > Date.now(), 'the spent account must be cooled')
-    assert.equal(pool.getPoolData().lastActiveAccountId, second.id, 'the failover spawn must use the next account')
-  } finally {
-    process.env.FAKE_AGY_MODE = prevMode
-    delete process.env.FAKE_AGY_INVOCATION_FILE
-  }
-})
-
-test('quota exhaustion and timeouts are retried so the next account can serve them', () => {
+test('quota exhaustion, timeouts and transport failures are retryable on a lone account', () => {
   const { adapter } = makeAdapter()
   const policy = adapter.providerRetryPolicy('agy')
-  // Quota exhaustion was a dead end before: the account cooled down and the
-  // sticky pointer advanced, but no retry was ever attempted.
-  assert.ok(policy.retryableCodes.includes(Err.RATE_LIMIT), 'rate limit must retry onto the next account')
-  assert.ok(policy.retryableCodes.includes(Err.TIMEOUT), 'silent timeouts must retry onto the next account')
-  assert.ok(policy.retryableCodes.includes(Err.NETWORK), 'transport failures must retry (same account when the egress is shared)')
+  assert.ok(policy.retryableCodes.includes(Err.RATE_LIMIT))
+  assert.ok(policy.retryableCodes.includes(Err.TIMEOUT))
+  assert.ok(policy.retryableCodes.includes(Err.NETWORK))
   assert.ok(!(policy.retryableCodes as readonly string[]).includes(Err.AGY_ERROR), 'deterministic AGY_ERRORs stay single-shot')
   // The budget must outlast the 5s/15s/30s transport schedule: an egress
   // outage that spans minutes used to die after two retries inside 4 seconds
@@ -377,37 +307,20 @@ test('the retry policy can carry the whole transport backoff schedule', () => {
   assert.equal(policy.initialDelayMs, 2_000)
 })
 
-test('the retry budget follows the pool so a 3-account pool fails over twice', () => {
-  const pool = new AccountPoolManager(join(workDir, `pool-retry-budget-${Date.now()}`))
-  pool.createAccountSlot('Second')
-  pool.createAccountSlot('Third')
-  const { adapter } = makeAdapter({}, { pool })
-  const policy = adapter.providerRetryPolicy('agy')
-  // With one spare account a stale-token second account turned the single retry
-  // into a dead end (live 2026-10-10: primary ELIGIBILITY → g98 "not signed in"
-  // → turn lost). The budget must cover the pool…
-  assert.equal(policy.maxRetries, NETWORK_RETRY_DELAYS_MS.length)
-  assert.ok(policy.retryableCodes.includes(Err.AUTH), 'with a spare account a sign-out can continue on the next one')
-  assert.ok(policy.retryableCodes.includes(Err.ELIGIBILITY))
-  assert.ok(policy.retryableCodes.includes(Err.OVERLOADED))
-})
-
-test('hard quota refusal cools the spent account and hands the retry to the next one', async () => {
+test('hard quota refusal cools the spent account and the next span reports the cooldown', async () => {
   const prevMode = process.env.FAKE_AGY_MODE
   process.env.FAKE_AGY_MODE = 'real-quota'
   const pool = new AccountPoolManager(join(workDir, 'pool-hard-quota'))
-  const second = pool.createAccountSlot('Second')
   try {
     const { adapter } = makeAdapter({}, { pool })
-    const res = await runTurn(adapter, [msg('user', 'hi')], { sessionId: 'sess-hard-quota' as never })
-    const finish = res.chunks[res.chunks.length - 1] as { type: string; reason: { kind: string; failure?: { code: string; message: string } } }
-    assert.equal(finish.reason.kind, 'error')
-    assert.equal(finish.reason.failure?.code, Err.RATE_LIMIT, 'hard quota must use the retryable code')
+    // real-quota exhausts the account after a mirrored tool step, so the
+    // continuation span is where the lone, now cooled, account is selected.
+    await assert.rejects(
+      runTurn(adapter, [msg('user', 'hi')], { sessionId: 'sess-hard-quota' as never }),
+      (err: unknown) => err instanceof LlmError && /cooldown/.test(err.message),
+    )
     const primary = pool.getAccounts()[0]!
-    // Spent account left rotation...
     assert.ok((primary.cooldowns.google?.cooldownUntil ?? 0) > Date.now(), 'hard quota must cool the account down')
-    // ...and the pointer already moved on, so the retry lands on the next one.
-    assert.equal(pool.getPoolData().lastActiveAccountId, second.id)
   } finally {
     process.env.FAKE_AGY_MODE = prevMode
   }
@@ -428,64 +341,4 @@ test('sliding-window rate limit enforces request throttling per minute', async (
 
   const elapsed = Date.now() - t0
   assert.ok(elapsed < 15_000, `elapsed ${elapsed}ms exceeded 15000ms`)
-})
-
-test('session follows family active account across turns and never resurrects rotated-away account', async () => {
-  const pool = new AccountPoolManager(join(workDir, `pool-session-sticky-${Date.now()}`))
-  const first = pool.getAccounts()[0]!
-  const second = pool.createAccountSlot('Account B')
-
-  const { adapter } = makeAdapter({}, { pool })
-  const sessionId = 'sess-sticky-account-turns' as never
-
-  // Turn 1 establishes first as the family active account
-  const res1 = await runTurn(adapter, [msg('user', 'Hello turn 1')], { sessionId })
-  assert.equal(res1.chunks[res1.chunks.length - 1]!.type, 'finish')
-  assert.equal(pool.getPoolData().lastActiveAccountId, first.id)
-
-  // Turn 2 stays on first while the family pointer remains on first
-  const res2 = await runTurn(
-    adapter,
-    [msg('user', 'Hello turn 1'), msg('assistant', 'Reply 1'), msg('user', 'Hello turn 2')],
-    { sessionId },
-  )
-  assert.equal(res2.chunks[res2.chunks.length - 1]!.type, 'finish')
-  assert.equal(pool.getPoolData().lastActiveAccountId, first.id, 'session stays on family active account while healthy')
-
-  // When the family pointer moves to second (e.g. another session rotated), the session converges onto second
-  pool.markAccountActive(second.id)
-  const res3 = await runTurn(
-    adapter,
-    [
-      msg('user', 'Hello turn 1'),
-      msg('assistant', 'Reply 1'),
-      msg('user', 'Hello turn 2'),
-      msg('assistant', 'Reply 2'),
-      msg('user', 'Hello turn 3'),
-    ],
-    { sessionId },
-  )
-  assert.equal(res3.chunks[res3.chunks.length - 1]!.type, 'finish')
-  assert.equal(pool.getPoolData().lastActiveAccountId, second.id, 'session must converge onto the family active account instead of flipping back')
-
-  // Second hits 429 -> rotates to first; clearing second later must NOT resurrect second while first is active
-  pool.recordFailure(second.id, 'google', 'RESOURCE_EXHAUSTED (code 429): Individual quota reached.')
-  assert.equal(pool.getPoolData().activeAccountIds?.google, first.id)
-  pool.clearCooldown(second.id, 'google')
-
-  const res4 = await runTurn(
-    adapter,
-    [
-      msg('user', 'Hello turn 1'),
-      msg('assistant', 'Reply 1'),
-      msg('user', 'Hello turn 2'),
-      msg('assistant', 'Reply 2'),
-      msg('user', 'Hello turn 3'),
-      msg('assistant', 'Reply 3'),
-      msg('user', 'Hello turn 4'),
-    ],
-    { sessionId },
-  )
-  assert.equal(res4.chunks[res4.chunks.length - 1]!.type, 'finish')
-  assert.equal(pool.getPoolData().lastActiveAccountId, first.id, 'recovered old account must not override active family pointer')
 })

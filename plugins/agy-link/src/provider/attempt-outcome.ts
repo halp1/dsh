@@ -31,15 +31,7 @@ import type { RunRecording } from '../host/recording.ts'
 import type { StreamJsonParser } from '../host/parser.ts'
 import type { RunningProcess } from '../runtime/agy/process.ts'
 import { markRequestDone } from '../runtime/agy/reaper.ts'
-import {
-  AbortedWaitError,
-  WaitTimeoutError,
-  acquireCredentialSlot,
-  credentialSlotMutex,
-  SlotUnavailableError,
-} from '../host/credential-slot.ts'
-import { detectSystemProxy } from '../host/wincred.ts'
-import { supportsSshIsolation } from '../runtime/agy/env.ts'
+import { detectSystemProxy } from '../runtime/net/system-proxy.ts'
 import { classifyFailure, type AttemptFailure } from './failure.ts'
 import { finalizeAttempt } from './finalize.ts'
 import { StatusNoticeBlock, awaitWithNotices } from './notices.ts'
@@ -60,231 +52,59 @@ import {
 } from './attempt.ts'
 import { startAttemptProcess, type SpawnedAttempt } from './attempt-spawn.ts'
 
-function describeDispatchTimeoutNotice(cfg: PluginConfig, attempt: number, maxAttempts: number, backoffMs: number): string {
-  return '[agy] 等待 agy 凭据槽已超过 ' + cfg.dispatchTimeoutMinutes + ' 分钟，正在重新排队（' +
-    Math.round(backoffMs / 1000) + ' 秒后重试 ' + (attempt + 1) + '/' + maxAttempts +
-    '）。\n[agy] credential-slot wait exceeded ' + cfg.dispatchTimeoutMinutes + 'm — re-queueing (attempt ' +
-    (attempt + 1) + '/' + maxAttempts + ').\n'
-}
-
-/** Console heartbeat for a dispatch stuck behind the credential slot. */
-function createDispatchHeartbeat(deps: AttemptDeps, startedAt: number): { start: () => void; stop: () => void } {
-  const DISPATCH_HEARTBEAT_MS = 2 * 60_000
-  let timer: NodeJS.Timeout | null = null
-  return {
-    start: () => {
-      if (timer !== null) return
-      timer = setInterval(() => {
-        const mins = Math.max(1, Math.round((Date.now() - startedAt) / 60_000))
-        const mutex = credentialSlotMutex
-        deps.log?.(
-          'agy dispatch still waiting: ' + mins + 'm — credential slot queue: ' + mutex.waiting +
-          ' waiter(s), ' + (mutex.pending - mutex.waiting) + ' holder(s) (another session may be running a long agy tool)' +
-          ' — the turn is waiting for the slot; press Stop to cancel',
-        )
-      }, DISPATCH_HEARTBEAT_MS)
-      timer.unref?.()
-    },
-    stop: () => {
-      if (timer !== null) {
-        clearInterval(timer)
-        timer = null
-      }
-    },
-  }
-}
-
-/** Acquire the machine-wide credential slot (skipped under node:test). */
-async function acquireSlotLease(
-  deps: AttemptDeps,
-  input: AttemptInput,
-  dispatchHardCapMs: number,
-): Promise<Awaited<ReturnType<typeof acquireCredentialSlot>>> {
-  // Never engage the real Credential Manager from a test run: node:test sets
-  // NODE_TEST_CONTEXT, and the fake-agy pool tests build accounts that do not
-  // own the machine's system login. Their credential-slot unit tests inject a
-  // fake IO and still exercise the handoff directly.
-  if (process.env.NODE_TEST_CONTEXT !== undefined) return undefined
-  const { cfg, account, signal } = input
-  if (isGeminiKeyAccountId(account?.id)) return undefined
-  // On agy >= 1.5, isolated accounts pass SSH_CONNECTION so agy bypasses the
-  // shared Windows Credential Manager completely — lock-free multi-account concurrency!
-  if (process.platform === 'win32' && account?.dir && !account.systemHome) {
-    let ver = deps.agyVersion?.() ?? null
-    if (ver === null && deps.resolveAgyVersion) {
-      ver = await deps.resolveAgyVersion().catch(() => null)
-    }
-    if (supportsSshIsolation(ver)) return undefined
-  }
-  return acquireCredentialSlot(account ?? undefined, deps.pool, {
-    baseDir: deps.pool?.dir,
-    proxyUrl: account?.proxyUrl || cfg.proxyUrl || detectSystemProxy() || undefined,
-    log: (msg) => deps.log?.(msg),
-    signal,
-    dispatchTimeoutMs: dispatchHardCapMs,
-    parallel: cfg.parallelSameAccount,
-    respectExternalSignIn: cfg.respectExternalSignIn,
-  })
-}
-
-type DispatchFailurePlan =
-  | { kind: 'abort' }
-  | { kind: 'retry'; logMessage: string; notice: string }
-  | { kind: 'timeout' }
-  | { kind: 'fatal'; error: LlmError }
-
-/** Turn a dispatch rejection into the same decisions the inline catch made. */
-function planDispatchFailure(
-  e: unknown,
-  cfg: PluginConfig,
-  attempt: number,
-  maxAttempts: number,
-  backoffMs: number,
-): DispatchFailurePlan {
-  if (e instanceof AbortedWaitError) return { kind: 'abort' }
-  if (e instanceof WaitTimeoutError) {
-    // The slot never arrived within the hard cap. Retry if allowed, otherwise
-    // fail the turn VISIBLY — never park it silently.
-    if (attempt < maxAttempts) {
-      return {
-        kind: 'retry',
-        logMessage: 'agy dispatch attempt ' + attempt + '/' + maxAttempts + ' timed out after ' +
-          cfg.dispatchTimeoutMinutes + 'm waiting for the credential slot — releasing and retrying in ' +
-          Math.round(backoffMs / 1000) + 's',
-        notice: describeDispatchTimeoutNotice(cfg, attempt, maxAttempts, backoffMs),
-      }
-    }
-    return { kind: 'timeout' }
-  }
-  const detail = e instanceof SlotUnavailableError ? e.message : brief(String(e))
-  return { kind: 'fatal', error: new LlmError(detail, Err.AGY_ERROR) }
-}
-
 /**
- * Acquire the concurrency semaphore, then the machine-wide credential slot.
- * Yields session-visible queue notices while waiting. On success returns the
- * slot handles; on a fatal/abort/timeout error clears the in-flight marker and
- * throws the same errors as before (timeouts retry up to dispatchRetries).
+ * Acquire the concurrency semaphore. Yields session-visible queue notices while
+ * waiting and clears the in-flight marker if the wait is aborted.
  */
 export async function* dispatchCredentialSlot(
   deps: AttemptDeps,
   input: AttemptInput,
   noticeBlock?: StatusNoticeBlock,
 ): AsyncGenerator<StreamChunk, AttemptSlot, void> {
-  const { cfg, sessionKey, prompt } = input
+  const { sessionKey, prompt } = input
   const block = noticeBlock ?? new StatusNoticeBlock()
   const ownBlock = noticeBlock === undefined
-  const dispatchHardCapMs = cfg.dispatchTimeoutMinutes > 0 ? cfg.dispatchTimeoutMinutes * 60_000 : 0
-  const heartbeat = createDispatchHeartbeat(deps, Date.now())
   let release: (() => void) | null = null
-  let slotLease: Awaited<ReturnType<typeof acquireCredentialSlot>>
-  let granted = false
-  let currentAccount = input.account
-  let dispatchBackoffMs = 2_000
-  const maxDispatchAttempts = 1 + Math.max(0, cfg.dispatchRetries)
-  // Set when the CALLER abandons this generator (Stop / stream closed) while
-  // the wait below is suspended. A grant that lands after that point has
-  // nobody left to release it, so it is handed straight back — otherwise one
-  // semaphore slot leaks per abandoned wait and the pool dead-locks.
+  // Set when the caller abandons this generator while the wait is suspended.
+  // A grant that lands afterwards has nobody to release it, so it is handed back.
   let abandonedDuringDispatch = false
   let dispatchSettled = false
   try {
-    for (let attempt = 1; attempt <= maxDispatchAttempts && !granted; attempt++) {
-      try {
-        const pendingConcurrencySlot = deps.acquire(input.signal)
-        void pendingConcurrencySlot.then(
-          (late) => {
-            if (abandonedDuringDispatch) {
-              try {
-                late()
-              } catch {
-                // best-effort
-              }
-            }
-          },
-          () => {},
-        )
-        release = yield* awaitWithNotices(pendingConcurrencySlot, {
-          // Fast dispatches never emit anything: the notice only exists for
-          // waits the user would otherwise read as a freeze. The cadence
-          // escalates (20s → 60s → 3m → 9m) so a 15-minute queue leaves a
-          // handful of lines instead of a wall of them.
-          intervalMs: 20_000,
-          escalate: 3,
-          maxIntervalMs: 9 * 60_000,
-          notice: (waitedMs) =>
-            '[agy] 正在等待 agy 凭据槽：另一个会话正在运行（已等待 ' + Math.max(1, Math.round(waitedMs / 60_000)) +
-            ' 分钟）。同一台机器同一时刻只能有一个 agy 身份占用系统凭据槽；稍候会自动开始，按 Stop 可取消。\n' +
-            '[agy] waiting for the agy credential slot: another session is running (' +
-            Math.max(1, Math.round(waitedMs / 60_000)) + 'm elapsed).',
-          noticeBlock: block,
-        })
-        heartbeat.start()
-        slotLease = await acquireSlotLease(deps, { ...input, account: currentAccount }, dispatchHardCapMs)
-        granted = true
-      } catch (e) {
-        // Return the concurrency slot before deciding: a retry re-acquires.
-        release?.()
-        release = null
-        if (e instanceof SlotUnavailableError && currentAccount && deps.pool) {
-          // Only quarantine currentAccount when the credential error belongs to
-          // currentAccount itself; never mark a healthy secondary account as
-          // authRequired when primary verification timed out on Windows!
-          const isPrimaryAccount = Boolean(currentAccount.systemHome) || !currentAccount.dir
-          if (e.target !== 'primary' || isPrimaryAccount) {
-            deps.pool.markAuthRequired(currentAccount.id, e.message)
-          }
-          const next = attempt < maxDispatchAttempts ? deps.pool.selectAccount(input.family, input.activeModel) : undefined
-          if (next && next.id !== currentAccount.id) {
-            deps.log?.(`slot unavailable on ${currentAccount.id}: ${e.message} — failed over to ${next.id}`)
-            yield* block.emit(`[agy] 账号凭据不可用，正在自动切换至可用账号 ${next.alias || next.id}...\n`)
-            currentAccount = next
-            input.account = next
-            heartbeat.stop()
-            await abortableDelay(dispatchBackoffMs, input.signal, 'request aborted during dispatch backoff')
-            dispatchBackoffMs = Math.min(dispatchBackoffMs * 2, 15_000)
-            continue
+    const pendingConcurrencySlot = deps.acquire(input.signal)
+    void pendingConcurrencySlot.then(
+      (late) => {
+        if (abandonedDuringDispatch) {
+          try {
+            late()
+          } catch {
+            // best-effort
           }
         }
-        const plan = planDispatchFailure(e, cfg, attempt, maxDispatchAttempts, dispatchBackoffMs)
-        if (plan.kind === 'abort') {
-          throw new LlmError('request aborted while waiting for the agy credential slot', Err.AGY_ERROR)
-        }
-        if (plan.kind === 'retry') {
-          deps.log?.(plan.logMessage)
-          // Console-only logs are invisible in the session; say it in the
-          // transcript too, or the turn looks hung for another full cap.
-          yield* block.emit(plan.notice)
-          heartbeat.stop()
-          await abortableDelay(dispatchBackoffMs, input.signal, 'request aborted during dispatch backoff')
-          dispatchBackoffMs = Math.min(dispatchBackoffMs * 2, 15_000)
-          continue
-        }
-        if (plan.kind === 'timeout') {
-          throw new LlmError(
-            'could not take the agy credential slot within ' + cfg.dispatchTimeoutMinutes +
-            'm (another run may be wedged holding it). Check the console for the dispatch heartbeat, restart DSH if a run is truly stuck.',
-            Err.TIMEOUT,
-          )
-        }
-        throw plan.error
-      }
-    }
+      },
+      () => {},
+    )
+    release = yield* awaitWithNotices(pendingConcurrencySlot, {
+      intervalMs: 20_000,
+      escalate: 3,
+      maxIntervalMs: 9 * 60_000,
+      notice: (waitedMs) =>
+        '[agy] waiting for a free agy slot: other sessions are running (' +
+        Math.max(1, Math.round(waitedMs / 60_000)) + 'm elapsed).',
+      noticeBlock: block,
+    })
     dispatchSettled = true
   } catch (e) {
     dispatchSettled = true
-    heartbeat.stop()
     deps.clearInFlightPrompt(sessionKey, prompt)
+    if (input.signal?.aborted) {
+      throw new LlmError('request aborted while waiting for an agy slot', Err.AGY_ERROR)
+    }
     throw e
   } finally {
-    // Reached with dispatchSettled still false ONLY when the caller
-    // abandoned this generator mid-wait (Stop / stream closed): flag it so a
-    // grant that lands afterwards is handed back instead of leaking.
     if (!dispatchSettled) abandonedDuringDispatch = true
   }
-  heartbeat.stop()
   if (ownBlock) yield* block.close()
-  return createAttemptSlot(release, slotLease, deps.log)
+  return createAttemptSlot(release)
 }
 
 function trailingAgyFailureBanner(rec: RunRecording): string | null {
@@ -528,18 +348,7 @@ export async function* runAgyAttempt(
   // deterministically and dispatch sees the exact NUL-sanitized prompt.
   const sanitizedPrompt = sanitizeAndTrimPrompt(input.prompt, input.cfg, deps.log)
   const attemptInput: AttemptInput = { ...input, prompt: sanitizedPrompt }
-  // Refresh/sync credentials once before slot acquisition.
-  if (attemptInput.account && deps.ensureFreshToken) {
-    const ok = await deps.ensureFreshToken(attemptInput.account).catch(() => false)
-    if (ok) attemptInput.tokenRefreshedFor = attemptInput.account.id
-  }
-  const initialAccountId = attemptInput.account?.id
   const slot = yield* dispatchCredentialSlot(deps, attemptInput, noticeBlock)
-  // If slot failover switched accounts, refresh the newly chosen account once.
-  if (attemptInput.account && attemptInput.account.id !== initialAccountId && deps.ensureFreshToken) {
-    const ok = await deps.ensureFreshToken(attemptInput.account).catch(() => false)
-    if (ok) attemptInput.tokenRefreshedFor = attemptInput.account.id
-  }
   const effectiveAgySettings = resolveEffectiveAgySettings(attemptInput)
   // Orchestrator-only overrides are written to the account's settings.json by
   // the ACP path itself, so they no longer force the batch CLI (issue #204).

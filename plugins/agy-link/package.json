@@ -1,7 +1,7 @@
 {
   "name": "dsh-agy-link",
-  "version": "0.6.162",
-  "description": "Google Antigravity (agy CLI) models for DeepSeek Harness — stream Gemini/Claude/GPT-OSS subscriptions into DSH with thinking, tool activity, token usage and in-GUI Google OAuth login.",
+  "version": "0.6.162-halp.1",
+  "description": "Google Antigravity models for DeepSeek Harness through the official agy CLI (ACP and headless print mode), using your own agy sign-in and CLI-reported quota.",
   "type": "module",
   "license": "MIT",
   "icon": "./assets/icon.svg",
@@ -40,7 +40,7 @@
     "@deepseek-ai/dsh-llm": "*",
     "@deepseek-ai/dsh-session": "*",
     "@deepseek-ai/dsh-tools": "*",
-    "react": "^18.0.0"
+    "react": "^18.0.0 || ^19.0.0"
   },
   "peerDependenciesMeta": {
     "react": {
@@ -100,15 +100,14 @@
     "cordis.patch.yml",
     "README.md",
     "LICENSE",
-    "CHANGELOG.md",
     "docs"
   ],
   "scripts": {
     "build": "tsdown",
+    "prepare": "tsdown",
     "check": "tsc --noEmit",
     "test": "node --import tsx --test \"test/**/*.test.ts\"",
     "test:fast": "node scripts/fast-test.mjs",
-    "prepare": "npm run build",
     "prepack": "npm run build",
     "lint:arch": "node scripts/check-architecture.mjs",
     "lint:budget": "node scripts/check-budgets.mjs && node scripts/check-hygiene.mjs",
@@ -122,10 +121,11 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+ssh://git@github.com/amlyczz/dsh-agy-link.git"
+    "url": "git+https://github.com/halp1/dsh.git",
+    "directory": "plugins/agy-link"
   },
   "bugs": {
-    "url": "https://github.com/amlyczz/dsh-agy-link/issues"
+    "url": "https://github.com/halp1/dsh/issues"
   },
-  "homepage": "https://github.com/amlyczz/dsh-agy-link#readme"
+  "homepage": "https://github.com/halp1/dsh/tree/main/plugins/agy-link#readme"
 }

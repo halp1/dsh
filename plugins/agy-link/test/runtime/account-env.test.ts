@@ -19,26 +19,19 @@ test('resolveProxy uses the config proxy and trims it', () => {
   assert.equal(resolveProxy({ proxyUrl: 'http://acc:1' }, cfg), 'http://acc:1')
 })
 
-test('accountHome follows the isolated dir, else HOME', () => {
-  assert.equal(accountHome({ dir: '/tmp/acc' }), '/tmp/acc')
-  const dir = mkdtempSync(join(tmpdir(), 'agy-home-'))
+test('agy always runs under the real HOME with an upstream CloudCode endpoint', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-env-'))
   const restore = sandboxEnv(dir)
   try {
-    assert.equal(accountHome({ dir: '' }), dir)
+    // A legacy pool row may still carry an isolated dir: it must never redirect HOME.
+    assert.equal(accountHome({ dir: '/tmp/acc' }), dir)
     assert.equal(accountHome(undefined), dir)
-  } finally {
-    restore()
-    rmSync(dir, { recursive: true, force: true })
-  }
-})
-
-test('buildAgyEnv isolates HOME and applies the proxy to every variable', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'agy-env-'))
-  try {
     const cfg = { ...defaultConfig(), proxyUrl: 'http://global:7890' }
-    const env = buildAgyEnv({ account: { dir }, cfg, sessionId: 'sess-1' })
+    const env = buildAgyEnv({ account: { dir: '/tmp/acc' }, cfg, sessionId: 'sess-1', base: { HOME: dir, CLOUD_CODE_URL: 'https://env.example/bili' } })
     assert.equal(env.HOME, dir)
-    assert.equal(env.GEMINI_CLI_HOME, join(dir, '.gemini'))
+    assert.equal(env.GEMINI_CLI_HOME, undefined)
+    assert.equal(env.SSH_CONNECTION, undefined)
+    assert.equal(env.CLOUD_CODE_URL, undefined, 'an inherited endpoint override is stripped')
     assert.equal(env.DSH_MCP_SESSION, 'sess-1')
     assert.equal(env.HTTPS_PROXY, 'http://global:7890')
     if (process.platform === 'win32') {
@@ -52,6 +45,7 @@ test('buildAgyEnv isolates HOME and applies the proxy to every variable', () => 
     // Our own loopback bridge must never be sent through the proxy.
     assert.match(String(env.NO_PROXY ?? env.no_proxy), /127\.0\.0\.1/)
   } finally {
+    restore()
     rmSync(dir, { recursive: true, force: true })
   }
 })
@@ -71,15 +65,3 @@ test('buildAgyEnvWithProxy accepts an already resolved proxy', () => {
   assert.equal(env.HOME, process.env.HOME)
 })
 
-test('issue #265: cloudCodeUrl becomes CLOUD_CODE_URL and an empty value keeps the inherited one', () => {
-  const cfg = { ...defaultConfig(), cloudCodeUrl: ' https://bili.example/bili ' }
-  assert.equal(buildAgyEnv({ cfg }).CLOUD_CODE_URL, 'https://bili.example/bili')
-
-  // Empty config must NOT delete a CLOUD_CODE_URL exported by the launcher:
-  // that is the documented passthrough the issue relies on.
-  const inherited = buildAgyEnvWithProxy({ base: { CLOUD_CODE_URL: 'https://env.example/bili' }, cloudCodeUrl: '' })
-  assert.equal(inherited.CLOUD_CODE_URL, 'https://env.example/bili')
-  // Config wins over the inherited value when set.
-  const overridden = buildAgyEnvWithProxy({ base: { CLOUD_CODE_URL: 'https://env.example/bili' }, cloudCodeUrl: 'https://cfg.example/bili' })
-  assert.equal(overridden.CLOUD_CODE_URL, 'https://cfg.example/bili')
-})

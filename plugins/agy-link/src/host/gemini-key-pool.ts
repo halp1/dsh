@@ -93,41 +93,8 @@ function readPoolFileRaw(file: string): StoredGeminiKeyPool | null {
  * Read a read-only snapshot of the multi-key pool (or legacy `.secret` file).
  * Safe to call without an instantiated `GeminiKeyPoolManager` (e.g. unit tests).
  */
-export function readGeminiKeyPoolSnapshot(baseDir = stateDir()): StoredGeminiKeyPool {
-  const poolFile = geminiKeyPoolPath(baseDir)
-  const secretFile = geminiKeySecretPath(baseDir)
-  const fromFile = readPoolFileRaw(poolFile)
-  const legacyKey = readGeminiApiKey(baseDir)
-  const poolMtime = fileMtimeMs(poolFile)
-  const secretMtime = fileMtimeMs(secretFile)
-
-  if (fromFile !== null) {
-    // Only adopt legacy .secret when its content actually differs from the stored key.
-    if (legacyKey !== '' && secretMtime > poolMtime) {
-      const cloned: StoredGeminiKeyPool = { ...fromFile, keys: fromFile.keys.map((k) => ({ ...k })) }
-      const idx = cloned.keys.findIndex((k) => k.id === GEMINI_KEY_ACCOUNT_ID)
-      if (idx >= 0) {
-        if (cloned.keys[idx]!.apiKey !== legacyKey) {
-          cloned.keys[idx] = { ...cloned.keys[idx]!, apiKey: legacyKey, enabled: true }
-          delete cloned.keys[idx]!.authInvalid
-          delete cloned.keys[idx]!.authError
-          return cloned
-        }
-      } else {
-        cloned.keys.unshift({ id: GEMINI_KEY_ACCOUNT_ID, alias: 'Gemini Key', apiKey: legacyKey, enabled: true, createdAt: Date.now() })
-        return cloned
-      }
-    }
-    return fromFile
-  }
-
-  if (legacyKey !== '') {
-    return {
-      version: 1,
-      activeKeyId: GEMINI_KEY_ACCOUNT_ID,
-      keys: [{ id: GEMINI_KEY_ACCOUNT_ID, alias: 'Gemini Key', apiKey: legacyKey, enabled: true, createdAt: 0 }],
-    }
-  }
+/** Gemini API key mode is not supported: the pool is always empty. */
+export function readGeminiKeyPoolSnapshot(_baseDir = stateDir()): StoredGeminiKeyPool {
   return emptyGeminiKeyPool()
 }
 

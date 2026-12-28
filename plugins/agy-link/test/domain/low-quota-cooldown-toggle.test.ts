@@ -1,5 +1,3 @@
-import '../helpers/client-render.ts'
-import { React, renderToStaticMarkup } from '../helpers/client-render.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -20,17 +18,10 @@ import {
 import { freshlyExhaustedFamilies } from '../../src/domain/accounts/quota-exhaustion.ts'
 import { explainIneligibility, isAccountEligible } from '../../src/domain/accounts/selection.ts'
 import { validateConfigValue } from '../../src/transport/http/routes/config.ts'
-import { renderRoutingScheduleRows } from '../../src/client/sections/RoutingPolicyRows.ts'
-import { en } from '../../src/client/locales/en.ts'
-import { zh } from '../../src/client/locales/zh.ts'
-import { ptBR } from '../../src/client/locales/ptBR.ts'
-import { es } from '../../src/client/locales/es.ts'
 import { createImageAdapter } from '../../src/cli/image.ts'
 import { ModelCatalog } from '../../src/host/models.ts'
 import { AccountPoolManager } from '../../src/host/pool.ts'
 import { defaultConfig } from '../../src/common/types.ts'
-
-const createElement = (React as { createElement: (type: unknown, props?: unknown, ...children: unknown[]) => unknown }).createElement
 
 function lowQuotaAccount(now: number, overrides: Partial<ManagedAccount> = {}): ManagedAccount {
   return {
@@ -130,19 +121,8 @@ test('image CLI adapter uses its resolved config instead of another host policy'
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
 
-test('lowQuotaCooldown validates as boolean and UI copy exists in all locales', () => {
+test('lowQuotaCooldown validates as boolean', () => {
   assert.equal(validateConfigValue('lowQuotaCooldown', true), null)
   assert.equal(validateConfigValue('lowQuotaCooldown', false), null)
   assert.match(String(validateConfigValue('lowQuotaCooldown', 'yes')), /boolean/)
-  for (const dict of [zh, en, ptBR, es] as Array<Record<string, string>>) {
-    assert.ok(dict['config.lowQuotaCooldown'])
-    assert.ok(dict['config.lowQuotaCooldownDesc'])
-  }
-  const tZh = ((key: string) => (zh as Record<string, string>)[key] ?? key) as never
-  const html = renderToStaticMarkup(createElement('div', null, ...renderRoutingScheduleRows({
-    t: tZh, curMode: 'google_pool', status: { authMode: 'google_pool', poolSelectionPolicy: 'expiry_first', lowQuotaCooldown: true },
-    loadingAction: null, setCfg: async () => {}, showToast: () => {}, onSaveGeminiKey: async () => undefined,
-  })))
-  assert.ok(html.includes(zh['config.lowQuotaCooldown']))
-  assert.ok(html.includes(zh['config.lowQuotaCooldownDesc']))
 })

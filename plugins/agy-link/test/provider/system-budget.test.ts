@@ -19,7 +19,7 @@ function snapshot(plugin: string, value: string): Message {
 function fixture(key: string, deps: Partial<AgyAdapterDeps> = {}, promptMaxBytes = AGY_PROMPT_SAFE_BYTES) {
   process.env.DSH_HOME = workDir
   process.env.FAKE_AGY_MODE = 'ok'
-  const { adapter, store, argsFile } = makeAdapter({ forwardSystemPrompt: true, cloakSystemPrompt: false, transport: deps.runAcp ? 'acp' : 'cli', promptMaxBytes }, deps)
+  const { adapter, store, argsFile } = makeAdapter({ forwardSystemPrompt: true, transport: deps.runAcp ? 'acp' : 'cli', promptMaxBytes }, deps)
   process.env.FAKE_AGY_ARGS_FILE = argsFile
   async function send(system: string, user: string, snapshots: Message[] = []) {
     const { chunks } = await runTurn(adapter, [...snapshots, msg('user', user)], { system, sessionId: key as never })
@@ -122,12 +122,12 @@ test('250 KB DSH SDK is the only archive; role instructions, index and the exact
 
 test('source hashes are bounded and an omitted source is sent when reintroduced', () => {
   const messages = Array.from({ length: 40 }, (_, i) => snapshot(String(i), String(i)))
-  const first = systemDelta('role', messages, false, true)
+  const first = systemDelta('role', messages, true)
   assert.equal(first.snapshots.length, 40)
   assert.equal(Object.keys(first.nextSnapshotHashes!).length, 32)
   const binding = { conversationId: 'c', lastMessageCount: 0, updatedAt: 1, sentSnapshotHashes: first.nextSnapshotHashes }
-  const missing = systemDelta('role', messages.slice(0, 39), false, true, binding)
-  assert.deepEqual(systemDelta('role', [messages[39]!], false, true, { ...binding, sentSnapshotHashes: missing.nextSnapshotHashes }).snapshots, ['39'])
+  const missing = systemDelta('role', messages.slice(0, 39), true, binding)
+  assert.deepEqual(systemDelta('role', [messages[39]!], true, { ...binding, sentSnapshotHashes: missing.nextSnapshotHashes }).snapshots, ['39'])
 })
 
 test('standalone namespaces and explicit tool lists stop before subsequent role prose', () => {
@@ -277,13 +277,13 @@ test('issue #261: non-system messages and empty system text never leak into the 
 
 test('issue #261: systemDelta uses the merged system when the host passes no system slot', () => {
   const messages = [sys('main prompt'), sys('patch text')]
-  const delta = systemDelta(undefined, messages, false, false)
+  const delta = systemDelta(undefined, messages, false)
   assert.match(delta.system, /main prompt/)
   assert.match(delta.system, /patch text/)
 })
 
 test('issue #261: an explicit system slot still wins over the message history', () => {
   const messages = [sys('history prompt')]
-  const delta = systemDelta('explicit prompt', messages, false, false)
+  const delta = systemDelta('explicit prompt', messages, false)
   assert.equal(delta.system, 'explicit prompt')
 })

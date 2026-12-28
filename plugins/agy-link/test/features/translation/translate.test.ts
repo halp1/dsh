@@ -359,7 +359,7 @@ test('translateTurn appends a durable record anchored at the final message', asy
   assert.equal(rec.messageId, 'm-1-3')
   assert.equal(rec.model, 'gemini-3.8-flash')
   assert.equal(rec.effort, 'low')
-  assert.equal(rec.provider, 'antigravity')
+  assert.equal(rec.provider, 'antigravity-cli')
   assert.equal(rec.text, '人话版')
 })
 

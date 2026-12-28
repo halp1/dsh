@@ -150,7 +150,6 @@ export function presenceDirOf(accountDir: string): string {
 export interface MaintenanceDeps {
   /** Read lazily: accounts are added and removed while DSH runs. */
   accounts: () => readonly ManagedAccount[]
-  sweepStaging: () => number
   sweepLogs: () => number
   syncEcosystem?: () => void | Promise<unknown>
   log: (msg: string) => void
@@ -178,12 +177,7 @@ function collectMaintenanceSteps(
       // ignore
     }
   }
-  let staging = 0
-  try {
-    staging = deps.sweepStaging()
-  } catch {
-    // ignore
-  }
+  const staging = 0
   let logs = 0
   try {
     logs = deps.sweepLogs()

@@ -465,7 +465,6 @@ test('runAcpAttempt streams happy path, falls back cleanly on pre-stream failure
 
   const slot = (): AttemptSlot => ({
     releaseOnce: () => { released++ },
-    armHandoff: () => null,
   })
 
   const cfg = { ...defaultConfig(), transport: 'acp' as const, permissionMode: 'auto' as const }
@@ -687,7 +686,6 @@ test('runAcpAttempt closes ephemeral isAux sessions without persisting binding',
   }
   const slot: AttemptSlot = {
     releaseOnce: () => {},
-    armHandoff: () => null,
   }
   const pool = new AcpSessionPool({
     bin: () => bin,
@@ -927,7 +925,7 @@ rl.on('line', (line) => {
     const prevLog = process.env.MOCK_CANCEL_LOG
     const prevMode = process.env.MOCK_ACP_MODE
     process.env.MOCK_CANCEL_LOG = logFile
-    const makeSlot = (): AttemptSlot => ({ releaseOnce: () => undefined, armHandoff: () => null })
+    const makeSlot = (): AttemptSlot => ({ releaseOnce: () => undefined })
     try {
       process.env.MOCK_ACP_MODE = 'cancel'
       const cancelInput = baseInput('s-cancel')

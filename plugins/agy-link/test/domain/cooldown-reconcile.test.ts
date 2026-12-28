@@ -18,7 +18,7 @@ test('updateAccountQuotas clears stale cooldown when fresh 100% quota arrives (s
   const dir = mkdtempSync(join(tmpdir(), 'agy-cd-reconcile-'))
   try {
     const pool = new AccountPoolManager(dir)
-    const acc = pool.createAccountSlot('jack')
+    const acc = pool.getAccount('acc_primary')!
     const now = Date.now()
     const reset5h = new Date(now + 4 * 3_600_000 + 16 * 60_000).toISOString()
     const reset7d = new Date(now + 7 * 86_400_000 - 44 * 60_000).toISOString()
@@ -65,7 +65,7 @@ test('updateAccountQuotas clears cooldown immediately on window rollover even if
   const dir = mkdtempSync(join(tmpdir(), 'agy-cd-rollover-'))
   try {
     const pool = new AccountPoolManager(dir)
-    const acc = pool.createAccountSlot('rollover')
+    const acc = pool.getAccount('acc_primary')!
     const now = Date.now()
     const oldReset5h = new Date(now + 30 * 60_000).toISOString()
     const newReset5h = new Date(now + 5 * 3_600_000).toISOString()
@@ -179,7 +179,7 @@ test('shared Argon peer cooldown is cleared by both 100% google quota refresh an
   const dir = mkdtempSync(join(tmpdir(), 'agy-shared-cd-clear-'))
   try {
     const pool = new AccountPoolManager(dir)
-    const acc = pool.createAccountSlot('SharedArgon')
+    const acc = pool.getAccount('acc_primary')!
     const now = Date.now()
     const reset5h = new Date(now + 4 * 3_600_000).toISOString()
     const reset7d = new Date(now + 6 * 86_400_000).toISOString()
@@ -212,7 +212,7 @@ test('modelCooldowns are reconciled when fresh model-level quota recovers to 100
   const dir = mkdtempSync(join(tmpdir(), 'agy-model-cd-reconcile-'))
   try {
     const pool = new AccountPoolManager(dir)
-    const acc = pool.createAccountSlot('Img')
+    const acc = pool.getAccount('acc_primary')!
     const now = Date.now()
     const imgModel = 'gemini-3.1-flash-image'
 
@@ -242,7 +242,7 @@ test('WarmupService clears family and model cooldown when a probe succeeds', asy
   const dir = mkdtempSync(join(tmpdir(), 'agy-warmup-clear-cd-'))
   try {
     const pool = new AccountPoolManager(join(dir, 'pool'))
-    const acc = pool.createAccountSlot('WarmupAcc')
+    const acc = pool.getAccount('acc_primary')!
     const now = Date.now()
     pool.updateAccountQuotas(acc.id, {
       google: {

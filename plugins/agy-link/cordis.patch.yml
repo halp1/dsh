@@ -7,9 +7,9 @@
       config:
         enabled: !!js "process.env.DSH_AGY_ENABLED ?? 'true'"
         agyBin: !!js "process.env.DSH_AGY_BIN ?? ''"
-        # permissionMode: skip | plan | accept-edits  (skip passes
-        # --dangerously-skip-permissions; see README security notes)
-        permissionMode: !!js "process.env.DSH_AGY_MODE ?? 'skip'"
+        # permissionMode: skip | auto | plan | accept-edits. accept-edits asks DSH
+        # before running commands, skip passes --dangerously-skip-permissions.
+        permissionMode: !!js "process.env.DSH_AGY_MODE ?? 'accept-edits'"
         workspaceRoot: !!js "process.env.DSH_AGY_WORKSPACE_ROOT ?? ''"
         defaultModel: !!js "process.env.DSH_AGY_DEFAULT_MODEL ?? ''"
         defaultEffort: !!js "process.env.DSH_AGY_DEFAULT_EFFORT ?? ''"

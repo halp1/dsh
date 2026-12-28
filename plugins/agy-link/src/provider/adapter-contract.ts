@@ -44,13 +44,6 @@ export interface AgyAdapterDeps {
   refreshQuota?: () => Promise<void>
   /** Refresh ONLY one account's quota (throttled by the host). */
   onAccountUsed?: (accountId: string, family: ModelFamily) => void
-  /**
-   * Bring an isolated account's own OAuth token into agy's safety window before
-   * spawning (host-injected; it needs the credential store). Without this a
-   * stale token makes agy fall back to the machine-wide keyring and silently
-   * run as another account.
-   */
-  ensureFreshToken?: (account: ManagedAccount) => Promise<boolean>
   /** Recordings shared with the agy_tool mirror (native tool-card mirroring). */
   runs: RunRegistry
   /**
@@ -132,12 +125,6 @@ export interface AgyAdapterDeps {
    * brain-poll channel does not wake the model a second time.
    */
   noteAcpReport?: (sessionKey: string, text: string, seq: number) => void
-  /**
-   * Rewrite the machine-wide Windows credential slot with one account's
-   * credential. Used by gate 2 after agy reports a different identity than the
-   * account we dispatched.
-   */
-  reinstallCredentialSlot?: (account: ManagedAccount) => boolean
   /** True when the session's `agent.inbox.nextStep` holds a human steer waiting to run. */
   hasPendingHumanSteer?: (sessionKey: string) => boolean
   /** Subscribe to newly arrived human `next-step` steer messages for a session. */

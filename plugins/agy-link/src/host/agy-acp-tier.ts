@@ -13,7 +13,6 @@ import { spawnAcpChild } from '../features/acp/spawn.ts'
 import { consoleOutputEncoding, makeLineDecoder } from '../runtime/agy/console.ts'
 import { withAgyQuietEnv } from '../runtime/agy/env.ts'
 import { killTree } from '../runtime/agy/process.ts'
-import { preemptAgyAutoUpdate } from './auto-updater.ts'
 import { runWithCliSlotGate } from './cli-slot-gate.ts'
 
 export interface ReadAgyAcpPlanTierOptions {
@@ -54,7 +53,6 @@ export async function readAgyAcpPlanTier(opts: ReadAgyAcpPlanTierOptions): Promi
   const cwd = tmpdir()
   const env = withAgyQuietEnv(opts.env)
   const isNode = /\.(?:m?js|cjs)$/i.test(opts.bin)
-  if (opts.preemptAutoUpdate !== false && !isNode) preemptAgyAutoUpdate(env)
 
   let child: ChildProcess
   try {
@@ -184,31 +182,20 @@ export interface ProbeCliPlanTierDeps {
   env: NodeJS.ProcessEnv
   preemptAutoUpdate: boolean
   skipUntil: Map<string, number>
-  cliSlotHoldsAccount: (account: ManagedAccount) => Promise<boolean>
-  prepareCliToken: (account: ManagedAccount, withSlotSync?: boolean) => Promise<boolean>
-  poolDir?: string
   readTier?: typeof readAgyAcpPlanTier
   onUnsupported?: () => void
   /** Called ONLY when an actual ACP probe ran and returned `null` (never on gate skips / lock contention / missing binary). */
   onProbeFailed?: () => void
 }
 
-/**
- * Run `readAgyAcpPlanTier` with the exact same SSH-isolation vs Windows
- * credential-slot lock gating and per-account timeout cooldown as `/usage`.
- */
+/** Run `readAgyAcpPlanTier` behind the same timeout cooldown as `/usage`. */
 export async function probeCliPlanTierWithGate(deps: ProbeCliPlanTierDeps): Promise<AccountPlanTier | null> {
   const reader = deps.readTier ?? readAgyAcpPlanTier
   let attempted = false
   const tier = await runWithCliSlotGate({
     account: deps.account,
     bin: deps.bin,
-    agyVersion: deps.agyVersion,
-    holder: 'acp-tier-probe',
     skipUntil: deps.skipUntil,
-    poolDir: deps.poolDir,
-    cliSlotHoldsAccount: deps.cliSlotHoldsAccount,
-    prepareCliToken: deps.prepareCliToken,
     run: () => {
       attempted = true
       return reader({

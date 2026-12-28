@@ -463,13 +463,12 @@ export async function settleDispatchedAcpAttempt(opts: {
   input: AttemptInput
   recorder: ReturnType<typeof createAttemptRecorder>
   slot: AttemptSlot
-  handoff: { onFirstEvent(): void } | null | undefined
   proc: AcpProcess
   sid: string
   started: 'stream' | 'done' | 'timeout'
   promptPromise: Promise<AcpPromptOutcome>
 }): Promise<RunRecording | null> {
-  const { pool, deps, input, recorder, slot, handoff, proc, sid, started, promptPromise } = opts
+  const { pool, deps, input, recorder, slot, proc, sid, started, promptPromise } = opts
   const { sessionKey } = input
   if (started === 'done') {
     const result = await promptPromise
@@ -486,13 +485,11 @@ export async function settleDispatchedAcpAttempt(opts: {
       // same account. releaseOnce() in the caller is the single release point.
       return null
     }
-    handoff?.onFirstEvent()
     retirePoisonedProc(pool, proc, sid, result)
     await finishAcpAttempt({ pool, deps, input, recorder, slot, proc, sid, result })
     return recorder.rec
   }
 
-  handoff?.onFirstEvent()
   void promptPromise
     .then((result) => {
       retirePoisonedProc(pool, proc, sid, result)

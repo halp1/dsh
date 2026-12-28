@@ -6,7 +6,6 @@ import { optionalService } from './optional-service.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type { PluginConfig } from '../common/types.ts'
 import type { RunRecording } from './recording.ts'
-import { isolatedHomeEnv } from './runner.ts'
 import {
   hooksRegistryTargets,
   pruneHooksRegistryTargets,
@@ -21,7 +20,6 @@ export interface MountAskBridgeDeps {
   bridgeScript: string
   askState: AskHooksRegistryState
   getConfig: () => PluginConfig
-  accountDirs: () => readonly string[]
   resolveAgent: (sessionId: string) => unknown | Promise<unknown>
   activeRun: (sessionId: string) => RunRecording | undefined
   log: (msg: string) => void
@@ -64,7 +62,7 @@ export function mountAskQuestionBridge(ctx: Context, deps: MountAskBridgeDeps): 
   let starting = false
 
   const targetsFor = (cfg: PluginConfig): string[] =>
-    hooksRegistryTargets(cfg, deps.accountDirs(), isolatedHomeEnv)
+    hooksRegistryTargets(cfg)
 
   const noteInteractiveWait = (sessionId: string, active: boolean): void => {
     resolveSessionRun(deps.activeRun, sessionId)?.setInteractiveWait?.(active)
