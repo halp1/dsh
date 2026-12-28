@@ -18,7 +18,6 @@ const testUtils = nodeRequire('react-dom/test-utils') as any;
 
 import { activeBodyObserverCountForTest, observeBodyMutations } from '../../src/client/dom-observer.ts';
 import { installAgentEmbedRenderer } from '../../src/client/embed.ts';
-import { installSettingsNavIcon } from '../../src/client/icons.ts';
 import { installAutoExpandReasoning, disposeAutoExpandReasoning } from '../../src/client/reasoning.ts';
 import { installMermaidRendering, disposeMermaidRendering } from '../../src/client/mermaid.ts';
 import { installDecisionChips } from '../../src/client/decisions.ts';
@@ -243,56 +242,6 @@ test('perf P0-3: scroll-guard only toggles html.agy-scrolling when an overlay or
 	assert.equal(document.documentElement.classList.contains('agy-scrolling'), true, 'overlay scrolling pauses animations via html.agy-scrolling');
 	await wait(180);
 	assert.equal(document.documentElement.classList.contains('agy-scrolling'), false, 'scroll settle removes html.agy-scrolling');
-});
-
-test('perf P0-4: installSettingsNavIcon ignores conversation scroll mutations and defers during active scroll', async () => {
-	const scroller = document.createElement('div');
-	scroller.setAttribute('data-conversation-scroll', '');
-	document.body.appendChild(scroller);
-
-	const dialog = document.createElement('div');
-	dialog.setAttribute('role', 'dialog');
-	const nav = document.createElement('nav');
-	const firstTab = document.createElement('a');
-	firstTab.setAttribute('role', 'tab');
-	firstTab.textContent = 'Antigravity';
-	nav.appendChild(firstTab);
-	dialog.appendChild(nav);
-	document.body.appendChild(dialog);
-
-	let navQueries = 0;
-	const origQsa = document.querySelectorAll.bind(document);
-	document.querySelectorAll = ((sel: string) => {
-		if (sel.includes('aside')) navQueries++;
-		return origQsa(sel);
-	}) as typeof document.querySelectorAll;
-
-	const dispose = installSettingsNavIcon({}, () => 'Antigravity');
-	disposers.push(dispose);
-	assert.equal(firstTab.hasAttribute('data-dsh-agy-nav-icon'), true);
-	navQueries = 0;
-
-	// 1. Virtualizer mutations inside [data-conversation-scroll] must trigger 0 nav sweeps.
-	const msg = document.createElement('p');
-	msg.textContent = 'History message row';
-	scroller.appendChild(msg);
-	await wait(190);
-	assert.equal(navQueries, 0, 'conversation scroll mutations must never scan nav rows');
-
-	// 2. Nav mutations while scrolling defer until idle.
-	setScrollActiveForTest(true);
-	const secondTab = document.createElement('a');
-	secondTab.setAttribute('role', 'tab');
-	secondTab.textContent = 'Antigravity';
-	nav.appendChild(secondTab);
-	await wait(190);
-	assert.equal(navQueries, 0, 'active scroll must defer nav sync');
-	assert.equal(secondTab.hasAttribute('data-dsh-agy-nav-icon'), false);
-
-	setScrollActiveForTest(false);
-	settleScrollForTest();
-	await wait(190);
-	assert.equal(secondTab.hasAttribute('data-dsh-agy-nav-icon'), true, 'nav row is marked after scroll settles + debounce');
 });
 
 test('perf P1-1: all 6 DOM scanners share one body observer and gate callbacks when interaction-locked', async () => {

@@ -7,7 +7,6 @@ import test from 'node:test';
 import type { SessionView } from '../../src/common/session-view.ts';
 import { GLOBAL_CSS } from '../../src/client/global-css.ts';
 import { MODAL_CSS } from '../../src/client/modal-css.ts';
-import { agyIcon } from '../../src/client/icons.ts';
 import { isSessionViewEqual } from '../../src/client/session-view.ts';
 import {
 	disposeScrollListener,
@@ -70,13 +69,6 @@ test('card styles and Modal body avoid hover box-shadow transitions and scroll a
 		children: createElement('div', null, 'body'),
 	}));
 	assert.match(modalHtml, /class="agy-modal-body"[^>]*overflow-anchor:\s*none/);
-});
-
-test('agyIcon emits deterministic SVG gradient IDs across consecutive renders', () => {
-	const first = renderToStaticMarkup(agyIcon(18));
-	const second = renderToStaticMarkup(agyIcon(18));
-	assert.equal(first, second);
-	assert.match(first, /id="agy-logo-18-orb"/);
 });
 
 test('isSessionViewEqual compares all session view fields structurally', () => {

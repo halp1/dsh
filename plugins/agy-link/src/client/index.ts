@@ -22,7 +22,7 @@ import { installBtwUi } from './btw.ts';
 import { installAgySlashUi } from './slash-commands.ts';
 import { installCompactionCard } from './compaction.ts';
 import { ensureScrollListener, disposeScrollListener, setOverlaySuspended } from './scroll-guard.ts';
-import { installSettingsNavIcon } from './icons.ts';
+import { agyIcon } from './icons.ts';
 import { disposeStatusPolling, ensureStatusPolling } from './status.ts';
 import { h } from './react.ts';
 import { injectGlobalStyles } from './styles.ts';
@@ -150,6 +150,11 @@ export function apply(ctx: ClientContext): void {
 		);
 		return dispose;
 	});
+	// The shell pairs an icon with its section by id.
+	ctx.slots.inject('settings.section.icon', () => ctx.slots.register(
+		{ name: 'settings.section.icon', id: 'agy-link' },
+		(props?: unknown) => agyIcon((props as { size: number }).size),
+	));
 
 	// Plugins page (sidebar → 插件 → dsh-agy-link): the bundle's detail panel.
 	// Directly reuses the identical Antigravity management console (AgySettingsSection),
@@ -283,7 +288,4 @@ export function apply(ctx: ClientContext): void {
 
 	// Native DSH right-sidebar media previewers (video, audio, TIFF/HEIC).
 	ctx.effect(() => installSidebarMediaPreviews(ctx as never), 'agy-link: sidebar media previews');
-
-	// Custom Antigravity brand icon inside Settings dialog nav list
-	ctx.effect(() => installSettingsNavIcon(ctx, () => locale.bind(NS)('section.label')));
 }
