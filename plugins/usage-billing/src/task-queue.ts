@@ -7,6 +7,7 @@
  * from submitting the same task. Prompts are persisted with mode 0600.
  */
 
+import type { ModelCatalog } from '@deepseek-ai/dsh-api-settings-controller/types'
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile } from 'node:fs/promises'
 import { dirname, isAbsolute } from 'node:path'
@@ -44,7 +45,9 @@ interface QueueDocument {
   readonly tasks: readonly StoredTask[]
 }
 
-export type TaskQueueController = Pick<SessionController, 'create' | 'selectModel' | 'prompt' | 'follow' | 'modelCatalog'>
+export type TaskQueueController = Pick<SessionController, 'create' | 'selectModel' | 'prompt' | 'follow'> & {
+  modelCatalog(): Promise<ModelCatalog>
+}
 type ControllerFace = TaskQueueController
 
 export interface TaskQueueEngineOptions {

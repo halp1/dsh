@@ -11,6 +11,7 @@
  * 插件主动注入装饰视觉、消费费用数据——billing 不反向依赖任何主题包。
  */
 
+import type {} from '@deepseek-ai/dsh-llm/remote'
 import type { Context } from '@deepseek-ai/cordis'
 import { SessionId } from '@deepseek-ai/dsh-session/types'
 // Type-only: pulls the ui-sidebar SlotMap merge (the sidebar.footer.action entry).

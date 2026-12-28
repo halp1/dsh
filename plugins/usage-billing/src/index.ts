@@ -407,19 +407,33 @@ export function readRegisteredProviderIds(
  * @param ctx - host context carrying the optional workspace registry.
  * @returns 标题解析函数；registry 不可用时 undefined。
  */
+interface WorkspaceRegistryFace {
+  list?: () => readonly { path?: string; defaultEnvironmentId?: string; title: string }[]
+  /** DSH 0.4+: a workspace owns an environment instead of naming one directory. */
+  environments?: { mainDirectory(id: string): string }
+}
+
+/** Every registered workspace with the directory it starts in. */
+function workspaceRows(registry: WorkspaceRegistryFace): { path: string; title: string }[] {
+  return (registry.list?.() ?? []).flatMap(({ path, defaultEnvironmentId, title }) => {
+    const directory = path ?? (defaultEnvironmentId === undefined ? undefined : registry.environments?.mainDirectory(defaultEnvironmentId))
+    return directory === undefined || directory === '' ? [] : [{ path: directory, title }]
+  })
+}
+
 function buildWorkspaceTitleResolver(ctx: Context): ((cwd: string) => string | undefined) | undefined {
-  let registry: { list?: () => readonly { path: string; title: string }[] } | undefined
+  let registry: WorkspaceRegistryFace | undefined
   try {
-    registry = ctx.get('workspaceRegistry') as { list?: () => readonly { path: string; title: string }[] } | undefined
+    registry = ctx.get('workspaceRegistry') as WorkspaceRegistryFace | undefined
   } catch {
     return undefined
   }
   if (registry === undefined || typeof registry.list !== 'function') return undefined
-  const reg = registry as { list: () => readonly { path: string; title: string }[] }
+  const reg = registry
   return (cwd) => {
     if (cwd === '') return undefined
     try {
-      const records = reg.list() ?? []
+      const records = workspaceRows(reg)
       // 精确 path 匹配优先（会话 cwd 即工作区登记目录）。
       const exact = records.find(record => record.path === cwd)
       if (exact !== undefined) return exact.title
@@ -449,21 +463,37 @@ function buildWorkspaceTitleResolver(ctx: Context): ((cwd: string) => string | u
  * @returns 标题解析函数；服务不可用时 undefined。
  */
 function buildSessionTitleResolver(ctx: Context): ((header: SessionHeader) => string | undefined) | undefined {
+  // DSH 0.3+ reads cached projections through the registry, across format generations.
+  interface ProjectionsFace {
+    getProjectionsFromCache?: (header: SessionHeader, keys: readonly string[], options: { acceptLowerFormatVersion: boolean }) => { values?: Record<string, unknown> } | undefined
+  }
   interface ProjectionCacheFace {
     cachedSnapshot?: (header: SessionHeader, keys?: readonly string[]) => { values?: Record<string, unknown> } | undefined
     cachedPredecessorTitle?: (header: SessionHeader) => { values?: Record<string, unknown> } | undefined
   }
   let cache: ProjectionCacheFace | undefined
+  let projections: ProjectionsFace | undefined
   try {
+    projections = ctx.get('sessionProjections') as unknown as ProjectionsFace | undefined
     cache = ctx.get('sessionProjectionCache') as ProjectionCacheFace | undefined
   } catch {
     return undefined
   }
-  if (cache === undefined) return undefined
   const titleOf = (values: Record<string, unknown> | undefined): string | undefined => {
     const title = values?.title
     return typeof title === 'string' && title !== '' ? title : undefined
   }
+  if (typeof projections?.getProjectionsFromCache === 'function') {
+    const reader = projections
+    return (header) => {
+      try {
+        return titleOf(reader.getProjectionsFromCache?.(header, ['title'], { acceptLowerFormatVersion: true })?.values)
+      } catch {
+        return undefined
+      }
+    }
+  }
+  if (cache === undefined) return undefined
   const cachedSnapshot = cache.cachedSnapshot
   const cachedPredecessorTitle = cache.cachedPredecessorTitle
   if (typeof cachedSnapshot !== 'function' && typeof cachedPredecessorTitle !== 'function') return undefined
@@ -879,18 +909,25 @@ export function apply(ctx: Context, config: UsageBillingConfig = {}): void {
     filePath: config.taskQueuePath ?? join(dshHome, '.dsh-usage-task-queue.json'),
     getController: () => {
       try {
-        return ctx.get('sessionController') as TaskQueueController | undefined
+        const controller = ctx.get('sessionController') as unknown as TaskQueueController | undefined
+        // DSH 0.3 moved the model catalog to its own service.
+        const models = ctx.get('modelController') as unknown as { catalog: TaskQueueController['modelCatalog'] } | undefined
+        if (controller === undefined || models === undefined) return controller
+        return {
+          create: request => controller.create(request),
+          selectModel: request => controller.selectModel(request),
+          prompt: (request, signal) => controller.prompt(request, signal),
+          follow: (request, signal) => controller.follow(request, signal),
+          modelCatalog: () => models.catalog(),
+        }
       } catch {
         return undefined
       }
     },
     getWorkspaces: () => {
       try {
-        const registry = ctx.get('workspaceRegistry') as {
-          list?: () => readonly { path: string; title: string }[]
-        } | undefined
-        return (registry?.list?.() ?? [])
-          .filter(workspace => typeof workspace.path === 'string' && workspace.path !== '')
+        const registry = ctx.get('workspaceRegistry') as WorkspaceRegistryFace | undefined
+        return registry === undefined ? [] : workspaceRows(registry)
           .map(workspace => ({ path: workspace.path, title: workspace.title || workspace.path }))
       } catch {
         return []

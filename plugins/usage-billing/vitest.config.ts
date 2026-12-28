@@ -1,6 +1,11 @@
 import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
+  resolve: {
+    dedupe: ['react', 'react-dom'],
+    // The package roots are empty Host entries in Node since DSH 0.3. The browser loads /client.
+    alias: [{ find: /^(@deepseek-ai\/dsh-client-ui-(?:primitives|slots))$/, replacement: '$1/src/client/index.ts' }],
+  },
   test: {
     // 宿主 npm 包（ui-primitives 等）的 lib 产物内部 import 了 .module.css；
     // 这些包默认被 node 原生加载器外置处理，遇到 CSS 文件会以

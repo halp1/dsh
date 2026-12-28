@@ -11,6 +11,7 @@
  * 走 unconfigured 路径）；webserver 与被测插件均为真实组装。
  */
 
+import { admitAll } from './admit-all.ts'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -267,6 +268,7 @@ async function loadCompositionWith(options: {
   context = new Context()
   context.baseUrl = pathToFileURL(root).href + '/'
   await context.plugin(Loader)
+  await context.plugin(admitAll)
   context.loader.builtins.include = Include
   const modules = new Map<string, unknown>([
     ['@deepseek-ai/dsh-host-webserver', HttpServer],

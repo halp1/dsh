@@ -9,6 +9,7 @@
  * 路由（notify-claim / usage-tool / pricing-refresh）。
  */
 
+import { admitAll } from './admit-all.ts'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -97,6 +98,7 @@ async function startHost(): Promise<void> {
   ctx = new Context()
   ctx.baseUrl = pathToFileURL(root).href + '/'
   await ctx.plugin(Loader)
+  await ctx.plugin(admitAll)
   ctx.loader.builtins.include = Include
   const modules = new Map<string, unknown>([
     ['@deepseek-ai/dsh-host-webserver', HttpServer],
