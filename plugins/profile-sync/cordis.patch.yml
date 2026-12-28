@@ -8,6 +8,7 @@
           - dsh-plugin-subscriptions
           - dsh-cursor-integration
           - dsh-bundle-antigravity-acp
+          - dsh-agy-link
           - '@opencode2dsh/dsh-plugin'
           - dsh-plugin-auto-limit
           - dsh-plugin-lid-pause
