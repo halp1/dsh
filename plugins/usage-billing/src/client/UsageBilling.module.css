@@ -393,10 +393,12 @@ body {
 /* ── Dashboard modal ────────────────────────────────────────────────── */
 
 /* 实底弹窗：强描边 + --ds-shadow-2，向设计「modal」的干净浅底卡片看齐（radius-16）。 */
-.dashboardModal {
+/* Two classes so these outrank the host Modal's .dialog rule whatever order the stylesheets load in. */
+.dashboardModal:global(.dsh-billing-modal) {
   width: min(760px, calc(100vw - 48px));
   /* 固定高度（不是 max-height）：切 Tab 时弹窗大小不变，避免高度随内容跳动。 */
   height: min(760px, 88vh);
+  padding: 0;
   border: 1px solid var(--ds-border-strong);
   border-radius: var(--ds-r-3);
   background: var(--dsb-2);
