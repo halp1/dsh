@@ -9,8 +9,8 @@
  * locally arbitrated keydowns through `observeFixedInput`, the same route the
  * built-in font-size keys use.
  *
- * Navigation goes through `ctx.uiWorkspace`, the sidebar's own open actions,
- * so selection, reveal, and blank-session reuse behave exactly as a click.
+ * Navigation goes through `ctx.uiWorkspace` for selection and blank-session
+ * reuse. Sidebar reveal follows after the new selection renders.
  * @module
  */
 import type { Context } from '@deepseek-ai/cordis'
@@ -18,6 +18,7 @@ import type { SessionsLike, ShortcutsLike, SlotsLike, UiWorkspaceLike, Workspace
 import { mainSessionId } from './host.ts'
 import { isDisabled } from './content-search.ts'
 import { createRecent, type RecentStorage } from './recent.ts'
+import { createSidebarReveal } from './sidebar.ts'
 import { createSwitcherStore, type SwitcherStore } from './state.ts'
 import { injectStyles } from './styles.ts'
 import { MODAL_ID, QuickSwitcher, type SwitcherDeps } from './switcher.tsx'
@@ -58,8 +59,14 @@ export function apply(ctx: Context): void {
   const { shortcuts, slots, sessions, workspaces, uiWorkspace } = ctx as unknown as Services
   const store: SwitcherStore = createSwitcherStore()
   const recent = createRecent(localStorageOrUndefined())
+  const sidebar = createSidebarReveal(document)
+  let navigation = 0
 
   ctx.effect(() => injectStyles(document), 'quickswitcher: styles')
+  ctx.effect(() => () => {
+    navigation++
+    sidebar.cancel()
+  }, 'quickswitcher: sidebar reveal')
 
   const binding = { code: TRIGGER_CODE, modifiers: ['primary'] } as const
   ctx.effect(() => shortcuts.registerFixed({
@@ -111,11 +118,26 @@ export function apply(ctx: Context): void {
       if (!result.ok && isDisabled(result.error.message)) searchDisabled = true
       return result
     },
-    openSession: (sessionId) => { uiWorkspace.openSession(sessionId) },
-    // The sidebar's workspace pick: open the workspace's New Session (reusing
-    // its blank, keeping any unsent draft). uiWorkspace reports failures
-    // through its own notice.
-    openWorkspace: (workspaceId) => { uiWorkspace.startSession(workspaceId, { clearPreviousDraft: false }) },
+    openSession: (sessionId) => {
+      const request = ++navigation
+      sidebar.cancel()
+      uiWorkspace.openSession(sessionId)
+      sidebar.reveal({ kind: 'session', id: sessionId }, workspaces.list.getSnapshot(),
+        () => request === navigation && mainSessionId(sessions.list.getSnapshot()) === sessionId)
+    },
+    openWorkspace: (workspaceId) => {
+      const request = ++navigation
+      sidebar.cancel()
+      let sessionId: string | undefined
+      void uiWorkspace.openWorkspace(workspaceId, id => { sessionId = id }).then(() => {
+        if (sessionId === undefined || request !== navigation) return
+        sidebar.reveal({ kind: 'workspace', id: workspaceId, sessionId }, workspaces.list.getSnapshot(),
+          () => request === navigation && mainSessionId(sessions.list.getSnapshot()) === sessionId)
+      }).catch(error => {
+        // The host already presents the navigation failure in its workspace notice.
+        console.warn('[quickswitcher] could not open workspace:', error)
+      })
+    },
   }
 
   slots.inject('shell.overlay', () => slots.register({

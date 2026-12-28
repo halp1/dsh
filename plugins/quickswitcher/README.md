@@ -33,7 +33,9 @@ DeepSeek Harness Web GUI to jump to a session or workspace.
 
 Matching workspaces list first. Choosing one opens a New Session in it, the
 same as picking the workspace from the sidebar's add menu: its blank session
-is reused, with any unsent draft kept.
+is reused, with any unsent draft kept. When the sidebar is open, the switcher
+scrolls to the chat or workspace you picked. It opens folded groups and shows
+more chats as needed to reach the target.
 
 ## Install
 
@@ -62,8 +64,8 @@ empty row that makes the host serve the client bundle.
   Subagent rows, blank placeholders, archived sessions, and the open session
   are left out. Content search calls `ctx.sessions.search` 250 ms after you
   stop typing and aborts superseded requests.
-- **Navigation.** `ctx.uiWorkspace.openSession` and `startSession`, the
-  sidebar's own actions.
+- **Navigation.** `ctx.uiWorkspace.openSession` and `openWorkspace` select
+  the destination before the switcher reveals its sidebar row.
 - **Recency.** Every session that becomes the main view is recorded in
   `localStorage` under `dsh.quickswitcher.recent`, per device, capped at 50.
 
