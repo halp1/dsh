@@ -113,7 +113,7 @@ Look for a line starting with `dsh web: http://127.0.0.1:3080/`. If the browser 
 2. Send a message to a model.
 3. Use an MCP tool.
 4. Click a DSH card in Open Island and check that it opens the right chat.
-5. Try remote sign-in at <https://dsh.haelp.dev> while you're still at the Mac.
+5. Try remote sign-in while you're still at the Mac.
 6. After your next reboot, check that DSH started by itself.
 
 ## 8. Rebuild Open Island
