@@ -25,9 +25,10 @@
   "devDependencies": {
     "@deepseek-ai/cordis": "catalog:",
     "@deepseek-ai/dsh-commands": "catalog:dsh",
+    "@deepseek-ai/dsh-error": "catalog:dsh",
     "@deepseek-ai/dsh-llm": "catalog:dsh",
-    "@deepseek-ai/dsh-session": "catalog:dsh",
-    "@deepseek-ai/dsh-scope": "catalog:dsh"
+    "@deepseek-ai/dsh-scope": "catalog:dsh",
+    "@deepseek-ai/dsh-session": "catalog:dsh"
   },
   "keywords": ["dsh-plugin", "deepseek-harness", "ask", "command"]
 }

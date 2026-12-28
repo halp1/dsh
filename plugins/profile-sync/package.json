@@ -26,7 +26,8 @@
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "catalog:",
-    "@deepseek-ai/dsh-atomic-write": "catalog:dsh"
+    "@deepseek-ai/dsh-atomic-write": "catalog:dsh",
+    "@deepseek-ai/dsh-error": "catalog:dsh"
   },
   "keywords": ["dsh-plugin", "deepseek-harness", "profile", "sync"]
 }
