@@ -175,7 +175,7 @@ export function installReviewer(ctx, rawConfig = {}, options = {}) {
       turnEpochs.set(session, (turnEpochs.get(session) ?? 0) + 1)
       versions.set(session, (versions.get(session) ?? 0) + 1)
     } else if (['user/message', 'system/message', 'developer/message', 'sandbox/mode',
-      'approval/policy', 'working-directory/change', 'subagent/descriptor'].includes(event.type) ||
+      'approval/policy', 'working-directory/change', 'workspace-root/change', 'environment/change', 'subagent/descriptor'].includes(event.type) ||
         (event.surfaceOp && event.surfaceOp !== 'append')) {
       versions.set(session, (versions.get(session) ?? 0) + 1)
     }

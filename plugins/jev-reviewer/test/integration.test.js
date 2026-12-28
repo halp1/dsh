@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
-import { SessionStore } from '@deepseek-ai/dsh-session'
+import { Session, SessionStore } from '@deepseek-ai/dsh-session-store'
+import PersistedSessionData from '@deepseek-ai/dsh-session-data-persisted'
 import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 import { SessionQueryEngine } from '@deepseek-ai/dsh-session-query'
 import { ApprovalService, setApprovalPolicy } from '@deepseek-ai/dsh-user-approval'
@@ -9,6 +10,7 @@ import { SandboxPolicyService, setSandboxMode } from '@deepseek-ai/dsh-sandbox-p
 import SystemPromptService from '@deepseek-ai/dsh-system-prompt'
 import { ToolsService } from '@deepseek-ai/dsh-tools'
 import { ToolExecutionPipeline } from '@deepseek-ai/dsh-tools/pipeline'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import { approveEscalation } from '@deepseek-ai/dsh-sandbox'
 import { createUserMessage, HarnessError } from '@deepseek-ai/dsh-llm'
@@ -27,20 +29,24 @@ function deferred() {
 async function harness(t, options = {}) {
   const ctx = new Context()
   t.after(() => ctx.fiber.dispose())
-  await ctx.plugin(SystemPromptService, {})
+  await ctx.plugin(PersistedSessionData)
   await ctx.plugin(SessionStore)
   await ctx.plugin(SessionProjectionRegistry)
+  await ctx.plugin(SystemPromptService, {})
   await ctx.plugin(ApprovalService, { policy: options.policy ?? 'ask' })
   await ctx.plugin(SandboxPolicyService, { mode: options.mode ?? 'read-only', workspaceRoot: '/workspace' })
   await ctx.plugin(SessionQueryEngine)
   await ctx.plugin(ToolsService)
+  await ctx.plugin(NativeToolRegistry)
   let cwd = '/workspace'
   ctx.provide('workingDirectory', { get: () => cwd })
   const sessionOwner = await ctx.inject(['sessions'], () => {})
   const sessions = []
-  function agent(id = `s${sessions.length}`) {
+  async function agent(id = `s${sessions.length}`) {
     const ownerScope = createScope(sessionOwner.ctx, {})
-    const session = ownerScope.ctx.sessions.create(id, { meta: { cwd: '/workspace' } })
+    const session = ctx.sessions.prepare(await ctx.sessionData.create(id, { cwd: '/workspace' }), { mode: 'create' })
+    ownerScope.ctx.effect(() => ctx.sessions.enter(session), 'test session')
+    ctx.sessions.announce(session)
     session.append('turn/start', { turn: 0 })
     session.append('user/message', createUserMessage({
       source: { kind: 'user' }, content: [{ type: 'text', text: 'Update the project and run the relevant tests. Do not publish or delete existing files.' }],
@@ -61,7 +67,7 @@ async function harness(t, options = {}) {
     sessions.push(result)
     return result
   }
-  const owner = agent()
+  const owner = await agent()
   const reviewed = []
   const outcomes = []
   let humans = 0
@@ -113,7 +119,7 @@ async function harness(t, options = {}) {
       return { executed: true, mode: outcome }
     },
   })
-  const pipeline = new ToolExecutionPipeline(ctx)
+  const pipeline = new ToolExecutionPipeline(ctx, { get: (name, who) => ctx.tools.get(name, who), reject: () => undefined })
   async function run(args, who = owner, id = `c${nextId++}`, extra = {}) {
     const input = { name: toolName, arguments: args, agent: who, callId: id,
       signal: extra.signal ?? new AbortController().signal, ...extra }
@@ -257,7 +263,7 @@ test('never policy, unrelated asks, unsupported tools and malformed or unproven 
 
 test('cross-agent call identities and parent-linked executions retain their own arguments', async (t) => {
   const h = await harness(t)
-  const other = h.agent('other')
+  const other = await h.agent('other')
   const first = { command: 'touch first.txt' }
   const second = { command: 'touch second.txt' }
   await Promise.all([h.run(first, h.owner), h.run(second, other)])
