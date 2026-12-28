@@ -10,7 +10,7 @@ import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createGate } from './gate.js';
-import { createInnerAuth } from './inner-auth.js';
+import { createInnerAuth, launchUrl } from './inner-auth.js';
 import { mobileRows } from './mobile.js';
 import { createOidc } from './oidc.js';
 import { createSessionStore } from './sessions.js';
@@ -102,7 +102,7 @@ export function apply(ctx, rawConfig) {
       postLogoutRedirectUri: `${config.publicUrl}/`,
       allowedGroups: config.allowedGroups,
     }),
-    innerAuth: createInnerAuth({ origin: upstream, authenticatedUrl: (base) => ctx.connection.authenticatedUrl(base) }),
+    innerAuth: createInnerAuth({ origin: upstream, authenticatedUrl: (base) => launchUrl(ctx, base) }),
     hostMode: config.hostMode,
     manifestColor: config.manifestColor === false ? undefined : config.manifestColor,
     sessionMaxAgeMs: config.sessionDays * DAY_MS,

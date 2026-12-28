@@ -29,6 +29,20 @@ export function parseDshCookie(setCookies, now = Date.now()) {
 }
 
 /**
+ * The launch URL whose token DSH exchanges for a browser cookie. DSH 0.3 moved
+ * it from the Connection service to the plugins answering `webserver/entry-url`.
+ * @returns {string}
+ */
+export function launchUrl(ctx, base) {
+  if (typeof ctx.connection.authenticatedUrl === 'function') return ctx.connection.authenticatedUrl(base);
+  const entries = [];
+  ctx.emit(ctx.webServer, 'webserver/entry-url', base, entries);
+  const entry = entries.find(({ url }) => new URL(url).origin === new URL(base).origin && new URL(url).searchParams.has('token'));
+  if (entry === undefined) throw new Error('pocketid-remote: DSH published no launch URL');
+  return entry.url;
+}
+
+/**
  * @param {{ origin: () => string, authenticatedUrl: (base: string) => string, fetch?: typeof fetch, now?: () => number }} deps
  */
 export function createInnerAuth({ origin, authenticatedUrl, fetch: fetchImpl = fetch, now = Date.now }) {
