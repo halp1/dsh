@@ -9,6 +9,7 @@ import { NativeRuntime } from './host/runtime.mjs'
 import { MiniWindowController } from './host/controller.mjs'
 import { createRoutes } from './host/routes.mjs'
 import { MiniModels } from './host/models.mjs'
+import { launchUrl } from './host/launch-url.mjs'
 
 export const name = 'mini-window'
 export const inject = ['connection', 'webServer', 'sessions', 'sessionPersistence', 'sessionController', 'workspaceRegistry']
@@ -47,7 +48,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     // Built lib/index.js resolves this to the package's native/main.cjs.
     mainPath: fileURLToPath(new URL('../native/main.cjs', import.meta.url)),
     userDataDir: userDataDirectory(file, profile?.dir),
-    authenticatedUrl: () => connection.authenticatedUrl(`http://127.0.0.1:${server.port}/`),
+    authenticatedUrl: () => launchUrl(ctx, connection, `http://127.0.0.1:${server.port}/`),
   })
   const controller = new MiniWindowController(store, native)
   for (const route of createRoutes(controller, new MiniModels(ctx, controller))) {

@@ -5,7 +5,9 @@ import type { ISessions } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { IWorkspaces } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { UiWorkspace } from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type { ConversationViewsProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type { UseSession, UseSessionStatus } from '@deepseek-ai/dsh-client-ui-session/client'
+import type { UseSession } from '@deepseek-ai/dsh-client-ui-session/client'
+import type { UseSessionStatus } from '@deepseek-ai/dsh-client-ui-session-status/client'
+import type { ModelCatalog } from '@deepseek-ai/dsh-api-settings-controller/types'
 import type { PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots'
 import { HostClient, previewBridge, type NativeBridge } from './host-client.ts'
 import { MiniSessions } from './session-controller.ts'
@@ -56,14 +58,36 @@ function Conversation({ renderFactorySlot, useSession, useSessionStatus, useInpu
     return () => { document.removeEventListener('input', onInput); document.removeEventListener('compositionend', onInput) }
   }, [native])
   const error = session.lastAgentError ?? session.promptError?.error.message ?? session.openError?.message
-  return <>{error && <div className="dshmini-notice" role="alert">{error}</div>}{renderFactorySlot('conversation.content', { variant: 'embedded', phase: session.openState === 'loading' ? 'settling' : 'active', hero: false }, { slots: { views: ChatView } })}</>
+  return <>{error && <div className="dshmini-notice" role="alert">{error}</div>}{renderFactorySlot('conversation.content', { variant: 'embedded', phase: session.openState === 'loading' ? 'settling' : 'active', hero: false, onWorkspaceSelected: () => Promise.resolve() }, { slots: { views: ChatView } })}</>
+}
+type CatalogReply = Promise<{ ok: true; value: ModelCatalog } | { ok: false; error: { message: string } }>
+interface CatalogRemote { session: { modelCatalog?: () => CatalogReply }; models: { catalog(): CatalogReply } }
+
+/**
+ * Run `body` once the host's session status source exists. Before DSH 0.3 it is
+ * a member of `uiSession`. Later it is a service of its own, and reading it
+ * without injecting it throws.
+ */
+function withSessionStatus(ctx: Context, body: (ctx: Context) => void): void {
+  try {
+    if ((ctx.get('uiSession') as unknown as StatusStore).sessionStatus !== undefined) return body(ctx)
+  } catch {
+    // Falls through to the separate service.
+  }
+  ctx.inject(['uiSession:sessionStatus'], body)
 }
 export function apply(ctx: Context) {
   if (typeof document === 'undefined') return
+  withSessionStatus(ctx, install)
+}
+function install(ctx: Context) {
   const slots = ctx.get('slots') as unknown as Registry
   const remote = ctx.get('remote') as ClientRemote
+  let catalog = (): CatalogReply => Promise.resolve({ ok: false, error: { message: 'The model catalog is still loading.' } })
+  ctx.inject(['remote:models'], scope => { catalog = () => (scope.get('remote') as unknown as CatalogRemote).models.catalog() })
   const client = new HostClient(undefined, async () => {
-    const result = await remote.session.modelCatalog()
+    const legacy = (remote as unknown as CatalogRemote).session
+    const result = await (typeof legacy.modelCatalog === 'function' ? legacy.modelCatalog() : catalog())
     if (!result.ok) throw new Error(result.error.message)
     return result.value
   })

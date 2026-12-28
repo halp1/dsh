@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type KeyboardEvent } from 'react'
+import { searchSessions } from './search.ts'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { MiniSessions } from './session-controller.ts'
@@ -61,10 +62,9 @@ export function SessionPicker({ controller, onPick, close }: { controller: MiniS
     setHits([]); setError(null); setHasMore(false)
     if (!query.trim()) { setSearching(false); return () => abort.abort() }
     setSearching(true)
-    const timer = setTimeout(() => { void controller.sessions.search(query.trim(), abort.signal).then(result => {
+    const timer = setTimeout(() => { void searchSessions(controller.sessions, query.trim(), abort.signal).then(result => {
       if (abort.signal.aborted) return
-      if (!result.ok) throw new Error(result.error.message)
-      setHits(result.value.items); setHasMore(result.value.hasMore)
+      setHits(result.items); setHasMore(result.hasMore)
     }).catch(e => { if (!abort.signal.aborted) setError(message(e)) }).finally(() => { if (!abort.signal.aborted) setSearching(false) }) }, 250)
     return () => { clearTimeout(timer); abort.abort() }
   }, [controller, query])

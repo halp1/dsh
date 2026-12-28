@@ -2,7 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { MiniModels } from '../src/host/models.mjs'
 import { Context } from '@deepseek-ai/cordis'
-const { SessionStore } = await import(process.env.DSH_TEST_SESSION_MODULE ?? '@deepseek-ai/dsh-session')
+import { SessionStore } from '@deepseek-ai/dsh-session-store'
+import PersistedSessionData from '@deepseek-ai/dsh-session-data-persisted'
 
 const configured = () => ({ provider: 'antigravity', model: 'runtime-tier-key', reasoningEffort: 'high' })
 const availableCatalog = () => ({
@@ -101,10 +102,16 @@ test('mini default seeds a canonical pending selection before ordinary core crea
 test('mini creation works through the real SessionStore preparation boundary', async () => {
   const f = fixture()
   const ctx = new Context()
-  const fiber = ctx.plugin(SessionStore)
-  await fiber.await()
+  await ctx.plugin(PersistedSessionData)
+  await ctx.plugin(SessionStore)
   try {
     f.services.sessions = ctx.get('sessions')
+    f.services.sessionData = { async create(...args) {
+      const data = await ctx.get('sessionData').create(...args)
+      const record = { header: data.header, events: data.snapshotEvents(), durable: false, closed: false }
+      f.records.set(data.header.id, record)
+      return { async flush() { await data.flush(); record.durable = true }, async close() { await data.close(); record.closed = true } }
+    } }
     const result = await f.models.create({ workspaceId: 'workspace-1' })
     const record = f.records.get(result.sessionId)
     assert.deepEqual(record.pendingSelection, configured())
@@ -112,8 +119,21 @@ test('mini creation works through the real SessionStore preparation boundary', a
     assert.equal(f.services.sessions.get(result.sessionId), undefined)
     assert.ok(record.durable && record.closed)
   } finally {
-    await fiber.dispose()
+    await ctx.fiber.dispose()
   }
+})
+
+test('hosts with environments and a separate model catalog still seed the workspace directory', async () => {
+  const f = fixture()
+  const attach = f.services.workspaceRegistry.get('workspace-1').attachSession
+  f.services.workspaceRegistry = {
+    get: id => ({ id, defaultEnvironmentId: 'environment-1', attachSession: attach }),
+    environments: { mainDirectory: id => id === 'environment-1' ? '/work/environment' : assert.fail('unknown environment') },
+  }
+  f.services.modelController = { catalog: async () => f.catalog }
+  delete f.services.sessionController.modelCatalog
+  const { sessionId } = await f.models.create({ workspaceId: 'workspace-1' })
+  assert.equal(f.records.get(sessionId).header.cwd, '/work/environment')
 })
 
 test('uncategorized mini default seeds a normal session without attaching a workspace', async () => {

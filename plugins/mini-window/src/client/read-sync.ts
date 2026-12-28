@@ -18,6 +18,8 @@ export interface StatusStore {
   sessionStatus: {
     getSnapshot(): ReadonlyMap<string, { completionUnread: boolean }>
     subscribe(listener: () => void): () => void
+    /** DSH 0.3 and later keep read state on the host. */
+    mark?(sessionId: string, unread: boolean): Promise<void>
   }
 }
 interface MutableStatus { completionUnread?: Set<string>; publishStatus?: () => void }
@@ -55,6 +57,7 @@ export function readInMini(unreadSince: ReadonlyMap<string, number>, viewed: Rea
  */
 export function syncReadState(status: StatusStore, viewed: () => Readonly<Record<string, number>> | undefined, subscribeViewed: (listener: () => void) => () => void, updatedAt: (id: string) => number | undefined = () => undefined, now: () => number = Date.now): () => void {
   const unreadSince = new Map<string, number>()
+  const marking = new Set<string>()
   const reconcile = () => {
     let snapshot: ReadonlyMap<string, { completionUnread: boolean }>
     try { snapshot = status.sessionStatus.getSnapshot() } catch { return }
@@ -62,6 +65,14 @@ export function syncReadState(status: StatusStore, viewed: () => Readonly<Record
     for (const [id, value] of snapshot) if (value.completionUnread && !unreadSince.has(id)) unreadSince.set(id, now())
     const clear = readInMini(unreadSince, viewed(), updatedAt)
     if (!clear.length) return
+    if (typeof status.sessionStatus.mark === 'function') {
+      for (const id of clear) {
+        if (marking.has(id)) continue
+        marking.add(id)
+        void status.sessionStatus.mark(id, false).catch(() => {}).finally(() => marking.delete(id))
+      }
+      return
+    }
     const store = status as unknown as MutableStatus
     if (!(store.completionUnread instanceof Set) || typeof store.publishStatus !== 'function') return
     for (const id of clear) { store.completionUnread.delete(id); unreadSince.delete(id) }

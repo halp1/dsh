@@ -59,7 +59,7 @@ export class MiniSessions {
     this.publish({ busy: true, error: null })
     let reference: SessionReference | undefined
     try {
-      reference = this.sessions.retain(id, { source: 'miniChat' })
+      reference = this.sessions.retain(id, { source: 'miniChat', facets: { conversation: true } })
       await reference.ready
       if (this.disposed || generation !== this.generation) { reference.release(); return false }
       const old = this.value.reference

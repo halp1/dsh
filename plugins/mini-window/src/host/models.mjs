@@ -34,7 +34,9 @@ export class MiniModels {
     return service
   }
   async catalog() {
-    const catalog = unwrap(await this.service('sessionController').modelCatalog())
+    // DSH 0.3 moved the catalog out of the session controller.
+    const models = this.ctx.get('modelController')
+    const catalog = unwrap(await (models ? models.catalog() : this.service('sessionController').modelCatalog()))
     if (!validCatalog(catalog)) throw new RequestError(503, 'The model service returned an invalid catalog.')
     return catalog
   }
@@ -60,6 +62,22 @@ export class MiniModels {
     if (!object(created) || !text(created.sessionId)) throw new RequestError(503, 'The session service returned an invalid session.')
     return { sessionId: created.sessionId }
   }
+  /** Write a new Session log holding one event, without publishing the Session. */
+  async store(sessionId, event, meta) {
+    const sessionData = this.ctx.get('sessionData')
+    if (sessionData) {
+      const data = await sessionData.create(sessionId, meta, { seed: [event] })
+      try { await data.flush() }
+      finally { await data.close() }
+      return
+    }
+    // Before DSH 0.3: store-prepared sessions cannot append until publication.
+    // Validate the event through the public seed boundary without publishing it.
+    const prepared = this.service('sessions').prepare(sessionId, { seed: [event], meta })
+    const handle = await this.service('sessionPersistence').create(prepared.header)
+    try { await handle.append([event]); await handle.flush() }
+    finally { await handle.close() }
+  }
   async create(body) {
     if (!object(body) || Object.keys(body).length !== 1 || !(body.workspaceId === null || text(body.workspaceId))) throw new RequestError(400, 'Expected { workspaceId: string | null }.')
     const workspaceId = body.workspaceId
@@ -70,22 +88,18 @@ export class MiniModels {
     // work, so changing the settings cannot change this in-flight creation.
     const selection = selectionCopy(saved)
     await this.assertAvailable(selection)
-    const workspace = workspaceId === null ? null : this.service('workspaceRegistry').get(workspaceId)
+    const registry = workspaceId === null ? null : this.service('workspaceRegistry')
+    const workspace = registry && registry.get(workspaceId)
     if (workspaceId !== null && !workspace) throw new RequestError(404, 'The workspace is no longer available.')
-    if (workspace && (!text(workspace.path) || !isAbsolute(workspace.path))) throw new RequestError(503, 'The workspace service returned an invalid directory.')
-    const sessions = this.service('sessions')
-    const persistence = this.service('sessionPersistence')
+    // DSH 0.4 workspaces own an environment instead of naming one directory.
+    const directory = workspace && (workspace.path ?? registry.environments.mainDirectory(workspace.defaultEnvironmentId))
+    if (workspace && (!text(directory) || !isAbsolute(directory))) throw new RequestError(503, 'The workspace service returned an invalid directory.')
     const presets = this.ctx.get('agentPresets')
     const preset = presets ? (await presets.resolve()).id : undefined
     if (presets && !text(preset)) throw new RequestError(503, 'The agent preset service returned an invalid preset.')
     const sessionId = `session-${randomUUID()}`
     const event = { type: 'model/selection', data: selection, seq: 0, time: Date.now() }
-    // Store-prepared sessions cannot append until publication. Validate the
-    // initial event through the public seed boundary without publishing it.
-    const prepared = sessions.prepare(sessionId, { seed: [event], meta: { cwd: workspace?.path ?? process.cwd(), ...(preset === undefined ? {} : { agentPreset: preset }) } })
-    const handle = await persistence.create(prepared.header)
-    try { await handle.append([event]); await handle.flush() }
-    finally { await handle.close() }
+    await this.store(sessionId, event, { cwd: directory ?? process.cwd(), ...(preset === undefined ? {} : { agentPreset: preset }) })
     // Core reuses a named Session only when the requested Workspace already
     // lists it. Otherwise it mints a fresh one and the seeded model is lost.
     if (workspace) await workspace.attachSession(sessionId)

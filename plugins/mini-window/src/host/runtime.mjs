@@ -139,7 +139,7 @@ export class NativeRuntime {
       await mkdir(this.options.userDataDir, { recursive: true, mode: 0o700 })
       await chmod(this.options.userDataDir, 0o700)
       if (this.disposed) throw new Error('Mini-window plugin has been disposed.')
-      this.secretURL = this.options.authenticatedUrl()
+      this.secretURL = await this.options.authenticatedUrl()
       const env = { ...process.env, ...this.options.env }
       delete env.ELECTRON_RUN_AS_NODE
       delete env.ELECTRON_ENABLE_LOGGING
