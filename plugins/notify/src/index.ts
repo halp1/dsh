@@ -105,15 +105,19 @@ export function resolveConfig(raw: unknown = {}): Config {
   return Object.freeze(config as unknown as Config)
 }
 
+interface Peer { principal: { kind: string } }
+
 interface Route {
   kind: 'exact'
   path: string
-  handler: (req: IncomingMessage, res: ServerResponse) => Promise<void>
+  /** DSH 0.3 and later require a login unless a route opts out. */
+  auth?: 'anonymous'
+  handler: (req: IncomingMessage, res: ServerResponse, peer?: Peer) => Promise<void>
 }
 
 interface Services {
   webServer: { register(route: Route): () => void }
-  connection: { requestRejection(req: IncomingMessage): number | undefined }
+  connection: { admit(req: IncomingMessage): { rejection: number } | { peer: Peer } }
   get(name: string): unknown
   logger(name: string): { info(...args: unknown[]): void, warn(...args: unknown[]): void }
 }
@@ -244,10 +248,11 @@ export function apply(ctx: Context, rawConfig?: unknown): void {
     }
   }, 'notify: host event observers')
 
-  const rejected = (req: IncomingMessage, res: ServerResponse): boolean => {
-    const rejection = connection.requestRejection(req)
-    if (rejection === undefined) return false
-    res.statusCode = rejection
+  // DSH 0.3 and later admit the request before the handler and pass its Peer.
+  const rejected = (req: IncomingMessage, res: ServerResponse, peer?: Peer): boolean => {
+    const admission = peer === undefined ? connection.admit(req) : { peer }
+    if ('peer' in admission && admission.peer.principal.kind === 'owner') return false
+    res.statusCode = 'rejection' in admission ? admission.rejection : 403
     res.end()
     return true
   }
@@ -289,16 +294,16 @@ export function apply(ctx: Context, rawConfig?: unknown): void {
     {
       kind: 'exact',
       path: PATHS.state,
-      handler: async (req, res) => {
-        if (rejected(req, res) || !allowOnly(req, res, 'GET')) return
+      handler: async (req, res, peer) => {
+        if (rejected(req, res, peer) || !allowOnly(req, res, 'GET')) return
         sendJson(res, 200, await stateBody())
       },
     },
     {
       kind: 'exact',
       path: PATHS.settings,
-      handler: async (req, res) => {
-        if (rejected(req, res) || !allowOnly(req, res, 'POST')) return
+      handler: async (req, res, peer) => {
+        if (rejected(req, res, peer) || !allowOnly(req, res, 'POST')) return
         const body = await jsonBody(req, res)
         if (body === undefined) return
         const result = store.updateSettings(body)
@@ -309,8 +314,8 @@ export function apply(ctx: Context, rawConfig?: unknown): void {
     {
       kind: 'exact',
       path: PATHS.subscribe,
-      handler: async (req, res) => {
-        if (rejected(req, res) || !allowOnly(req, res, 'POST')) return
+      handler: async (req, res, peer) => {
+        if (rejected(req, res, peer) || !allowOnly(req, res, 'POST')) return
         const body = await jsonBody(req, res)
         if (body === undefined) return
         const subscription = parseSubscription(body.subscription)
@@ -331,8 +336,8 @@ export function apply(ctx: Context, rawConfig?: unknown): void {
     {
       kind: 'exact',
       path: PATHS.unsubscribe,
-      handler: async (req, res) => {
-        if (rejected(req, res) || !allowOnly(req, res, 'POST')) return
+      handler: async (req, res, peer) => {
+        if (rejected(req, res, peer) || !allowOnly(req, res, 'POST')) return
         const body = await jsonBody(req, res)
         if (body === undefined) return
         const key = {
@@ -349,8 +354,8 @@ export function apply(ctx: Context, rawConfig?: unknown): void {
     {
       kind: 'exact',
       path: PATHS.test,
-      handler: async (req, res) => {
-        if (rejected(req, res) || !allowOnly(req, res, 'POST')) return
+      handler: async (req, res, peer) => {
+        if (rejected(req, res, peer) || !allowOnly(req, res, 'POST')) return
         const body = await jsonBody(req, res)
         if (body === undefined) return
         const id = typeof body.id === 'string' ? body.id : undefined
@@ -367,6 +372,7 @@ export function apply(ctx: Context, rawConfig?: unknown): void {
     {
       kind: 'exact',
       path: PATHS.worker,
+      auth: 'anonymous',
       handler: async (req, res) => {
         if (!allowOnly(req, res, 'GET')) return
         res.statusCode = 200
@@ -379,6 +385,7 @@ export function apply(ctx: Context, rawConfig?: unknown): void {
     {
       kind: 'exact',
       path: PATHS.badge,
+      auth: 'anonymous',
       handler: async (req, res) => {
         if (!allowOnly(req, res, 'GET')) return
         res.statusCode = 200

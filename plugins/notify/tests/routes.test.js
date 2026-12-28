@@ -12,7 +12,7 @@ test('routes: login fence, content type, and the public worker', async (t) => {
   const effects = []
   const ctx = {
     webServer: { register: (route) => { routes.set(route.path, route.handler); return () => routes.delete(route.path) } },
-    connection: { requestRejection: (req) => req.headers.authorization === 'ok' ? undefined : 401 },
+    connection: { admit: (req) => req.headers.authorization === 'ok' ? { peer: { principal: { kind: 'owner' } } } : { rejection: 401 } },
     get: () => undefined,
     logger: () => ({ info() {}, warn() {} }),
     on() {},
