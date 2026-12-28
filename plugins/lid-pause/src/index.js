@@ -12,7 +12,7 @@
  *   call that is mid-stream when the gate closes is cut off and ends with a
  *   `LID_PAUSED` error chunk, which the agent loop records as a
  *   non-model-visible attempt.
- * - `agent/request-error` (prepended, so it runs before dsh-llm-retry): a
+ * - `agent/request-finish` (`agent/request-error` before DSH 0.3; prepended, so it runs before dsh-llm-retry): a
  *   `LID_PAUSED` failure, or a transport failure while paused or just after a
  *   wake, waits for the gate and re-runs the same step. These never end a
  *   turn and never spend the retry budget.
@@ -241,21 +241,19 @@ export function installListeners(ctx, { gate, config, logger, isAgentLoopRequest
     });
   });
 
-  ctx.on(
-    'agent/request-error',
-    async (payload, next) => {
-      const { failure, signal } = payload;
-      const code = failure?.code;
-      const ours = code === LID_PAUSED_CODE;
-      const network = NETWORK_FAILURE_CODES.has(code) && (!gate.isOpen() || gate.inWakeGrace());
-      if (!ours && !network) return next();
-      if (signal?.aborted) return next();
-      await gate.wait(signal);
-      if (!ours) logger.info(`lid-pause: retrying a ${code} failure from the sleep window`);
-      return { kind: 'retry' };
-    },
-    { prepend: true },
-  );
+  const retryHeld = async (failure, signal, next) => {
+    const code = failure?.code;
+    const ours = code === LID_PAUSED_CODE;
+    const network = NETWORK_FAILURE_CODES.has(code) && (!gate.isOpen() || gate.inWakeGrace());
+    if (!ours && !network) return next();
+    if (signal?.aborted) return next();
+    await gate.wait(signal);
+    if (!ours) logger.info(`lid-pause: retrying a ${code} failure from the sleep window`);
+    return { kind: 'retry' };
+  };
+  // Successful attempts reach request-finish too, and carry no failure.
+  ctx.on('agent/request-finish', ({ reason, signal }, next) => retryHeld(reason.failure, signal, next), { prepend: true });
+  ctx.on('agent/request-error', ({ failure, signal }, next) => retryHeld(failure, signal, next), { prepend: true });
 
   if (config.holdTools) {
     ctx.on('tools/execute', async (exec, next) => {

@@ -115,14 +115,17 @@ const requestErrorCases = [
   { name: 'AUTH after wake delegates', code: 'AUTH', wake: true, expect: 'next' },
 ];
 
-for (const c of requestErrorCases) {
-  test(`agent/request-error: ${c.name}`, async () => {
+for (const [event, payload] of [
+  ['agent/request-finish', (failure, signal) => ({ reason: { kind: 'error', failure }, signal })],
+  ['agent/request-error', (failure, signal) => ({ failure, signal })],
+]) for (const c of requestErrorCases) {
+  test(`${event}: ${c.name}`, async () => {
     const { gate, listeners, options } = setup();
-    assert.equal(options.get('agent/request-error')?.prepend, true);
+    assert.equal(options.get(event)?.prepend, true);
     if (c.wake) gate.setPower('did-wake');
     if (c.paused) gate.setLid(true);
-    const pending = listeners.get('agent/request-error')(
-      { failure: { code: c.code, message: 'x' }, signal: new AbortController().signal },
+    const pending = listeners.get(event)(
+      payload({ code: c.code, message: 'x' }, new AbortController().signal),
       async () => 'next',
     );
     if (c.paused) {
@@ -133,6 +136,13 @@ for (const c of requestErrorCases) {
     assert.deepEqual(result, c.expect === 'retry' ? { kind: 'retry' } : 'next');
   });
 }
+
+test('agent/request-finish passes a successful attempt through', async () => {
+  const { gate, listeners } = setup();
+  gate.setLid(true);
+  const result = await listeners.get('agent/request-finish')({ reason: { kind: 'stop' }, signal: new AbortController().signal }, async () => 'next');
+  assert.equal(result, 'next');
+});
 
 test('agent/request-error stops waiting when the user cancels', async () => {
   const { gate, listeners } = setup();
