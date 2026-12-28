@@ -37,8 +37,8 @@ window.__ModuleLoader__.load({ id: 'dsh-plugin-pause', factory: (require) => {
 .dsh-pause {
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: 32px;
+  height: 32px;
   padding: 0;
   border: none;
   border-radius: 999px;
@@ -47,7 +47,6 @@ window.__ModuleLoader__.load({ id: 'dsh-plugin-pause', factory: (require) => {
   color: var(--dsw-alias-label-on-color);
   cursor: pointer;
   transition: background-color 100ms ease;
-  transform: translateY(-2px);
 }
 @media (hover: hover) { .dsh-pause:hover { background: var(--dsw-alias-button-info-hover); } }
 .dsh-pause-host[data-joined] > .dsh-pause { border-radius: 999px 0 0 999px; }
