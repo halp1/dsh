@@ -7,6 +7,9 @@ const MAX_REMEMBERED = 200;
 /** Clients size max_tokens for the visible answer, but reasoning tokens count against it too. */
 const MIN_OUTPUT_TOKENS = 4096;
 
+/** Antigravity's terms forbid serving its harness as a raw model proxy. */
+const NEVER_SERVED = new Set(['antigravity-cli']);
+
 export class Bridge {
   /** Replies with tool calls. Their reasoning state has to go back to the model, and clients drop it. */
   #replies = new Map();
@@ -16,9 +19,13 @@ export class Bridge {
     this.loans = new ScreenshotLoans(attachments, logger);
   }
 
+  #served() {
+    return this.llm.listProviders().map(({ id }) => id).filter(id => !NEVER_SERVED.has(id));
+  }
+
   async listModels() {
     const { providers } = this.config;
-    const routes = this.llm.listProviders().map(({ id }) => id).filter(id => providers === undefined || providers.includes(id));
+    const routes = this.#served().filter(id => providers === undefined || providers.includes(id));
     const catalogs = await Promise.all(routes.map(async (provider) => {
       try {
         return await this.llm.listModels(provider);
@@ -76,7 +83,7 @@ export class Bridge {
   #route(model) {
     if (typeof model !== 'string') throw new HttpError(400, 'model is required');
     // Model ids can contain slashes, and one provider id can prefix another.
-    const provider = this.llm.listProviders().map(({ id }) => id)
+    const provider = this.#served()
       .filter(id => model.startsWith(`${id}/`) && model.length > id.length + 1)
       .sort((a, b) => b.length - a.length)[0];
     if (provider === undefined) throw new HttpError(404, `unknown model "${model}"`, 'UNKNOWN_MODEL');

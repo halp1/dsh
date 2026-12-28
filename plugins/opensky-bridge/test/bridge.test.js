@@ -32,7 +32,7 @@ function fakeLlm(respond, info = {}) {
   const calls = [];
   return {
     calls,
-    listProviders: () => [{ id: 'claude' }, { id: 'claude/team' }, { id: 'broken' }],
+    listProviders: () => [{ id: 'claude' }, { id: 'claude/team' }, { id: 'broken' }, { id: 'antigravity-cli' }],
     async listModels(provider) {
       if (provider === 'broken') throw new Error('offline');
       return [
@@ -123,6 +123,12 @@ test('only image-capable models are listed, and one broken provider does not hid
   const ids = async config => (await setup(say(''), { config }).bridge.listModels()).map(({ id }) => id);
   assert.deepEqual(await ids({}), ['claude/sees', 'claude/team/sees']);
   assert.deepEqual(await ids({ providers: ['claude'] }), ['claude/sees']);
+});
+
+test('Antigravity is never served, even when the config asks for it', async () => {
+  const { bridge } = setup(say('ok'), { config: { reasoningEffort: 'low', providers: ['antigravity-cli'] } });
+  assert.deepEqual(await bridge.listModels(), []);
+  await assert.rejects(bridge.complete({ model: 'antigravity-cli/sees', messages: [user('hi')] }), { status: 404 });
 });
 
 test('call controls respect what the model offers', async () => {

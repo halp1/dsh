@@ -23,7 +23,7 @@ to be unable to act.
 - id: opensky-bridge
   config:
     reasoningEffort: low        # used when a model offers it, "default" keeps the model's own
-    providers: [claude, codex]  # limits the model list, default is every provider
+    providers: [claude, codex]  # limits the model list, default is every provider except antigravity-cli
 ```
 
 To replace the key, delete the token file and restart DSH.
