@@ -93,10 +93,14 @@ export function styleFilesHost(ctx: Context): StyleFilesHost {
       if (typeof list !== 'function') return []
       const rows = list.call(registry)
       if (!Array.isArray(rows)) return []
-      return rows.flatMap((row: { id?: unknown; path?: unknown; title?: unknown }) =>
-        typeof row?.id === 'string' && typeof row.path === 'string'
-          ? [{ id: row.id, path: row.path, ...typeof row.title === 'string' ? { title: row.title } : {} }]
-          : [])
+      // dsh 0.4+ workspaces own an environment instead of naming one directory.
+      const environments = (registry as { environments?: { mainDirectory(id: unknown): string } }).environments
+      return rows.flatMap((row: { id?: unknown; path?: unknown; defaultEnvironmentId?: unknown; title?: unknown }) => {
+        const path = row?.path ?? (row?.defaultEnvironmentId === undefined ? undefined : environments?.mainDirectory(row.defaultEnvironmentId))
+        return typeof row?.id === 'string' && typeof path === 'string'
+          ? [{ id: row.id, path, ...typeof row.title === 'string' ? { title: row.title } : {} }]
+          : []
+      })
     },
   }
 }
