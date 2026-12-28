@@ -259,15 +259,15 @@ test('agy config, status, models, use, refresh-quota and non-destructive auth-co
     assert.ok(pickerNotified >= 1)
 
     assert.match((await def.handler({ rawInput: 'dispatch' } as never)).text ?? '', /dispatch guards/)
-    assert.match((await def.handler({ rawInput: 'dispatch 10' } as never)).text ?? '', /10 分钟/)
+    assert.match((await def.handler({ rawInput: 'dispatch 10' } as never)).text ?? '', /10 min/)
     assert.equal(overrides.dispatchTimeoutMinutes, 10)
-    assert.match((await def.handler({ rawInput: 'dispatch off' } as never)).text ?? '', /无限等待/)
+    assert.match((await def.handler({ rawInput: 'dispatch off' } as never)).text ?? '', /indefinitely/)
     assert.equal(overrides.dispatchTimeoutMinutes, 0)
 
     assert.match((await def.handler({ rawInput: 'dispatch-retries 3' } as never)).text ?? '', /3/)
     assert.equal(overrides.dispatchRetries, 3)
 
-    assert.match((await def.handler({ rawInput: 'parallel off' } as never)).text ?? '', /关闭/)
+    assert.match((await def.handler({ rawInput: 'parallel off' } as never)).text ?? '', /\*\*off\*\*/)
     assert.equal(overrides.parallelSameAccount, false)
 
     assert.match((await def.handler({ rawInput: 'max-concurrent 4' } as never)).text ?? '', /4/)
@@ -295,10 +295,10 @@ test('agy config, status, models, use, refresh-quota and non-destructive auth-co
     assert.match((await def.handler({ rawInput: `clear-cooldown ${sec.id}` } as never)).text ?? '', /Cleared cooldown/)
     assert.match((await def.handler({ rawInput: 'enable-account' } as never)).text ?? '', /usage:/)
     assert.match((await def.handler({ rawInput: 'enable-account missing_id' } as never)).text ?? '', /not found/)
-    assert.match((await def.handler({ rawInput: 'dispatch 0' } as never)).text ?? '', /无限等待/)
-    assert.match((await def.handler({ rawInput: 'dispatch 999' } as never)).text ?? '', /999 分钟/)
-    assert.match((await def.handler({ rawInput: 'parallel on' } as never)).text ?? '', /开启/)
-    assert.match((await def.handler({ rawInput: 'max-concurrent off' } as never)).text ?? '', /不限制/)
+    assert.match((await def.handler({ rawInput: 'dispatch 0' } as never)).text ?? '', /indefinitely/)
+    assert.match((await def.handler({ rawInput: 'dispatch 999' } as never)).text ?? '', /999 min/)
+    assert.match((await def.handler({ rawInput: 'parallel on' } as never)).text ?? '', /\*\*on\*\*/)
+    assert.match((await def.handler({ rawInput: 'max-concurrent off' } as never)).text ?? '', /unlimited/)
     assert.match((await def.handler({ rawInput: 'auth-code' } as never)).text ?? '', /usage:/)
 
     // Exercise status guidance branches (missing_file / system_protection / approval)

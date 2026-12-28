@@ -98,7 +98,7 @@ export function defaultConfig(): PluginConfig {
     translateDisplay: 'card',
     translateModel: PREFERRED_GEMINI_HYDROGEN,
     translateEffort: 'low',
-    translateTargetLanguage: '中文（简体）',
+    translateTargetLanguage: 'English',
     translateMaxChars: 8_000,
     translateMaxTokens: 4_096,
     translateTimeoutMs: 120_000,

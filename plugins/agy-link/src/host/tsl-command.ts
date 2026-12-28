@@ -22,16 +22,16 @@ export interface TslCommandDeps {
 }
 
 const HELP = [
-  '**/tsl** — 用 Gemini 把当前会话的输出翻成人话（默认 `gemini-4-hydrogen` · low；`--effort medium` 更细）',
-  '- `/tsl` — 翻译当前会话**最后一个已完成回合**，并在该回复下方生成译文卡片',
-  '- `/tsl 3` — 翻译第 3 回合（卡片锚在那条回复下方）',
-  '- `/tsl --full` — 连本回合的中间解释一起翻（默认只翻最终答复）',
-  '- `/tsl --text 任意文本…` — 直接翻译给定文本（不落卡片）',
-  '- `/tsl --model <id> --effort <low|medium|high>` — 本次临时换模型/档位',
-  '- `/tsl --print` — 命令结果里也回显译文全文',
-  '- `/tsl --no-persist` / `--force` — 不写卡片 / 忽略缓存重译',
-  '- `/tsl auto [on|off|status]` — 本会话的自动翻译开关（默认跟随插件设置，关闭）',
-  '- `/tsl help` — 本说明',
+  '**/tsl**: rewrite this session\'s output in plain language with Gemini (default `gemini-4-hydrogen`, low effort, `--effort medium` for more detail)',
+  '- `/tsl`: translate the **last completed turn** and add a translation card below that reply',
+  '- `/tsl 3`: translate turn 3 (the card is anchored below that reply)',
+  '- `/tsl --full`: include the turn\'s intermediate explanations (default: final reply only)',
+  '- `/tsl --text any text…`: translate the given text directly (no card)',
+  '- `/tsl --model <id> --effort <low|medium|high>`: use another model or effort this time',
+  '- `/tsl --print`: also print the full translation in the command result',
+  '- `/tsl --no-persist` / `--force`: skip the card / ignore the cache and translate again',
+  '- `/tsl auto [on|off|status]`: automatic translation for this session (follows the plugin setting, off by default)',
+  '- `/tsl help`: show this help',
 ].join('\n')
 
 interface ParsedArgs {
@@ -101,20 +101,20 @@ function seconds(ms: number): string {
 function headerFor(res: { model: string; effort: string; accountId?: string; cached: boolean; durationMs: number; recordSeq?: number | null; turn?: number }): string {
   const bits = ['`' + res.model + '`']
   if (res.effort !== '') bits.push(res.effort)
-  if (res.accountId !== undefined && res.accountId !== '') bits.push('账号 `' + res.accountId + '`')
+  if (res.accountId !== undefined && res.accountId !== '') bits.push('account `' + res.accountId + '`')
   bits.push(seconds(res.durationMs))
-  if (res.cached) bits.push('缓存命中')
+  if (res.cached) bits.push('cached')
   const turn = res.turn
   const where = turn !== undefined && res.recordSeq !== null && res.recordSeq !== undefined
-    ? '\n位置：第 ' + turn + ' 回合最后回复下方（💠 Gemini 译文）'
+    ? '\nLocation: below the last reply of turn ' + turn + ' (💠 Gemini translation)'
     : ''
-  return '✅ 已生成译文 · ' + bits.join(' · ') + where
+  return '✅ Translation ready: ' + bits.join(', ') + where
 }
 
 export function tslCommandDefinition(deps: TslCommandDeps): CommandDefinition {
   return {
     name: 'tsl',
-    description: 'Gemini 人话翻译：把当前会话的输出改写成大白话（/tsl [回合] [--full] [--print] | /tsl auto on|off）',
+    description: 'Rewrite this session\'s output in plain language with Gemini (/tsl [turn] [--full] [--print] | /tsl auto on|off)',
     // Mirror of issue #27: without `input` DSH's composer drops `/tsl <args>`
     // to a plain chat message instead of dispatching the command.
     input: { hint: '[turn] [--full] [--print] [--model id] [--effort x] | auto [on|off|status] | help' },
@@ -147,15 +147,15 @@ async function handle(deps: TslCommandDeps, invocation?: CommandInvocation): Pro
   if (args.help) return ok(HELP)
 
   if (args.auto !== undefined) {
-    if (sessionId === undefined) return err('无法识别当前会话，`/tsl auto` 需要在会话内使用。')
+    if (sessionId === undefined) return err('Could not identify the current session. Use `/tsl auto` inside a session.')
     if (args.auto === 'status') {
       const override = deps.sessionAuto.get(sessionId)
       const effective = override ?? deps.cfg().autoTranslate
       return ok(
-        '**自动翻译（本会话）**：' +
-          (effective ? '开 🟢' : '关 ⚪') +
-          (override === undefined ? '（跟随插件设置）' : '（本会话覆盖）') +
-          '\n调整：`/tsl auto on` / `/tsl auto off`；插件默认开关在设置 → Antigravity。',
+        '**Automatic translation (this session)**: ' +
+          (effective ? 'on 🟢' : 'off ⚪') +
+          (override === undefined ? ' (follows the plugin setting)' : ' (overridden for this session)') +
+          '\nChange it with `/tsl auto on` or `/tsl auto off`. The plugin default is under Settings → Antigravity.',
       )
     }
     deps.sessionAuto.set(sessionId, args.auto === 'on')
@@ -163,9 +163,9 @@ async function handle(deps: TslCommandDeps, invocation?: CommandInvocation): Pro
       // Catch up immediately: the hook only reacts to NEW turn ends, so without
       // this the switch would appear to do nothing until the next turn.
       void service.translateLastTurn(sessionId, { persist: true }).catch(() => undefined)
-      return ok('本会话自动翻译已**开启**，正在补译最后一回合（完成后在回复下方出现译文卡片）。')
+      return ok('Automatic translation is **on** for this session. Translating the last turn now (a card appears below the reply when it is ready).')
     }
-    return ok('本会话自动翻译已**关闭**。')
+    return ok('Automatic translation is **off** for this session.')
   }
 
   const opts: TranslateTurnOptions = {
@@ -180,12 +180,12 @@ async function handle(deps: TslCommandDeps, invocation?: CommandInvocation): Pro
   try {
     if (args.text !== undefined && args.text.trim() !== '') {
       const res = await service.translate({ text: args.text, ...(opts.model === undefined ? {} : { model: opts.model }), ...(opts.effort === undefined ? {} : { effort: opts.effort }), ...(opts.targetLanguage === undefined ? {} : { targetLanguage: opts.targetLanguage }), force: opts.force })
-      if (!res.ok) return err('翻译失败：' + (res.error ?? 'unknown error'))
+      if (!res.ok) return err('Translation failed: ' + (res.error ?? 'unknown error'))
       return ok(headerFor(res) + '\n\n---\n\n' + res.text)
     }
 
-    if (sessionId === undefined) return err('无法识别当前会话，`/tsl` 需要在会话内使用。')
-    if (sessionOf(deps, invocation) === undefined) return err('当前会话的日志不可用，请稍后重试。')
+    if (sessionId === undefined) return err('Could not identify the current session. Use `/tsl` inside a session.')
+    if (sessionOf(deps, invocation) === undefined) return err('The current session log is unavailable. Try again later.')
 
     const res =
       args.turn === undefined
@@ -193,13 +193,13 @@ async function handle(deps: TslCommandDeps, invocation?: CommandInvocation): Pro
         : await service.translateTurn(sessionId, args.turn, opts)
 
     if (!res.ok) {
-      if (res.code === 'TURN_NOT_FOUND') return err('没有可翻译的助手回复（该回合可能是空的或还在运行）。')
-      if (res.code === 'TRANSIENT') return err('当前回合还没结束，等它输出完再译。')
-      return err('翻译失败：' + (res.error ?? 'unknown error'))
+      if (res.code === 'TURN_NOT_FOUND') return err('No assistant reply to translate (the turn may be empty or still running).')
+      if (res.code === 'TRANSIENT') return err('The current turn is still running. Translate it once it finishes.')
+      return err('Translation failed: ' + (res.error ?? 'unknown error'))
     }
     const showBody = args.print || res.recordSeq === null || res.recordSeq === undefined
     return ok(headerFor(res) + (showBody ? '\n\n---\n\n' + res.text : ''))
   } catch (e) {
-    return err('翻译失败：' + (e instanceof Error ? e.message : String(e)))
+    return err('Translation failed: ' + (e instanceof Error ? e.message : String(e)))
   }
 }

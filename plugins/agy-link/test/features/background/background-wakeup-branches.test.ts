@@ -232,7 +232,7 @@ describe('background wakeup helpers: argument shapes', () => {
       text: '',
       tool: { name: 'schedule', args: { DurationSeconds: 0.01, Prompt: 'poll' } },
     })
-    rec.append({ kind: 'step', stepKey: 'note', stepKind: 'subagent', text: '[后台通知] sched-x fired', raw: {} })
+    rec.append({ kind: 'step', stepKey: 'note', stepKind: 'subagent', text: '[Background notice: sched-x] sched-x fired', raw: {} })
     assert.equal(extractAttemptBackgroundSignals(rec, Date.now() + 60_000).schedules.length, 0)
   })
 

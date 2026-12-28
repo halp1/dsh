@@ -9,10 +9,10 @@ import {
 import { err, ok, type CommandContext, type CommandDeps } from './shared.ts'
 
 const USAGE = [
-  '**/agy conversations** — 管理 `agy` 本地保存的历史会话与磁盘占用',
-  '- `/agy conversations list [--limit N] [--sort size|age]` — 查看已保存会话与磁盘占用',
-  '- `/agy conversations clean [--dry-run|--yes] [--older-than 30d] [--min-size 50MB] [--keep-recent N] [id...]` — 预览或清理旧会话（默认 `--dry-run`）',
-  '- `/agy conversations compact [--dry-run] [--undo] [--delete-backups] [id...]` — 压缩空闲会话以回收磁盘空间',
+  '**/agy conversations**: manage past sessions saved locally by `agy` and their disk usage',
+  '- `/agy conversations list [--limit N] [--sort size|age]`: list saved sessions and disk usage',
+  '- `/agy conversations clean [--dry-run|--yes] [--older-than 30d] [--min-size 50MB] [--keep-recent N] [id...]`: preview or delete old sessions (default `--dry-run`)',
+  '- `/agy conversations compact [--dry-run] [--undo] [--delete-backups] [id...]`: compact idle sessions to reclaim disk space',
 ].join('\n')
 
 function makeDeps(deps: CommandDeps): ConversationsRunnerDeps {

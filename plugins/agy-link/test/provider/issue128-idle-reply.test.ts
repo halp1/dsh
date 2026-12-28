@@ -71,8 +71,8 @@ test('issue #128: a missing transcript or unknown conversation yields an empty r
 })
 
 test('issue #127: the no-reply notice explains an unconfirmed turn without claiming success', () => {
-  assert.match(IDLE_GRACE_NO_REPLY_NOTICE, /未确认|unconfirmed/)
-  assert.match(IDLE_GRACE_NO_REPLY_NOTICE, /后台等待|Background wait/)
+  assert.match(IDLE_GRACE_NO_REPLY_NOTICE, /unconfirmed/)
+  assert.match(IDLE_GRACE_NO_REPLY_NOTICE, /Background wait/)
 })
 
 test('issue #128: malformed or non-object transcript rows are skipped, not fatal', () => {

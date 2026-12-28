@@ -258,7 +258,7 @@ export function sessionDigest(events: readonly SessionEventLike[], maxChars: num
   for (const ev of events) {
     if (ev.type === 'user/message') {
       const text = userTextOf(ev).trim()
-      if (text !== '') parts.push('用户：' + clip(text, 400))
+      if (text !== '') parts.push('User: ' + clip(text, 400))
       continue
     }
     if (ev.type !== 'assistant/message') continue
@@ -267,7 +267,7 @@ export function sessionDigest(events: readonly SessionEventLike[], maxChars: num
     const answer = answers.get(turn)
     if (answer === undefined || answer.trim() === '') continue
     done.add(turn)
-    parts.push('回复：' + clip(answer, 900))
+    parts.push('Reply: ' + clip(answer, 900))
   }
   let kept = ''
   for (let i = parts.length - 1; i >= 0; i--) {

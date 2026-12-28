@@ -125,8 +125,8 @@ export function handleConfig(deps: CommandDeps, ctx: CommandContext): CommandRes
     const curMin = Math.round(deps.cfg().quotaPollIntervalMs / 60_000)
     if (arg === '') {
       return ok(
-        `后台配额全量扫描间隔：**${curMin} 分钟**（用法：/agy config quota-poll <分钟>）\n` +
-          '注意：正在使用的账号在一轮结束后会**单独立即刷新**（节流 5 分钟），所以这个间隔只决定"全量扫描"的频率，不等于你看到的数据新鲜度上限。',
+        `Full background quota scan interval: **${curMin} min** (usage: /agy config quota-poll <minutes>)\n` +
+          'Note: the account in use is **refreshed separately right after each turn** (at most every 5 minutes), so this interval only sets how often every account is scanned.',
       )
     }
     const minutes = Number(arg)
@@ -134,20 +134,20 @@ export function handleConfig(deps: CommandDeps, ctx: CommandContext): CommandRes
       return err('usage: /agy config quota-poll <1-1440>')
     }
     deps.setOverride('quotaPollIntervalMs', minutes * 60_000)
-    return ok(`后台配额全量扫描间隔设为 **${minutes} 分钟** — 下一个定时周期生效。`)
+    return ok(`Full background quota scan interval set to **${minutes} min**, effective from the next cycle.`)
   }
 
   if (sub === 'dispatch' || sub === 'dispatch-retries') {
     const cfg = deps.cfg()
     if (arg === '') {
-      const cap = cfg.dispatchTimeoutMinutes > 0 ? `${cfg.dispatchTimeoutMinutes} 分钟/次` : '不限时（无限等待）'
+      const cap = cfg.dispatchTimeoutMinutes > 0 ? `${cfg.dispatchTimeoutMinutes} min per attempt` : 'none (waits indefinitely)'
       const lines = [
-        '**Agy 派发守护（dispatch guards）**',
-        `- 硬超时：**${cap}**（重试次数 ${cfg.dispatchRetries}${cfg.dispatchTimeoutMinutes > 0 ? `，总坚持 ≈ ${(1 + cfg.dispatchRetries) * cfg.dispatchTimeoutMinutes} 分钟` : ''}）`,
-        '- 同账号并行：**' + (cfg.parallelSameAccount ? '开（快路径，多会话并行跑同一账号）' : '关（同一时刻仅 1 个 agy 进程）') + '**',
-        `- 并发上限：**${cfg.maxConcurrent > 0 ? cfg.maxConcurrent + ' 个流' : '不限制（原生并发）'}**`,
-        `- 排队期间：Stop 随时可停；丢失唤醒 5 秒内自愈；每 2 分钟心跳日志`,
-        `- 修改：/agy dispatch <分钟|off>　/agy dispatch-retries <次数>　/agy parallel <on|off>`,
+        '**Agy dispatch guards**',
+        `- Hard timeout: **${cap}** (${cfg.dispatchRetries} retries${cfg.dispatchTimeoutMinutes > 0 ? `, ≈ ${(1 + cfg.dispatchRetries) * cfg.dispatchTimeoutMinutes} min in total` : ''})`,
+        '- Same-account parallelism: **' + (cfg.parallelSameAccount ? 'on (sessions run in parallel on one account)' : 'off (one agy process at a time)') + '**',
+        `- Concurrency limit: **${cfg.maxConcurrent > 0 ? cfg.maxConcurrent + ' streams' : 'unlimited (native concurrency)'}**`,
+        `- While queued: Stop works at any time, lost wakeups recover within 5 seconds, and a heartbeat is logged every 2 minutes`,
+        `- Change with: /agy dispatch <minutes|off>, /agy dispatch-retries <count>, /agy parallel <on|off>`,
       ]
       return ok(lines.join('\n'))
     }
@@ -155,15 +155,15 @@ export function handleConfig(deps: CommandDeps, ctx: CommandContext): CommandRes
       const val = arg.toLowerCase()
       if (val === 'off' || val === '0') {
         deps.setOverride('dispatchTimeoutMinutes', 0)
-        return ok('派发硬超时已关闭：排队将无限等待（仍然 Stop 可停、轮询自愈、心跳可见）。')
+        return ok('Dispatch hard timeout is off: queued turns wait indefinitely (Stop, self-recovery, and heartbeat logs still work).')
       }
       const minutes = Number(val)
       if (!Number.isFinite(minutes) || minutes <= 0 || !Number.isInteger(minutes)) {
-        return err('usage: /agy dispatch <分钟数|off>')
+        return err('usage: /agy dispatch <minutes|off>')
       }
       deps.setOverride('dispatchTimeoutMinutes', minutes)
       return ok(
-        `派发硬超时设为 **${minutes} 分钟/次**（含 ${cfg.dispatchRetries} 次重试，总坚持 ≈ ${(1 + cfg.dispatchRetries) * minutes} 分钟）— 下一个回合生效。`,
+        `Dispatch hard timeout set to **${minutes} min per attempt** (with ${cfg.dispatchRetries} retries, ≈ ${(1 + cfg.dispatchRetries) * minutes} min in total), effective next turn.`,
       )
     }
     const retries = Number(arg)
@@ -171,15 +171,15 @@ export function handleConfig(deps: CommandDeps, ctx: CommandContext): CommandRes
       return err('usage: /agy dispatch-retries <0-10>')
     }
     deps.setOverride('dispatchRetries', retries)
-    const cap = cfg.dispatchTimeoutMinutes > 0 ? `，总坚持 ≈ ${(1 + retries) * cfg.dispatchTimeoutMinutes} 分钟` : ''
-    return ok(`派发重试次数设为 **${retries}**${cap} — 下一个回合生效。`)
+    const cap = cfg.dispatchTimeoutMinutes > 0 ? ` (≈ ${(1 + retries) * cfg.dispatchTimeoutMinutes} min in total)` : ''
+    return ok(`Dispatch retries set to **${retries}**${cap}, effective next turn.`)
   }
 
   if (sub === 'parallel') {
     const val = arg.toLowerCase()
     if (val === '') {
       const on = deps.cfg().parallelSameAccount
-      return ok(`同账号并行当前状态：**${on ? 'on（开启）' : 'off（关闭）'}**（用法：/agy parallel <on|off>）`)
+      return ok(`Same-account parallelism is **${on ? 'on' : 'off'}** (usage: /agy parallel <on|off>)`)
     }
     if (val !== 'on' && val !== 'off') {
       return err('usage: /agy parallel <on|off>')
@@ -188,8 +188,8 @@ export function handleConfig(deps: CommandDeps, ctx: CommandContext): CommandRes
     deps.setOverride('parallelSameAccount', on)
     return ok(
       on
-        ? '同账号并行已**开启**：同一账号的多个会话立即并行跑 agy（无需独占凭据槽位），仅账号切换时串行 — 下一个回合生效。'
-        : '同账号并行已**关闭**：恢复同一时刻仅 1 个 agy 进程（全串行）— 下一个回合生效。',
+        ? 'Same-account parallelism is **on**: sessions on one account run agy in parallel, and only account switches are serialized. Effective next turn.'
+        : 'Same-account parallelism is **off**: only one agy process runs at a time. Effective next turn.',
     )
   }
 
@@ -197,18 +197,18 @@ export function handleConfig(deps: CommandDeps, ctx: CommandContext): CommandRes
     const val = arg.toLowerCase()
     if (val === '') {
       const cur = deps.cfg().maxConcurrent
-      return ok(`当前并发上限：**${cur > 0 ? `${cur} 个请求流` : 'off（不限制，原生并发）'}**（用法：/agy max-concurrent <1-64|off>）`)
+      return ok(`Concurrency limit: **${cur > 0 ? `${cur} streams` : 'off (unlimited, native concurrency)'}** (usage: /agy max-concurrent <1-64|off>)`)
     }
     if (val === 'off' || val === '0') {
       deps.setOverride('maxConcurrent', 0)
-      return ok('并发上限已移除：**不限制**（原生 agy 并发，Google 速率与账号冷却为天然调节）— 下一个回合生效。')
+      return ok('Concurrency limit removed: **unlimited** (native agy concurrency, bounded by Google rate limits and account cooldowns). Effective next turn.')
     }
     const n = Number(val)
     if (!Number.isFinite(n) || !Number.isInteger(n) || n < 1 || n > 64) {
       return err('usage: /agy max-concurrent <1-64|off>')
     }
     deps.setOverride('maxConcurrent', n)
-    return ok(`并发上限设为 **${n}** 个请求流 — 下一个回合生效。`)
+    return ok(`Concurrency limit set to **${n}** streams, effective next turn.`)
   }
 
   if (sub === 'workspace') {

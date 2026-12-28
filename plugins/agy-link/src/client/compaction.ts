@@ -234,9 +234,9 @@ export function buildCompactionRow(notice: {
   const metricsBar = document.createElement('div');
   metricsBar.className = 'agy-compaction-metrics-bar';
   metricsBar.innerHTML = `
-    <span class="agy-metric-item"><strong>压缩前:</strong> ${formatTokenCount(beforeTokens)} tokens</span>
+    <span class="agy-metric-item"><strong>Before:</strong> ${formatTokenCount(beforeTokens)} tokens</span>
     <span class="agy-metric-arrow">→</span>
-    <span class="agy-metric-item"><strong>压缩后:</strong> ${formatTokenCount(afterTokens)} tokens</span>
+    <span class="agy-metric-item"><strong>After:</strong> ${formatTokenCount(afterTokens)} tokens</span>
     <span class="agy-metric-badge">${reductionLabel}</span>
   `;
   body.appendChild(metricsBar);

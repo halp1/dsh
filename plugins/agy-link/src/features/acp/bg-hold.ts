@@ -32,8 +32,7 @@ function buildInTurnContinuePrompt(summary: string): string {
 function formatHoldNotice(pending: readonly string[]): string {
   const label = pending.length > 0 ? pending.join(', ') : 'background task'
   return (
-    `[后台等待] 检测到后台异步任务（${label}）仍在执行，保持当前回合持续接收后续进展，完成后自动收尾。\n` +
-    `[Async hold] Keeping this turn open while background activity (${label}) finishes; subsequent updates will stream into this turn.\n`
+    `[Async hold] Keeping this turn open while background activity (${label}) finishes. Subsequent updates will stream into this turn.\n`
   )
 }
 

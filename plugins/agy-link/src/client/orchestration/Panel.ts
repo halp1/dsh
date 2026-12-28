@@ -103,7 +103,7 @@ function seatRow(seat: OrchestrationSeat): unknown {
       { style: { marginLeft: 'auto', display: 'flex', gap: '8px', fontSize: '11px', color: MUTED, whiteSpace: 'nowrap' } },
       h('span', { title: 'calls this turn' }, String(seat.calls) + '×'),
       h('span', { title: 'last prompt tokens (cache read)' }, formatTokens(seat.contextTokens) + (seat.cacheReadTokens !== undefined ? ' (' + formatTokens(seat.cacheReadTokens) + ' cache)' : '')),
-      h('span', { title: '本轮累计 token（输入 ↑ / 输出 ↓），不是当前上下文占用' }, '↑' + formatTokens(seat.inputTokens) + ' ↓' + formatTokens(seat.outputTokens)),
+      h('span', { title: 'Total tokens this turn (input ↑ / output ↓), not current context usage' }, '↑' + formatTokens(seat.inputTokens) + ' ↓' + formatTokens(seat.outputTokens)),
     ),
   )
 }
@@ -172,9 +172,9 @@ function backgroundRow(task: BackgroundTaskItem): unknown {
       h('span', { style: { color: MUTED } }, '⌁'),
       h('span', { style: { fontFamily: 'ui-monospace, monospace', fontSize: '11px', color: TEXT } }, task.taskId),
       task.skipped > 0
-        ? h('span', { style: { fontSize: '10px', color: MUTED } }, '（跳过 ' + task.skipped + ' 行）')
+        ? h('span', { style: { fontSize: '10px', color: MUTED } }, '(' + task.skipped + ' lines skipped)')
         : null,
-      h('span', { style: { marginLeft: 'auto', fontSize: '10px', color: MUTED } }, task.lines.length + ' 行'),
+      h('span', { style: { marginLeft: 'auto', fontSize: '10px', color: MUTED } }, task.lines.length + (task.lines.length === 1 ? ' line' : ' lines')),
     ),
     h(
       'div',
@@ -200,8 +200,8 @@ function contextBar(context: OrchestrationContext, seats: OrchestrationSeat[]): 
   const pct = contextPercent(used, size)
   const hot = pct !== undefined && pct >= 80
   const owner = context.seat === undefined || context.seat === 'unknown'
-    ? '最近一次内部调用'
-    : (context.seat === 'planner' ? 'planner 最近一次调用' : 'executor 最近一次调用')
+    ? 'Latest internal call'
+    : (context.seat === 'planner' ? 'Latest planner call' : 'Latest executor call')
   // Per-seat prompt occupancy: each seat reports its own context on every
   // PLANNER_RESPONSE, which is the only per-seat figure that exists at all.
   const rows = seats
@@ -210,7 +210,7 @@ function contextBar(context: OrchestrationContext, seats: OrchestrationSeat[]): 
       'div',
       { style: { display: 'flex', alignItems: 'baseline', gap: '6px', fontSize: '11px', color: MUTED } },
       h('span', { style: { color: seatColor(seat.role), fontWeight: 600 } }, label[seat.role]),
-      h('span', null, formatTokens(seat.contextTokens) + (seat.cacheReadTokens !== undefined && seat.cacheReadTokens > 0 ? '（命中 ' + formatTokens(seat.cacheReadTokens) + '）' : '')),
+      h('span', null, formatTokens(seat.contextTokens) + (seat.cacheReadTokens !== undefined && seat.cacheReadTokens > 0 ? ' (' + formatTokens(seat.cacheReadTokens) + ' cached)' : '')),
       h('span', { style: { marginLeft: 'auto' } }, seat.short),
     ))
   return h(
@@ -270,7 +270,7 @@ function PlanText(props: { plan: string }): unknown {
             onClick: () => setOpen((v) => !v),
             style: { alignSelf: 'flex-start', border: 'none', background: 'transparent', color: MUTED, fontSize: '11px', cursor: 'pointer', padding: 0 },
           },
-          open ? '收起计划' : '展开完整计划（' + lines.length + ' 行）',
+          open ? 'Collapse plan' : 'Show full plan (' + lines.length + ' lines)',
         )
       : null,
   )
@@ -286,9 +286,9 @@ export function OrchestrationUnavailable(props: { onRetry?: () => void } = {}): 
   return h(
     'div',
     { style: { color: MUTED, fontSize: '12px', padding: '16px 12px', lineHeight: 1.6 } },
-    '读取编排状态失败：当前运行中的 DSH 宿主没有提供 /plugins/agy-link/orchestration 路由。',
+    'Could not load orchestration status: the running DSH host does not provide the /plugins/agy-link/orchestration route.',
     h('br'),
-    '这通常是插件已更新但 DSH 宿主进程仍是旧版本（前端新、宿主旧）。请重启 DSH 或重新加载插件后再打开此页。',
+    'This usually means the plugin was updated while the DSH host is still running the old version. Restart DSH or reload the plugin, then open this page again.',
     props.onRetry === undefined
       ? null
       : h('div', { style: { marginTop: '10px' } },
@@ -297,7 +297,7 @@ export function OrchestrationUnavailable(props: { onRetry?: () => void } = {}): 
             className: 'agy-btn',
             style: { fontSize: '11px', padding: '2px 10px', cursor: 'pointer' },
             onClick: props.onRetry,
-          }, '重试'),
+          }, 'Retry'),
         ),
   )
 }
@@ -324,28 +324,28 @@ export function OrchestrationPanel(props: OrchestrationPanelProps): unknown {
     'div',
     { style: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '6px 8px', padding: '10px 12px', borderBottom: '1px solid ' + BORDER } },
     h('span', { style: { color: live ? EXECUTOR : MUTED, fontSize: '12px' }, title: live ? 'turn streaming' : 'idle' }, live ? '●' : '○'),
-    h('span', { style: { color: TEXT, fontSize: '13px', fontWeight: 600 } }, '编排'),
+    h('span', { style: { color: TEXT, fontSize: '13px', fontWeight: 600 } }, 'Orchestration'),
     snap?.mode !== undefined ? chip(snap.mode, PLANNER) : null,
     snap?.title !== undefined ? h('span', { style: { color: MUTED, fontSize: '11px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, snap.title) : null,
     h(
       'span',
       { style: { marginLeft: 'auto', color: MUTED, fontSize: '11px', display: 'flex', gap: '8px' } },
-      running.length > 0 ? h('span', { style: { color: PLANNER } }, running.length + ' 运行中') : null,
-      subagentsRunning > 0 ? h('span', null, subagentsRunning + ' 子代理') : null,
+      running.length > 0 ? h('span', { style: { color: PLANNER } }, running.length + ' running') : null,
+      subagentsRunning > 0 ? h('span', null, subagentsRunning + (subagentsRunning === 1 ? ' subagent' : ' subagents')) : null,
     ),
   )
 
   if (!loaded) {
     if (unavailable) return OrchestrationUnavailable({ onRetry: refresh })
-    return h('div', { style: { color: MUTED, fontSize: '12px', padding: '16px 12px' } }, '正在读取编排状态…')
+    return h('div', { style: { color: MUTED, fontSize: '12px', padding: '16px 12px' } }, 'Loading orchestration status…')
   }
   if (snap === null) {
     return h(
       'div',
       { style: { color: MUTED, fontSize: '12px', padding: '16px 12px', lineHeight: 1.6 } },
-      '本轮还没有编排数据。',
+      'No orchestration data for this turn yet.',
       h('br'),
-      '用 Antigravity 的 Orchestrator 模型发起一轮对话后，这里会显示规划者/执行者席位、计划、检查清单与步骤流。',
+      'Start a turn with an Antigravity Orchestrator model to see its planner and executor seats, plan, checklist, and steps here.',
     )
   }
 
@@ -355,22 +355,22 @@ export function OrchestrationPanel(props: OrchestrationPanelProps): unknown {
     { style: { display: 'flex', flexDirection: 'column', height: '100%', overflowY: 'auto', fontFamily: 'var(--agy-font-family, inherit)' } },
     header,
     hasSeats
-      ? section('席位', h('span', { style: { fontSize: '10px' } }, snap.seats.length + ' 个'), snap.seats.map(seatRow))
-      : section('席位', undefined, [
-          h('div', { style: { color: MUTED, fontSize: '12px', lineHeight: 1.6 } }, '当前是单模型会话（未启用 Orchestrator），因此没有席位切换。'),
+      ? section('Seats', h('span', { style: { fontSize: '10px' } }, String(snap.seats.length)), snap.seats.map(seatRow))
+      : section('Seats', undefined, [
+          h('div', { style: { color: MUTED, fontSize: '12px', lineHeight: 1.6 } }, 'This session uses a single model, so there are no seats to switch between.'),
         ]),
-    snap.plan !== undefined ? section('计划', undefined, [h(PlanText, { plan: snap.plan.text })]) : null,
+    snap.plan !== undefined ? section('Plan', undefined, [h(PlanText, { plan: snap.plan.text })]) : null,
     snap.todos.length > 0
-      ? section('待办', h('span', { style: { fontSize: '10px' } }, snap.todos.filter((x) => x.state === 'done').length + '/' + snap.todos.length), snap.todos.map(todoRow))
+      ? section('To-dos', h('span', { style: { fontSize: '10px' } }, snap.todos.filter((x) => x.state === 'done').length + '/' + snap.todos.length), snap.todos.map(todoRow))
       : null,
-    snap.subagents.length > 0 ? section('子代理', h('span', { style: { fontSize: '10px' } }, String(snap.subagents.length)), snap.subagents.map((s) => subagentRow(s, now))) : null,
+    snap.subagents.length > 0 ? section('Subagents', h('span', { style: { fontSize: '10px' } }, String(snap.subagents.length)), snap.subagents.map((s) => subagentRow(s, now))) : null,
     snap.background.length > 0
-      ? section('后台任务', h('span', { style: { fontSize: '10px' } }, String(snap.background.length)), snap.background.map((b) => backgroundRow(b)))
+      ? section('Background tasks', h('span', { style: { fontSize: '10px' } }, String(snap.background.length)), snap.background.map((b) => backgroundRow(b)))
       : null,
     steps.length > 0
-      ? section('步骤流', h('span', { style: { fontSize: '10px' } }, String(steps.length)), steps.map((s, i) => stepRow(s, now, i === steps.length - 1)))
+      ? section('Steps', h('span', { style: { fontSize: '10px' } }, String(steps.length)), steps.map((s, i) => stepRow(s, now, i === steps.length - 1)))
       : null,
-    section('本轮用量', undefined, [
+    section('Usage this turn', undefined, [
       contextBar(snap.context, snap.seats),
     ]),
   )
@@ -378,6 +378,6 @@ export function OrchestrationPanel(props: OrchestrationPanelProps): unknown {
 
 /** The tab's title row (rendered by the Sidebar's tab strip). */
 export function OrchestrationTabTitle(): unknown {
-  return h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px' } }, h('span', { style: { color: PLANNER } }, '◈'), h('span', null, '编排'))
+  return h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px' } }, h('span', { style: { color: PLANNER } }, '◈'), h('span', null, 'Orchestration'))
 }
 

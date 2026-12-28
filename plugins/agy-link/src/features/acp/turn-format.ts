@@ -153,14 +153,13 @@ export function resolveAcpPromptBudgets(
   return { idleMs, longToolIdleMs, maxTurnMs, scheduleReleaseMs }
 }
 
-/** Bilingual timeline notice emitted when a turn yields for a one-shot schedule. */
+/** Timeline notice emitted when a turn yields for a one-shot schedule. */
 export function formatScheduleReleaseNotice(delayMs: number): { secs: number; text: string } {
   const secs = Math.round(delayMs / 1000)
   return {
     secs,
     text:
-      `[定时巡检] 已设置 ${secs}s 后的一次性定时器，本轮提前结束以释放会话（用户消息可立即发送）；到点由后台唤醒自动开启新回合汇报。\n` +
-      `[Schedule release] A one-shot timer (${secs}s) is armed and this turn is released so the session is free; the background wakeup opens a new turn when it fires.\n`,
+      `[Schedule release] A one-shot timer (${secs}s) is armed and this turn is released so the session is free. The background wakeup opens a new turn when it fires.\n`,
   }
 }
 

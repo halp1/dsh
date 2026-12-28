@@ -19,7 +19,7 @@ import { canOpenOrchestrationTab, openOrchestrationTab } from '../orchestration/
 const PLANNER = '#8b5cf6'
 const EXECUTOR = '#10b981'
 
-const LABEL: Record<string, string> = { planner: '规划', executor: '执行', unknown: '模型' }
+const LABEL: Record<string, string> = { planner: 'Planner', executor: 'Executor', unknown: 'Model' }
 
 export interface OrchestrationButtonProps {
   t: (key: string, vars?: Record<string, string | number>) => string
@@ -53,7 +53,7 @@ export function OrchestrationButton(props: OrchestrationButtonProps): unknown {
     h('span', { style: { color: EXECUTOR, fontSize: '10.5px', fontWeight: 700 } }, String(n))
   const orchLabel = (() => {
     const v = props.t('orch.btn');
-    return v === 'orch.btn' ? '编排' : v;
+    return v === 'orch.btn' ? 'Orch' : v;
   })();
   if (snapshot === null) {
     return h(
@@ -61,8 +61,8 @@ export function OrchestrationButton(props: OrchestrationButtonProps): unknown {
       {
         variant: 'pill',
         title: unavailable
-          ? '打开编排页（宿主暂未提供编排数据，可能需要重启 DSH）'
-          : liveRunning > 0 ? `打开编排页 · ${liveRunning} 个子代理/后台任务运行中` : '打开编排页（本轮还没有数据）',
+          ? 'Open orchestration (no data from the host, DSH may need a restart)'
+          : liveRunning > 0 ? `Open orchestration (${liveRunning} subagents or background tasks running)` : 'Open orchestration (no data for this turn yet)',
         className: 'agy-btn agy-orchestration-btn',
         style,
         onClick: open,
@@ -79,8 +79,8 @@ export function OrchestrationButton(props: OrchestrationButtonProps): unknown {
     : seats[0]
   const color = active === undefined ? 'var(--agy-text-secondary)' : active.role === 'planner' ? PLANNER : active.role === 'executor' ? EXECUTOR : 'var(--agy-text-secondary)'
   const title = active === undefined
-    ? '打开编排页'
-    : `${LABEL[active.role] ?? '模型'}: ${active.model} · ${active.calls} 次调用 · 本轮 ${active.inputTokens}→${active.outputTokens} tokens`
+    ? 'Open orchestration'
+    : `${LABEL[active.role] ?? 'Model'}: ${active.model}, ${active.calls} calls, ${active.inputTokens}→${active.outputTokens} tokens this turn`
   // The snapshot's own subagent list and the live tracker can disagree for a
   // tick; the larger count is the one the user can act on right now.
   const running = Math.max(snapshot.subagents.filter((s) => s.running).length, liveRunning)
@@ -93,7 +93,7 @@ export function OrchestrationButton(props: OrchestrationButtonProps): unknown {
       style,
       onClick: open,
     },
-    h('span', { style: { color, fontSize: '11px' }, title: live ? '本轮进行中' : '上一轮已结束' }, live ? '◐' : '◈'),
+    h('span', { style: { color, fontSize: '11px' }, title: live ? 'Turn in progress' : 'Last turn finished' }, live ? '◐' : '◈'),
     h('span', { style: { color: 'var(--agy-text-secondary)', fontSize: '10.5px' } }, active === undefined ? orchLabel : LABEL[active.role] ?? orchLabel),
     active !== undefined && active.short !== ''
       ? h('span', { style: { color, fontWeight: 700, fontSize: '10.5px' } }, active.short)

@@ -68,12 +68,12 @@ const log: SessionEventLike[] = [
 ]
 
 test('prompt asks for plain speech at the real content volume', () => {
-  const p = buildTranslationPrompt('原文内容', '中文（简体）', 4000)
-  assert.match(p, /讲成大白话/)
-  assert.match(p, /中文（简体）/)
-  assert.match(p, /别用行话/)
-  assert.match(p, /该长就长/)
-  assert.match(p, /别改原意/)
+  const p = buildTranslationPrompt('原文内容', 'English', 4000)
+  assert.match(p, /in plain English/)
+  assert.match(p, /English/)
+  assert.match(p, /Avoid jargon/)
+  assert.match(p, /at whatever length/)
+  assert.match(p, /Do not change the meaning/)
   assert.match(p, /<content>\n原文内容\n<\/content>/)
   // The rule list that produced headings and bullet lists is gone.
   assert.doesNotMatch(p, /结论先行/)
@@ -81,37 +81,37 @@ test('prompt asks for plain speech at the real content volume', () => {
   assert.doesNotMatch(p, /^\d\. /m)
   // Short source: no length talk at all. Long source: a "finish it" hint, NOT
   // the old "挑重点" compression ask — the reader wants the real volume.
-  assert.doesNotMatch(p, /原文比较长/)
-  const long = buildTranslationPrompt('x'.repeat(5_000), '中文（简体）', 8_000)
-  assert.match(long, /原文比较长/)
-  assert.match(long, /一步步讲完/)
+  assert.doesNotMatch(p, /The source is long/)
+  const long = buildTranslationPrompt('x'.repeat(5_000), 'English', 8_000)
+  assert.match(long, /The source is long/)
+  assert.match(long, /step by step/)
   assert.doesNotMatch(long, /挑重点/)
   assert.doesNotMatch(long, /输出 Markdown/)
   // The DSH session id is an anchor for "which thread is this", not history:
   // it only appears when the caller knows it.
-  assert.doesNotMatch(p, /DSH 会话/)
-  assert.match(buildTranslationPrompt('原文', '中文（简体）', 4000, 's1'), /DSH 会话 s1/)
+  assert.doesNotMatch(p, /DSH session/)
+  assert.match(buildTranslationPrompt('原文', 'English', 4000, 's1'), /DSH session s1/)
 })
 
 test('prompt pins the model to THIS message and to spoken register', () => {
   // The reader complained the output was complete but too professional, so the
   // instruction names the ONE reply it must explain, spells out the spoken
   // register, and forbids compressing the real content volume.
-  const p = buildTranslationPrompt('原文内容', '中文（简体）', 4000)
-  assert.match(p, /当前这一条 AI 回复/)
-  assert.match(p, /只讲这一条回复/)
-  assert.match(p, /该长就长/)
-  assert.match(p, /首先 \/ 其次|别写成标题/)
+  const p = buildTranslationPrompt('原文内容', 'English', 4000)
+  assert.match(p, /current AI reply/)
+  assert.match(p, /Explain only this reply/)
+  assert.match(p, /at whatever length/)
+  assert.match(p, /do not write headings/)
   // A bound conversation hears the persona once; the per-turn request must carry
   // the same pinning, or the model happily re-translates an earlier answer.
-  const b = buildTranslationRequest('原文内容', '中文（简体）', 4000)
-  assert.match(b, /当前这一条 AI 回复/)
-  assert.match(b, /讲成大白话/)
-  assert.match(b, /只讲这一条/)
+  const b = buildTranslationRequest('原文内容', 'English', 4000)
+  assert.match(b, /current AI reply/)
+  assert.match(b, /in plain English/)
+  assert.match(b, /Explain only this reply/)
   assert.match(b, /<content>\n原文内容\n<\/content>/)
-  assert.match(b, /只输出讲解本身/)
+  assert.match(b, /Output only the explanation/)
   assert.doesNotMatch(b, /^\d\. /m)
-  assert.match(buildTranslationRequest('x'.repeat(9_000), '中文（简体）', 8_000), /原文比较长/)
+  assert.match(buildTranslationRequest('x'.repeat(9_000), 'English', 8_000), /The source is long/)
 })
 
 test('chunkText never exceeds the cap and keeps every paragraph', () => {
@@ -295,26 +295,26 @@ test('the bound translation conversation gets a persona once and a per-turn requ
   const res = await service.translate({ text: '一段黑话', sessionId: 's1' })
   assert.equal(res.ok, true)
   const call = calls[0]!
-  assert.match(call.text!, /当前这一条 AI 回复/, 'the request names the reply it must explain')
+  assert.match(call.text!, /current AI reply/, 'the request names the reply it must explain')
   assert.match(call.text!, /<content>\n一段黑话\n<\/content>/, 'the source rides inside the request')
   const setup = call.setup ?? ''
-  assert.match(setup, /人话翻译器/)
-  assert.match(setup, /DSH 会话 id：s1/)
-  assert.match(setup, /只把需要翻译的原文发给你/)
+  assert.match(setup, /plain-language translator/)
+  assert.match(setup, /DSH session id: s1/)
+  assert.match(setup, /only send you source text/)
   assert.match(setup, /\/work\/project/, 'agy is told the session workspace')
   assert.match(setup, /session\.v4\.jsonl\.zstd/, 'and where the raw session log is')
   assert.match(setup, /zstd -dc/, 'and how to read it')
-  assert.match(setup, /<digest>[\s\S]*用户：/, 'with a digest of the asks so the first reply has context')
-  assert.match(setup, /「当前这一条」AI 回复/, 'the persona pins the clicked message too')
+  assert.match(setup, /<digest>[\s\S]*User: /, 'with a digest of the asks so the first reply has context')
+  assert.match(setup, /current AI reply only/, 'the persona pins the clicked message too')
   // The self-contained prompt still exists for hosts that do NOT bind.
-  assert.match(call.prompt, /讲成大白话/)
+  assert.match(call.prompt, /in plain English/)
   assert.match(call.prompt, /<content>\n一段黑话\n<\/content>/)
 })
 
 test('sessionDigest keeps asks and answers, newest first, bounded', () => {
   const d = sessionDigest(log, 8_000)
-  assert.match(d, /用户：/)
-  assert.match(d, /回复：/)
+  assert.match(d, /User: /)
+  assert.match(d, /Reply: /)
   assert.ok(d.indexOf('最终答复：构建通过。') >= 0, 'the answers are in there')
   const tight = sessionDigest(log, 400)
   assert.ok(tight.length <= 400 + 20, 'bounded, got ' + tight.length)

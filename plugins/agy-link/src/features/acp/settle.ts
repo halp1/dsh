@@ -40,8 +40,7 @@ export interface AcpPromptFlags {
 }
 
 export const THINKING_ONLY_NO_REPLY_NOTICE =
-  '⚠️ 模型本轮仅输出了思考过程，未返回正文答复或下一步工具调用（已自动尝试续写一次仍无正文）；请发送「继续」让其接着输出。\n'
-  + '⚠️ The model ended after thinking without a visible reply or tool call (even after an automatic continue nudge) — send "Continue" to resume.\n'
+  '⚠️ The model ended after thinking without a visible reply or tool call (even after an automatic continue nudge). Send "Continue" to resume.\n'
 
 /**
  * True when an ACP prompt ended with either an empty thinking-only turn (no

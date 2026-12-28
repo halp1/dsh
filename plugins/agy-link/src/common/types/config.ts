@@ -343,7 +343,7 @@ export interface PluginConfig {
   showHeaderBadge: boolean
   /**
    * Show per-message plain-language translate action button in chat assistant actions (default: true).
-   * Set false to hide the "译成人话" Gemini button.
+   * Set false to hide the "Translate to plain language" Gemini button.
    */
   showTranslateAction: boolean
   /**

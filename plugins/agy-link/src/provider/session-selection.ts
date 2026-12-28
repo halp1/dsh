@@ -31,21 +31,21 @@ function describeTierTransitionNotice(
   if (!tier) return null
   const label = result.account?.alias || result.account?.email || result.account?.id || 'default'
   const hints = result.bankedResetHints && result.bankedResetHints.length > 0
-    ? `（可用重置卡：${result.bankedResetHints.map((h) => `${h.alias} ×${h.count}`).join('、')}）`
+    ? ` (banked resets available: ${result.bankedResetHints.map((h) => `${h.alias} ×${h.count}`).join(', ')})`
     : ''
   if (tier === 'pool_credits' && prevTier !== 'pool_credits') {
-    return `[agy] 号池免费配额已用尽，当前回合自动启用 AI Credits 兜底（账号：${label}）${hints}。\n`
+    return `[agy] The pool's free quota is used up, so this turn is using AI Credits (account: ${label})${hints}.\n`
   }
   if (tier === 'gemini_api_key' && authMode === 'pool_fallback' && prevTier !== 'gemini_api_key') {
     if (result.routeFallback === false) {
       return prevTier !== undefined
-        ? `[agy] 当前回合按顺次策略切换至 Gemini API Key（${label}）。\n`
+        ? `[agy] This turn switched to a Gemini API key (${label}) under the sequential strategy.\n`
         : null
     }
-    return `[agy] 号池可用额度耗尽，当前回合自动切入 Gemini API Key 兜底（${label}；仅限 Gemini 模型，号池重置后将自动切回免费额度）${hints}。\n`
+    return `[agy] The pool's quota is used up, so this turn is using a Gemini API key (${label}, Gemini models only). It returns to the free quota after the pool resets${hints}.\n`
   }
   if (tier === 'pool_free' && (prevTier === 'pool_credits' || prevTier === 'gemini_api_key')) {
-    return `[agy] 号池免费配额已恢复，已自动切回账号：${label}。\n`
+    return `[agy] The pool's free quota is available again, switched back to account ${label}.\n`
   }
   return null
 }

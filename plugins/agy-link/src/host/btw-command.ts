@@ -24,15 +24,15 @@ export interface ParsedBtwArgs {
 }
 
 const HELP = [
-  '**/atw** — 不中断当前主回合、不写入主会话历史的旁路只读提问',
-  '- `/atw <问题>` — 发起旁路提问（主回合运行中亦可；答案流式显示在输入框上方 `/atw` 卡片）',
-  '- `/atw` — 打开或切回本会话的 `/atw` 卡片',
-  '- `/atw --new <问题>` — 开启新旁路线程（不沿用上一条 `/atw` 上下文）',
-  '- `/atw --wait <问题>` — 同步等待完整答复并输出到命令结果',
-  '- `/atw --model <id> --effort <low|medium|high> <问题>` — 临时指定模型/思考档',
-  '- `/atw copy` — 输出当前 `/atw` 答复全文',
-  '- `/atw dismiss` / `/atw clear` — 收起卡片 / 清空本会话 `/atw` 记录',
-  '- `/atw help` — 本说明',
+  '**/atw**: ask a read-only side question without interrupting the main turn or writing to the main session history',
+  '- `/atw <question>`: ask a side question (works while the main turn runs, the answer streams into the `/atw` card above the composer)',
+  '- `/atw`: open or return to this session\'s `/atw` card',
+  '- `/atw --new <question>`: start a new side thread (without the previous `/atw` context)',
+  '- `/atw --wait <question>`: wait for the full answer and print it in the command result',
+  '- `/atw --model <id> --effort <low|medium|high> <question>`: use another model or effort this time',
+  '- `/atw copy`: print the full current `/atw` answer',
+  '- `/atw dismiss` / `/atw clear`: close the card / clear this session\'s `/atw` history',
+  '- `/atw help`: show this help',
 ].join('\n')
 
 function ok(text?: string): CommandResult {
@@ -97,8 +97,8 @@ function sessionIdOf(invocation?: CommandInvocation): string {
 export function btwCommandDefinition(deps: BtwCommandDeps): CommandDefinition {
   return {
     name: 'atw',
-    description: 'Antigravity 旁路提问：不打断主回合、不污染会话历史的只读即时问答（/atw <问题>）',
-    input: { hint: '<问题> | copy | clear | help' },
+    description: 'Ask Antigravity a read-only side question without interrupting the main turn or adding to its history (/atw <question>)',
+    input: { hint: '<question> | copy | clear | help' },
     handler: async (invocation) => handleBtwCommand(deps, invocation),
   }
 }

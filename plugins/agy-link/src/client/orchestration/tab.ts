@@ -68,7 +68,7 @@ export function installOrchestrationTab(ctx: unknown): boolean {
         disposeTab = tabs.register({
           id: ORCHESTRATION_TAB_ID,
           kind: ORCHESTRATION_TAB_KIND,
-          title: () => '编排',
+          title: () => 'Orchestration',
         })
         let innerPaneDispose: (() => void) | null = null
         const offPane = host.slots.inject('sidebar.right.pane.tab', () => {

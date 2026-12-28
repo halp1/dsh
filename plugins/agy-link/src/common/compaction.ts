@@ -41,7 +41,7 @@ export function formatCompactionSummary(before: number, after: number): string {
 /**
  * Render standard compaction marker for the stream.
  * In raw markdown (and DSH markdown which escapes raw HTML), this surfaces as an elegant blockquote:
- * > [✂️ **上下文已压缩** · 128.5k → 14.2k tokens (-89%)](#agy-compaction-card?before=128500&after=14200&items=18&summary=...)
+ * > [✂️ **Context compacted**: 128.5k → 14.2k tokens (-89%)](#agy-compaction-card?before=128500&after=14200&items=18&summary=...)
  * In browser DSH, the client enhancer transforms it into the interactive native Compaction Card.
  */
 /** Percent-encode a value for use inside a markdown link destination.
@@ -54,5 +54,5 @@ function encodeForMarkdownUrl(value: string): string {
 export function renderCompactionMarker(notice: CompactionNotice): string {
   const summaryText = formatCompactionSummary(notice.beforeTokens, notice.afterTokens)
   const encodedSummary = notice.summary ? encodeForMarkdownUrl(notice.summary) : ''
-  return `> [✂️ **上下文已压缩** · ${summaryText}](#agy-compaction-card?before=${notice.beforeTokens}&after=${notice.afterTokens}&items=${notice.items}&summary=${encodedSummary})\n\n`
+  return `> [✂️ **Context compacted**: ${summaryText}](#agy-compaction-card?before=${notice.beforeTokens}&after=${notice.afterTokens}&items=${notice.items}&summary=${encodedSummary})\n\n`
 }

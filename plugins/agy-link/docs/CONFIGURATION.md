@@ -159,7 +159,7 @@ In non-interactive `plan` or `accept-edits` mode, directory or file reads outsid
 | `autoTranslate` | `DSH_AGY_AUTO_TRANSLATE` | `false` | Translate every completed turn |
 | `translateModel` | `DSH_AGY_TRANSLATE_MODEL` | `gemini-4-hydrogen` | Translate model, with catalog fallback. A persisted `gemini-3.8-flash` is rewritten to `gemini-4-hydrogen` (retired 2026-11-30) |
 | `translateEffort` | `DSH_AGY_TRANSLATE_EFFORT` | `low` | Reasoning effort for the translate model (`low` faster, `medium` / `high` more rigorous) |
-| `translateTargetLanguage` | `DSH_AGY_TRANSLATE_LANG` | `中文（简体）` | Target language wording in the prompt |
+| `translateTargetLanguage` | `DSH_AGY_TRANSLATE_LANG` | `English` | Target language wording in the prompt |
 | `translateDisplay` | `DSH_AGY_TRANSLATE_DISPLAY` | `'card'` | Translation presentation mode (`card` below reply or `replace`) |
 | `translateMaxChars` | `—` | `8000` | Source truncation limit |
 | `translateMaxTokens` | `—` | `4096` | Output token cap |
@@ -187,8 +187,8 @@ In non-interactive `plan` or `accept-edits` mode, directory or file reads outsid
 Image generation is exposed across three entry points — the in-chat **`agy_image`** DSH tool, the **`/agy image`** (`/agy img`) slash command, and the **`dsh-agy-image`** CLI (`image-generator` subagent steps also render as inline image preview cards):
 
 ```bash
-dsh-agy-image -p "一只柴犬，扁平插画风" -a 16:9 -o ./dog.jpg
-dsh-agy-image -p "把背景换成夜晚" -i ./day.png --json
+dsh-agy-image -p "A shiba inu, flat illustration" -a 16:9 -o ./dog.jpg
+dsh-agy-image -p "Change the background to night" -i ./day.png --json
 ```
 
 There is no HTTP endpoint. Settings → Antigravity exposes `imageModel` / `imageEffort`, the `imageTool` toggle, and a copyable

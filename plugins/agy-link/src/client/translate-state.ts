@@ -430,12 +430,12 @@ export const TranslateAction = (props?: Record<string, unknown>): unknown => {
 
 	const title =
 		state === 'working'
-			? tooltipText(props, 'tsl.translating', '翻译中…')
+			? tooltipText(props, 'tsl.translating', 'Translating…')
 			: state === 'error'
-				? tooltipText(props, 'tsl.retry', '重试')
+				? tooltipText(props, 'tsl.retry', 'Retry')
 				: state === 'done'
-					? tooltipText(props, 'tsl.done', '已生成译文')
-					: tooltipText(props, 'tsl.actionTip', '用 Gemini 把这条回复译成人话')
+					? tooltipText(props, 'tsl.done', 'Translation ready')
+					: tooltipText(props, 'tsl.actionTip', 'Rewrite this reply in plain language with Gemini')
 
 	const glyph =
 		state === 'working'

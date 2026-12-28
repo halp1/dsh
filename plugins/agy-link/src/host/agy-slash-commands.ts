@@ -189,7 +189,7 @@ async function handleAgoalCommand(deps: CommandDeps, invocation?: CommandInvocat
 export function agySlashCommandDefinitions(opts: AgySlashCommandsOpts): CommandDefinition[] {
   const { deps, armForcedPlan, clearForcedPlan, planMode } = opts
   return [
-    buildDirectSpec('aplan', 'plan', 'Antigravity 只读规划模式：制定方案，本轮强制禁用写文件修改（/aplan [任务]）', '[规划目标]', false, deps, (raw, _d, inv) => {
+    buildDirectSpec('aplan', 'plan', 'Antigravity read-only planning: draft a plan with file writes disabled for this turn (/aplan [task])', '[planning goal]', false, deps, (raw, _d, inv) => {
       const agent = inv?.agent as FollowupAgentLike | undefined
       if (!agent || typeof agent.followup !== 'function') {
         return err('No active DSH conversation agent is available to receive this command.')
@@ -206,33 +206,33 @@ export function agySlashCommandDefinitions(opts: AgySlashCommandsOpts): CommandD
     }),
     {
       name: 'agoal',
-      description: 'Antigravity 长程目标：创建并立即启动首轮执行，或控制 status/pause/resume/complete（/agoal <目标>）',
-      input: { hint: '<目标描述> | status | pause | resume | complete | clear', images: true },
+      description: 'Antigravity long-running goal: create one and start its first round, or control it with status/pause/resume/complete (/agoal <goal>)',
+      input: { hint: '<goal description> | status | pause | resume | complete | clear', images: true },
       handler: (invocation) => handleAgoalCommand(deps(), invocation),
     },
-    buildDirectSpec('agrill', 'grill-me', 'Antigravity 设计拷问（/grill-me）：在当前对话发起交互式追问对齐方案（/agrill [主题]）', '[主题或决策范围]', false, deps),
-    buildDirectSpec('aboost', 'boost', 'Antigravity 深度增强（/boost）：开启深度思考、多视角分析与严格验证（/aboost [任务]）', '[复杂任务]', false, deps),
-    buildDirectSpec('aswarm', 'swarm', 'Antigravity 蜂群协作（/swarm）：拆分并行子任务直接开跑（/aswarm <任务>）', '<任务描述>', true, deps, formatSwarmForward),
-    buildDirectSpec('ateamwork', 'teamwork', 'Antigravity 多代理协同（/teamwork）：以共享黑板协同执行大项目（/ateamwork <任务>）', '<项目任务>', true, deps),
-    buildDirectSpec('aschedule', 'schedule', 'Antigravity 定时/周期任务（/schedule）：设置计时器或定期巡检（/aschedule <指令>）', '<定时说明>', true, deps, formatScheduleForward),
-    buildDirectSpec('abrowser', 'browser', 'Antigravity 浏览器自动化（/browser）：启用网页交互、抓取与核验工作流（/abrowser <任务>）', '<网页任务>', true, deps),
-    buildDirectSpec('acmd', 'acmd', 'Antigravity 原生斜杠命令直通车（/acmd </命令 参数> | list）', '</command [args]> | list', false, deps, formatRawCmd),
+    buildDirectSpec('agrill', 'grill-me', 'Antigravity design grilling (/grill-me): answer probing questions to align on a plan (/agrill [topic])', '[topic or decision scope]', false, deps),
+    buildDirectSpec('aboost', 'boost', 'Antigravity boost (/boost): deep thinking, multiple perspectives, and strict verification (/aboost [task])', '[complex task]', false, deps),
+    buildDirectSpec('aswarm', 'swarm', 'Antigravity swarm (/swarm): split work into parallel subtasks and start right away (/aswarm <task>)', '<task description>', true, deps, formatSwarmForward),
+    buildDirectSpec('ateamwork', 'teamwork', 'Antigravity teamwork (/teamwork): run a large project with multiple agents on a shared board (/ateamwork <task>)', '<project task>', true, deps),
+    buildDirectSpec('aschedule', 'schedule', 'Antigravity scheduled tasks (/schedule): set a timer or recurring check (/aschedule <instruction>)', '<schedule description>', true, deps, formatScheduleForward),
+    buildDirectSpec('abrowser', 'browser', 'Antigravity browser automation (/browser): interact with, scrape, and verify web pages (/abrowser <task>)', '<web task>', true, deps),
+    buildDirectSpec('acmd', 'acmd', 'Run any native Antigravity slash command (/acmd </command args> | list)', '</command [args]> | list', false, deps, formatRawCmd),
     {
       name: 'acompact',
-      description: 'Antigravity 压缩会话：生成摘要并重置 agy 会话绑定（/acompact [焦点]）',
-      input: { hint: '[保留焦点]' },
+      description: 'Compact the Antigravity session: summarize it and reset the agy session binding (/acompact [focus])',
+      input: { hint: '[focus to keep]' },
       handler: (invocation) => handleCompact(deps(), toCommandContext('compact', invocation.rawInput ?? '', invocation)),
     },
     {
       name: 'afork',
-      description: 'Antigravity 会话分叉与回溯：保存/列出/切换或新开分支（/afork [list|restore <id>|<探索问题>]）',
-      input: { hint: '[list | restore <id> | 分支探索问题]' },
+      description: 'Fork or rewind the Antigravity session: save, list, switch, or start branches (/afork [list|restore <id>|<question>])',
+      input: { hint: '[list | restore <id> | question to explore]' },
       handler: (invocation) => handleFork(deps(), toCommandContext('fork', invocation.rawInput ?? '', invocation)),
     },
     {
       name: 'alearn',
-      description: 'Antigravity 经验沉淀：提炼当前会话规范并可选写入 .agents/（/alearn [--apply] [焦点]）',
-      input: { hint: '[--apply] [提炼方向]' },
+      description: 'Distill conventions from this Antigravity session and optionally write them to .agents/ (/alearn [--apply] [focus])',
+      input: { hint: '[--apply] [focus]' },
       handler: (invocation) => handleLearn(deps(), toCommandContext('learn', invocation.rawInput ?? '', invocation)),
     },
   ]
