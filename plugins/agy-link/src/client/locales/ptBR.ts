@@ -212,7 +212,7 @@ export const ptBR: AgyDictionary = {
   'config.imageCopied': 'Comando copiado',
   'config.imageCopyFailed': 'Falha ao copiar — selecione o comando manualmente',
   'config.showHeaderBadge': 'Ícone de status no cabeçalho',
-  'config.showHeaderBadgeDesc': 'Exibe o emblema de status do Antigravity na barra de ferramentas do cabeçalho da conversa',
+  'config.showHeaderBadgeDesc': 'Exibe o emblema de status do Antigravity e o botão de Orquestração no cabeçalho da conversa',
   'config.showTranslateAction': 'Botão de tradução',
   'config.showTranslateActionDesc': 'Exibe o botão de tradução sob as mensagens do assistente',
   'config.showOrchestration': 'Painel e modelos de orquestração',

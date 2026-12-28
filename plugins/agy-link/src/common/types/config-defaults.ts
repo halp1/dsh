@@ -106,7 +106,7 @@ export function defaultConfig(): PluginConfig {
     translateBindConversation: true,
     translateSkipSameModel: true,
     translateMinIntervalMs: 3_000,
-    showHeaderBadge: true,
+    showHeaderBadge: false,
     showTranslateAction: true,
     showOrchestration: true,
     nativeSubagents: true,

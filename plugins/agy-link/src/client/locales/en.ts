@@ -212,7 +212,7 @@ export const en: AgyDictionary = {
   'config.imageCopied': 'Command copied',
   'config.imageCopyFailed': 'Copy failed — select the command manually',
   'config.showHeaderBadge': 'Header status badge',
-  'config.showHeaderBadgeDesc': 'Show the Antigravity status badge in the conversation header toolbar (text hidden on small screens)',
+  'config.showHeaderBadgeDesc': 'Show the Antigravity status badge and Orchestration chip in the conversation header',
   'config.showTranslateAction': 'Translate button',
   'config.showTranslateActionDesc': 'Show the "Translate to plain text" button under assistant messages',
   'config.showOrchestration': 'Orchestration UI & models',

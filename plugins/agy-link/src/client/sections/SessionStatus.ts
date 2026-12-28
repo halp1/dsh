@@ -137,7 +137,10 @@ const closeConsoleModal = (): void => {
 
 function HeaderBadge({ hostId, sessionId, t }: { hostId: string; sessionId: string; t: StatusTranslator }): unknown {
 	const { status } = useAgyStatus();
-	const view = useSessionView(sessionId);
+	// Hidden by default: wait for the first status so the chips never flash on load,
+	// and skip the session-view poll while there is nothing to render.
+	const visible = status !== null && isUiVisible(status, 'showHeaderBadge');
+	const view = useSessionView(visible ? sessionId : '');
 	// Wall-clock tick: cooldown dots derive from Date.now() and the payload
 	// does not change when a cooldown lapses.
 	const [, setTimeTick] = useState(0);
@@ -146,7 +149,7 @@ function HeaderBadge({ hostId, sessionId, t }: { hostId: string; sessionId: stri
 		return () => clearInterval(timer);
 	}, []);
 
-	if (!isUiVisible(status, 'showHeaderBadge')) {
+	if (!visible) {
 		return null;
 	}
 

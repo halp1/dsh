@@ -225,9 +225,9 @@ Both are editable in **Settings → Antigravity** (in the `/atw Side Questions` 
 
 | Key | Environment | Default | Description |
 | --- | --- | --- | --- |
-| `showHeaderBadge` | `DSH_AGY_SHOW_HEADER_BADGE` | `true` | Show the AGY status badge in the conversation header toolbar; `false` hides it (the console dialog stays reachable from Settings). On viewports ≤ 680 px the badge label is hidden automatically, leaving the status dot |
+| `showHeaderBadge` | `DSH_AGY_SHOW_HEADER_BADGE` | `false` | Show the AGY status badge and Orchestration chip in the conversation header toolbar (the console stays reachable from Settings either way). On viewports ≤ 680 px the badge label is hidden automatically, leaving the status dot |
 | `showTranslateAction` | `DSH_AGY_SHOW_TRANSLATE_ACTION` | `true` | Show the per-reply "translate to plain language" button; `false` hides only that button, not the translation cards or `/tsl` |
-| `showOrchestration` | `DSH_AGY_SHOW_ORCHESTRATION` | `true` | Show the Orchestration header entry, right-sidebar panel, orchestrator model settings, and `gemini-pro-orchestrator*` picker entries (#258) |
+| `showOrchestration` | `DSH_AGY_SHOW_ORCHESTRATION` | `true` | Show the Orchestration header chip (requires `showHeaderBadge`), right-sidebar panel, orchestrator model settings, and `gemini-pro-orchestrator*` picker entries (#258) |
 | `nativeSubagents` | `DSH_AGY_NATIVE_SUBAGENTS` | `true` | Allow AGY native subagent tools (`invoke_subagent`, `define_subagent`, `manage_subagents`, `browser_subagent`) and header activity pill (#258) |
 
 Both are opt-out (only an explicit `false` hides anything), settable from **Settings → Antigravity**, and take effect on the next 3 s status poll without a reload. See `.spec/ui-visibility.md`.

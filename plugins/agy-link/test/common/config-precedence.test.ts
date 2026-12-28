@@ -110,8 +110,8 @@ test('selectedModels accepts string arrays, drops junk, and env wins as a comma 
   assert.deepEqual(resolveConfig({ selectedModels: ['entry-model'] }, { DSH_AGY_SELECTED_MODELS: ' , ' }, {}).selectedModels, ['entry-model'])
 })
 
-test('showHeaderBadge, showTranslateAction, showOrchestration, nativeSubagents default to true, accept overrides and env', () => {
-  assert.equal(defaultConfig().showHeaderBadge, true)
+test('visibility switches have their documented defaults and accept overrides and env', () => {
+  assert.equal(defaultConfig().showHeaderBadge, false)
   assert.equal(defaultConfig().showTranslateAction, true)
   assert.equal(defaultConfig().showOrchestration, true)
   assert.equal(defaultConfig().nativeSubagents, true)
@@ -270,7 +270,7 @@ test('every DSH_AGY_* env override is honoured, and junk values never corrupt th
   assert.equal(junk.mcpConfigScope, base.mcpConfigScope)
   assert.equal(junk.quotaPollIntervalMs, base.quotaPollIntervalMs)
   assert.equal(junk.promptMaxBytes, base.promptMaxBytes)
-  assert.equal(junk.showHeaderBadge, true)
+  assert.equal(junk.showHeaderBadge, false)
   assert.equal(junk.showTranslateAction, true)
   assert.equal(junk.poolWideCatalog, false)
   assert.equal(junk.imageTimeoutMs, base.imageTimeoutMs)

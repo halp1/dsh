@@ -337,8 +337,8 @@ export interface PluginConfig {
   /** Minimum spacing between automatic translations inside one session (0 = no throttle). */
   translateMinIntervalMs: number
   /**
-   * Show Antigravity status badge in the conversation header toolbar (default: true).
-   * Set false to hide it (especially on mobile / narrow viewports).
+   * Show the Antigravity status badge and Orchestration chip in the conversation
+   * header toolbar (default: false).
    */
   showHeaderBadge: boolean
   /**

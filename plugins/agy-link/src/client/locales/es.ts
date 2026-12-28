@@ -212,7 +212,7 @@ export const es: AgyDictionary = {
   'config.imageCopied': 'Comando copiado',
   'config.imageCopyFailed': 'Error al copiar — selecciona el comando manualmente',
   'config.showHeaderBadge': 'Insignia de estado en la cabecera',
-  'config.showHeaderBadgeDesc': 'Muestra la insignia de estado de Antigravity en la barra de la cabecera de la conversación (el texto se oculta en pantallas pequeñas)',
+  'config.showHeaderBadgeDesc': 'Muestra la insignia de estado de Antigravity y el botón de Orquestación en la cabecera de la conversación',
   'config.showTranslateAction': 'Botón de traducción',
   'config.showTranslateActionDesc': 'Muestra el botón «Traducir a lenguaje sencillo» bajo los mensajes del asistente',
   'config.showOrchestration': 'Vista y modelos de orquestación',

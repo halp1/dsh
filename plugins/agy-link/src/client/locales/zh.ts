@@ -212,7 +212,7 @@ export const zh = {
   'config.imageCopied': '命令已复制',
   'config.imageCopyFailed': '复制失败，请手动选择命令',
   'config.showHeaderBadge': '会话状态徽标',
-  'config.showHeaderBadgeDesc': '在会话头部工具栏显示 Antigravity 状态与账号徽标（窄屏/手机端会自动隐藏文字标签）',
+  'config.showHeaderBadgeDesc': '在会话头部工具栏显示 Antigravity 状态徽标与「编排」按钮',
   'config.showTranslateAction': '单条翻译按钮',
   'config.showTranslateActionDesc': '在助理消息下方操作栏显示「译成人话」按钮',
   'config.showOrchestration': '编排视图与编排模型',
