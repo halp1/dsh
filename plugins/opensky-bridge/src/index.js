@@ -99,7 +99,8 @@ export async function apply(ctx, rawConfig) {
   const token = await loadToken(tokenPath);
   const bridge = new Bridge({ llm: ctx.llm, attachments: ctx.attachments, logger, config });
   const { models, chat } = createHandlers({ bridge, token, logger });
-  const route = (path, handler) => ctx.effect(() => ctx.webServer.register({ kind: 'exact', path, handler }), `opensky-bridge: ${path}`);
+  // Opensky sends the bridge key, not a DSH login, so the handlers do their own check.
+  const route = (path, handler) => ctx.effect(() => ctx.webServer.register({ kind: 'exact', path, auth: 'anonymous', handler }), `opensky-bridge: ${path}`);
   route(`${BASE_PATH}/models`, models);
   route(`${BASE_PATH}/chat/completions`, chat);
   logger.info(`opensky-bridge: serving ${BASE_PATH}, key in ${tokenPath}`);
