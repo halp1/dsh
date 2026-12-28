@@ -14,12 +14,21 @@
  */
 
 import * as llm from '@deepseek-ai/dsh-llm'
-import type { ContentBlock, Message as HostMessage } from '@deepseek-ai/dsh-llm'
+import type { ContentBlock, LlmErrorOptions, Message as HostMessage } from '@deepseek-ai/dsh-llm'
+import type {} from '@deepseek-ai/dsh-llm/types'
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface ModelModalityMap {
     audio: 'audio'
   }
+}
+
+/**
+ * An `LlmError` with a code outside the host's built-in list. The host accepts
+ * any code at run time, but since DSH 0.3 its types only name the built-in ones.
+ */
+export function llmError(message: string, code: string, options?: LlmErrorOptions): llm.LlmError {
+  return new llm.LlmError(message, code as ConstructorParameters<typeof llm.LlmError>[1], options)
 }
 
 /** Tool-result blocks used by older hosts and imported histories. */

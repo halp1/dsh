@@ -2,14 +2,42 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { registerHooks } from 'node:module'
+import { createRequire, registerHooks } from 'node:module'
 import { PartialArguments } from '@deepseek-ai/dsh-util-values'
 // The host primitives ship CSS modules; Node needs only their empty class map
 // for these pure-logic / server-render tests, not a browser stylesheet loader.
+// Its package root is an empty Host entry in Node since DSH 0.3, so run the
+// browser module and re-export what its factory returns.
+const PRIMITIVES = '@deepseek-ai/dsh-client-ui-primitives'
+const primitives = (() => {
+  type Factory = (require: (id: string) => unknown) => unknown
+  const nodeRequire = createRequire(import.meta.url)
+  const factories = new Map<string, Factory>()
+  const scope = globalThis as unknown as { window?: unknown; document?: unknown }
+  const previous = { window: scope.window, document: scope.document }
+  // The module installs its stylesheet while loading.
+  const element = () => ({ dataset: {}, style: {}, setAttribute() {}, append() {}, appendChild() {} })
+  scope.document = { querySelector: () => null, createElement: element, createTextNode: element, head: element(), documentElement: element() }
+  scope.window = { addEventListener() {}, removeEventListener() {}, __ModuleLoader__: { load: (module: { chunk?: string; factory: Factory }) => {
+    factories.set(module.chunk === undefined ? '.' : './' + module.chunk, module.factory)
+  } } }
+    const load = (id: string): unknown => factories.has(id) ? factories.get(id)!(load)
+    : id === '@deepseek-ai/dsh-client-ui-slots/client' ? {} : nodeRequire(id)
+  try {
+    nodeRequire(PRIMITIVES + '/client')
+    return load('.') as Record<string, unknown>
+  } finally {
+    Object.assign(scope, previous)
+  }
+})()
+Object.assign(globalThis, { __testPrimitives: primitives })
 const css = registerHooks({ load(url, context, nextLoad) {
-  return url.endsWith('.css')
-    ? { format: 'module', source: 'export default {}', shortCircuit: true }
-    : nextLoad(url, context)
+  if (url.endsWith('.css')) return { format: 'module', source: 'export default {}', shortCircuit: true }
+  if (/dsh-client-ui-primitives\/lib\/index\.js$/.test(url)) {
+    const names = Object.keys(primitives).filter(name => /^[A-Za-z_$][\w$]*$/.test(name) && name !== 'default')
+    return { format: 'module', source: `export const { ${names.join(', ')} } = globalThis.__testPrimitives`, shortCircuit: true }
+  }
+  return nextLoad(url, context)
 } })
 const { AccountWindows, CodexExhaustionNotice, compactSegment, createCurrentModelReader, previewWindows,
   collapsedDisplays, expandedDisplays, retainSubscriptionSelection, usageBadgeIcon } = await import('../src/client/SubscriptionUsageBadge.js')

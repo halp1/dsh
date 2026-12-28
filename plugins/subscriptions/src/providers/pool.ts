@@ -8,6 +8,7 @@
  * content chunk has been emitted (leading usage remains buffered).
  */
 
+import { llmError } from '../compat.js'
 import {
   EMPTY_RESPONSE_CODE,
   LlmAdapter,
@@ -287,7 +288,7 @@ export class PoolAdapter extends LlmAdapter {
         }
         if (first.value.type === 'finish' && first.value.reason.kind === 'error') {
           const failure = first.value.reason.failure
-          throw new LlmError(failure.message, failure.code, failure)
+          throw llmError(failure.message, failure.code, failure)
         }
       } catch (error: unknown) {
         try { await iterator.return?.() } catch { /* preserve the attempt failure */ }
@@ -450,7 +451,7 @@ export class PoolAdapter extends LlmAdapter {
     }
     const failure = last?.error instanceof LlmError ? last.error.failure : undefined
     this.options.onWarn(message)
-    return new LlmError(message, code, {
+    return llmError(message, code, {
       ...retryAfterMs === undefined ? {} : { providerRetryAfterMs: retryAfterMs },
       ...failure?.status === undefined ? {} : { status: failure.status },
       ...failure?.requestId === undefined ? {} : { requestId: failure.requestId },

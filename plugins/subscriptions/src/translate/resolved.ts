@@ -6,6 +6,7 @@
  * base64 data.
  */
 
+import { llmError } from '../compat.js'
 import { LlmError } from '@deepseek-ai/dsh-llm'
 import * as llm from '@deepseek-ai/dsh-llm'
 import type { CompatibleContentBlock as ContentBlock, CompatibleMessage as Message, LegacyToolResultBlock as ToolResultBlock } from '../compat.js'
@@ -147,19 +148,20 @@ export function requiredImageOffloadCount(messages: readonly TranslatableMessage
 /**
  * The request projection for one oversized image, or undefined when it fits.
  * Hosts before DSH 0.1.7 read a pixel budget (`maxPixels`), later ones the
- * target edges (`width`/`height`); each validates only its own fields, so
- * one projection carries both.
+ * target edges (`width`/`height`), and DSH 0.3 split `maxBytes` into a hard and
+ * a preferred limit; each validates only its own fields, so one projection
+ * carries them all.
  */
 export function imageRequestTarget(
   ref: { width: number; height: number },
   limit: ImageRequestLimit,
-): { width: number; height: number; maxPixels: number; maxBytes: number } | undefined {
+): { width: number; height: number; maxPixels: number; maxBytes: number; maxImageBytes: number; imageTargetBytes: number } | undefined {
   const longEdge = Math.max(ref.width, ref.height)
   if (!(longEdge > limit.maxEdge)) return undefined
   const short = (edge: number): number => Math.max(1, Math.floor(edge * limit.maxEdge / longEdge))
   const width = ref.width >= ref.height ? limit.maxEdge : short(ref.width)
   const height = ref.width >= ref.height ? short(ref.height) : limit.maxEdge
-  return { width, height, maxPixels: width * height, maxBytes: limit.maxBytes }
+  return { width, height, maxPixels: width * height, maxBytes: limit.maxBytes, maxImageBytes: limit.maxBytes, imageTargetBytes: limit.maxBytes }
 }
 
 /**
@@ -189,14 +191,14 @@ export async function resolveImages(
     ? !('offloaded' in block && block.offloaded === true)
     : block.type === 'tool-result' && block.content.some(hasRetainedImage)
   if (attachments === undefined && messages.some(message => message.content.some(hasRetainedImage))) {
-    throw new LlmError(
+    throw llmError(
       'dsh-plugin-subscriptions: the request carries an image but no attachments service is mounted; '
       + 'image input requires the harness attachment store',
       'UNSUPPORTED',
     )
   }
   const readForRequest = async (ref: ImageAttachmentRef) => {
-    if (attachments === undefined) throw new LlmError('No attachment service for retained image', 'UNSUPPORTED')
+    if (attachments === undefined) throw llmError('No attachment service for retained image', 'UNSUPPORTED')
     const target = limit === undefined ? undefined : imageRequestTarget(ref, limit)
     if (target !== undefined) {
       try {

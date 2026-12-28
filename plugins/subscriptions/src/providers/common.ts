@@ -6,6 +6,7 @@
  * promise (`inflight`), so a rotating refresh token is never spent twice.
  */
 
+import { llmError } from '../compat.js'
 import { createHash, randomUUID } from 'node:crypto'
 import {
   CONTEXT_WINDOW_EXCEEDED_CODE,
@@ -151,7 +152,7 @@ export async function httpLlmError(
   if (reset === undefined && rateLimited) {
     options.onWarn?.(`${label}: ${rateLimitDiagnostics(response, body)}`)
   }
-  return new LlmError(message, code, {
+  return llmError(message, code, {
     status: response.status,
     ...reset === undefined ? {} : { providerRetryAfterMs: waitFromReset(reset, now) },
   })

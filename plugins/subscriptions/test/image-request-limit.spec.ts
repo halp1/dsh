@@ -11,7 +11,7 @@ import { AccountTokenManager } from '../src/providers/accounts.js'
 import type { ClaudeSession } from '../src/auth/store.js'
 import type { CompatibleMessage } from '../src/compat.js'
 
-const LIMIT = { maxEdge: 2000, maxBytes: 3_750_000 }
+const LIMIT = { maxEdge: 2000, maxBytes: 3_750_000, maxImageBytes: 3_750_000, imageTargetBytes: 3_750_000 }
 const WIDE = { attachmentId: 'wide', mediaType: 'image/png', bytes: 9, width: 2560, height: 1215 }
 const TALL = { attachmentId: 'tall', mediaType: 'image/png', bytes: 9, width: 1800, height: 2329 }
 const SMALL = { attachmentId: 'small', mediaType: 'image/png', bytes: 9, width: 800, height: 600 }
@@ -79,8 +79,8 @@ function store(options: { projection?: 'unsupported' } = {}) {
 
 test('image request targets fit the long edge and carry both host projection shapes', () => {
   // Pre-0.1.7 hosts read maxPixels, 0.1.7+ hosts read width/height.
-  assert.deepEqual(imageRequestTarget(WIDE, LIMIT), { width: 2000, height: 949, maxPixels: 1_898_000, maxBytes: 3_750_000 })
-  assert.deepEqual(imageRequestTarget(TALL, LIMIT), { width: 1545, height: 2000, maxPixels: 3_090_000, maxBytes: 3_750_000 })
+  assert.deepEqual(imageRequestTarget(WIDE, LIMIT), { width: 2000, height: 949, maxPixels: 1_898_000, maxBytes: 3_750_000, maxImageBytes: 3_750_000, imageTargetBytes: 3_750_000 })
+  assert.deepEqual(imageRequestTarget(TALL, LIMIT), { width: 1545, height: 2000, maxPixels: 3_090_000, maxBytes: 3_750_000, maxImageBytes: 3_750_000, imageTargetBytes: 3_750_000 })
   assert.equal(imageRequestTarget({ width: 2000, height: 2000 }, LIMIT), undefined)
   assert.equal(imageRequestTarget(SMALL, LIMIT), undefined)
 })
