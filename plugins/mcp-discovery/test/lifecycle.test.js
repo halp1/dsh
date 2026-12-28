@@ -14,7 +14,7 @@ test('post-policy value replacements cannot create durable activation metadata',
   assert.deepEqual(result.meta, {});
   undo();
   assert.deepEqual(text(await f.call(SELECT, { action: 'status' })).selected, []);
-  const restored = f.makeAgent(f.agent.session.snapshotEvents());
+  const restored = await f.makeAgent(f.agent.session.snapshotEvents());
   assert.ok(!(await f.assemble(restored)).tools.some((tool) => tool.name === f.R || tool.name === f.G));
 });
 
@@ -28,7 +28,7 @@ test('compaction replacement of an old result never resurrects removed tools', a
     surfaceOp: { op: 'replace', startSeq: previous.seq, endSeq: previous.seq }, sourceEventSeqs: [previous.seq],
   });
   assert.deepEqual(text(await f.call(SELECT, { action: 'status' })).selected, []);
-  const restored = f.makeAgent(f.agent.session.snapshotEvents());
+  const restored = await f.makeAgent(f.agent.session.snapshotEvents());
   assert.ok(!(await f.assemble(restored)).tools.some((tool) => tool.name === f.R));
 });
 
@@ -36,7 +36,7 @@ test('only the latest snapshot is validated against changed limits and namespace
   const f = await fixture(t);
   await f.call(SELECT, { action: 'add', names: [f.R, f.G] });
   await f.call(SELECT, { action: 'replace', names: [] });
-  const restored = f.makeAgent(f.agent.session.snapshotEvents());
+  const restored = await f.makeAgent(f.agent.session.snapshotEvents());
   const smaller = new Discovery(f.ctx, resolveConfig({ servers: ['rea'], maxSelectedTools: 1 }));
   assert.deepEqual([...smaller.state(restored.session)], []);
 });
@@ -112,7 +112,7 @@ test('plugin restart restores selection; disposal restores eager behavior withou
 test('bytes report managed serialized declarations without mislabeling tokens', async (t) => {
   const f = await fixture(t);
   const bytes = (value) => Buffer.byteLength(JSON.stringify(value));
-  const eager = f.ctx.tools.schemas(f.agent);
+  const eager = f.schemas();
   const fullBytes = eager.reduce((total, tool) => total + bytes(tool), 0);
   const cold = await f.assemble();
   assert.ok(cold.tools.reduce((total, tool) => total + bytes(tool), 0) < fullBytes / 10);

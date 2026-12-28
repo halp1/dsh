@@ -27,9 +27,9 @@ test('browser tools are hidden until selected and other plugin tools can opt int
   assert.ok(warm.includes('dsh_browser_open') && warm.includes('widget_search'));
   assert.ok(!warm.includes('dsh_browser_snapshot'));
   assert.equal((await f.call('dsh_browser_open', { input: 'native' })).isError, false);
-  const resumed = f.makeAgent(f.agent.session.snapshotEvents());
+  const resumed = await f.makeAgent(f.agent.session.snapshotEvents());
   assert.ok(names(await f.assemble(resumed)).includes('widget_search'));
-  assert.ok(!names(await f.assemble(f.makeAgent())).includes('widget_search'));
+  assert.ok(!names(await f.assemble(await f.makeAgent())).includes('widget_search'));
 });
 
 test('live policy changes revoke saved selections, blocked tools never enter search or dispatch', async (t) => {
@@ -45,11 +45,11 @@ test('live policy changes revoke saved selections, blocked tools never enter sea
   const catalog = discovery.search({ query: 'browser decompile' }, exec);
   assert.deepEqual(catalog.tools, []);
   assert.throws(() => discovery.select({ action: 'add', names: ['dsh_browser_open'] }, exec));
-  const blocked = discovery.filter({ tools: f.ctx.tools.schemas(f.agent), sections: [] }, { scope: f.agent });
+  const blocked = discovery.filter({ tools: f.schemas(), sections: [] }, { scope: f.agent });
   assert.ok(!names(blocked).includes('dsh_browser_open') && !names(blocked).includes(f.R));
   discovery.updateConfig({ prefixes: [{ prefix: 'dsh_browser_', mode: 'on-demand' }] });
   assert.ok(discovery.guard(exec));
-  assert.ok(!names(discovery.filter({ tools: f.ctx.tools.schemas(f.agent), sections: [] }, { scope: f.agent })).includes('dsh_browser_open'));
+  assert.ok(!names(discovery.filter({ tools: f.schemas(), sections: [] }, { scope: f.agent })).includes('dsh_browser_open'));
 });
 
 test('exact rules override longest prefixes and scoped restrictions still win', async (t) => {

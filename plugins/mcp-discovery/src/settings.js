@@ -3,6 +3,7 @@ import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, un
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { resolveConfig } from './config.js';
+import { toolSchemas } from './host-tools.js';
 
 export const SETTINGS_API_PATH = '/api/dsh-mcp-discovery.settings';
 const record = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -96,7 +97,7 @@ export function settingsHandler(store, discovery, tools) {
     discovery.updateConfig(saved.settings);
     return {
       ...saved,
-      tools: tools.schemas().map(({ name, description }) => ({ name, description: String(description ?? '').replace(/\s+/gu, ' ').slice(0, 240) }))
+      tools: toolSchemas(tools).map(({ name, description }) => ({ name, description: String(description ?? '').replace(/\s+/gu, ' ').slice(0, 240) }))
         .sort((a, b) => a.name.localeCompare(b.name)),
     };
   };

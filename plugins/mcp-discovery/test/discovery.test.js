@@ -17,7 +17,7 @@ test('cold request keeps unrelated tools but no managed schemas or server instru
   const f = await fixture(t);
   const assembly = await f.assemble();
   assert.deepEqual(names(assembly).sort(), ['bash', f.N, SEARCH, SELECT].sort());
-  assert.equal(assembly.sections.some((s) => s.name === 'mcp:rea' || s.name === 'mcp:gworkspace'), false);
+  assert.ok(assembly.sections.filter((s) => s.name === 'mcp:rea' || s.name === 'mcp:gworkspace').every((s) => s.retire));
   assert.ok(assembly.sections.some((s) => s.name === 'mcp:n8n'));
   assert.ok(!JSON.stringify(assembly).includes('REA ORIGINAL GUIDANCE'));
 });
@@ -54,7 +54,7 @@ test('selection exposes only exact original schemas and preserves native executi
   const assembly = await f.assemble();
   assert.ok(names(assembly).includes(f.R));
   assert.ok(!names(assembly).includes(f.G));
-  assert.deepEqual(assembly.tools.find((t) => t.name === f.R), f.ctx.tools.schemas(f.agent).find((t) => t.name === f.R));
+  assert.deepEqual(assembly.tools.find((t) => t.name === f.R), f.schemas().find((t) => t.name === f.R));
   assert.ok(assembly.sections.some((s) => s.name === 'mcp:rea' && s.text === 'REA ORIGINAL GUIDANCE'));
   assert.equal((await f.call(f.R, {})).isError, true);
   assert.equal((await f.call(f.R, { input: 'ok' })).isError, false);
@@ -79,12 +79,12 @@ test('add/remove/replace/status, limits and unknown names are atomic', async (t)
 test('independent chats, same-session restore, and forks do not share selection', async (t) => {
   const f = await fixture(t);
   await f.call(SELECT, { action: 'add', names: [f.G] });
-  const second = f.makeAgent();
+  const second = await f.makeAgent();
   assert.ok(!names(await f.assemble(second)).includes(f.G));
   const history = f.agent.session.snapshotEvents();
-  const restored = f.makeAgent(history);
+  const restored = await f.makeAgent(history);
   assert.ok(names(await f.assemble(restored)).includes(f.G));
-  const fork = f.makeAgent(history, { isSeeded: true, parentSession: f.agent.session.id }, history.length);
+  const fork = await f.makeAgent(history, { isSeeded: true, parentSession: f.agent.session.id }, history.length);
   assert.ok(!names(await f.assemble(fork)).includes(f.G));
   assert.ok(!history.some((event) => event.type.startsWith('mcp-discovery/')));
   // Names live in normal result metadata, never in an unknown event type.
@@ -141,37 +141,32 @@ test('cancelled and post-policy-blocked selections do not mutate state', async (
 test('executor-owned schemas stay filtered even when a waterfall returns eager tools', async (t) => {
   const f = await fixture(t);
   f.ctx.on('system-prompt/assemble', async (assembly, _context, next) => ({
-    ...await next(), tools: f.ctx.tools.schemas(f.agent),
+    ...await next(), tools: f.schemas(),
   }), { global: true });
   assert.ok(!names(await f.assemble()).includes(f.R));
   await f.call(SELECT, { action: 'add', names: [f.G] });
-  const toolSet = await f.ctx.tools.resolve({ agent: f.agent, signal: new AbortController().signal });
-  try {
-    const warm = await f.assemble(f.agent, { toolSet });
-    assert.ok(names(warm).includes(f.G));
-    assert.ok(!names(warm).includes(f.R));
-    toolSet.dispose();
-    assert.deepEqual(names(await f.assemble(f.agent, { toolSet })), []);
-  } finally { toolSet.dispose(); }
+  const warm = await f.assemble();
+  assert.ok(names(warm).includes(f.G));
+  assert.ok(!names(warm).includes(f.R));
 });
 
 test('unsupported scoped executors fail without exposing their generated SDK', async (t) => {
   const f = await fixture(t);
-  f.agent.ctx.tools.setExecutor({
-    sections: [{ name: 'tools:sdk', order: 5000, text: 'all tools' }],
-    describe: () => ({ schemas: [{ name: 'run_code', description: 'program', parameters: { type: 'object' } }] }),
-    execute: () => { throw new Error('must not execute'); },
+  const program = f.nativeTool('run_code', 'program');
+  f.agent.ctx.tools.setRoot({
+    register: () => () => {}, include: () => () => {},
+    get: (name) => name === 'run_code' ? program : undefined, getAll: () => [program],
   });
   await assert.rejects(f.assemble(), /PTC|native/);
-  // The sibling still uses the original native executor and remains lazy.
-  assert.ok(!names(await f.assemble(f.makeAgent())).includes(f.G));
+  // The sibling still uses the original native registry and remains lazy.
+  assert.ok(!names(await f.assemble(await f.makeAgent())).includes(f.G));
 });
 
 test('provider history projection uses only current selected schemas on non-native-defer routes', async (t) => {
   const f = await fixture(t);
   const { projectToolUpdates } = await runtime('dsh-llm');
   const cold = await f.assemble();
-  const eagerHistory = { tools: f.ctx.tools.schemas(f.agent), updates: [] };
+  const eagerHistory = { tools: f.schemas(), updates: [] };
   const projected = projectToolUpdates([], cold.tools, undefined, eagerHistory);
   assert.ok(!projected.tools.some((tool) => tool.name === f.R || tool.name === f.G));
   await f.call(SELECT, { action: 'add', names: [f.G] });
@@ -180,4 +175,27 @@ test('provider history projection uses only current selected schemas on non-nati
   assert.ok(next.tools.some((tool) => tool.name === f.G));
   assert.ok(!next.tools.some((tool) => tool.name === f.R));
   assert.ok(!next.tools.some((tool) => tool.deferLoading));
+});
+
+test('logged system updates carry only the guidance of selected servers', async (t) => {
+  const f = await fixture(t);
+  const commit = async () => {
+    const assembly = await f.assemble(f.agent, { session: f.agent.session });
+    const texts = [];
+    for (const { message, intent } of assembly.systemUpdates(false)) {
+      f.agent.session.append('system/message', { turn: 1, step: 1, message }, intent);
+      texts.push(...message.content.map((block) => block.text));
+    }
+    return texts.join('\n');
+  };
+  const cold = await commit();
+  assert.match(cold, /available on demand/);
+  assert.doesNotMatch(cold, /(REA|GOOGLE) ORIGINAL GUIDANCE|no longer apply/);
+  await f.call(SELECT, { action: 'add', names: [f.G] });
+  const warm = await commit();
+  assert.match(warm, /GOOGLE ORIGINAL GUIDANCE/);
+  assert.doesNotMatch(warm, /REA ORIGINAL|N8N ORIGINAL/);
+  await f.call(SELECT, { action: 'replace', names: [] });
+  assert.match(await commit(), /earlier instructions from mcp:gworkspace no longer apply/);
+  assert.equal(await commit(), '');
 });

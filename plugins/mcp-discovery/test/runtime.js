@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { apply, inject } from '../src/index.js';
+import { toolSchemas } from '../src/host-tools.js';
 
 // Exercise the installed runtime, not a copied or mocked registry implementation.
 const require = createRequire(process.env.DSH_TEST_RUNTIME ?? resolve(dirname(process.execPath), '../lib/node_modules/@deepseek-ai/dsh/package.json'));
@@ -8,8 +9,10 @@ export const runtime = async (name) => import(require.resolve(`@deepseek-ai/${na
 const { Context } = await runtime('cordis');
 const { SystemPrompt } = await runtime('dsh-system-prompt');
 const { ToolRuntime, defineTool } = await runtime('dsh-tools');
-const NativeExecutor = await runtime('dsh-tool-executor-native');
-const { Session } = await runtime('dsh-session');
+const NativeRegistry = await runtime('dsh-tool-registry-native');
+const { SessionStore, Session } = await runtime('dsh-session-store');
+const { default: PersistedSessionData } = await runtime('dsh-session-data-persisted');
+const { SessionProjectionRegistry } = await runtime('dsh-session-projection');
 const { createScope } = await runtime('dsh-scope');
 const { createToolResultMessage } = await runtime('dsh-llm');
 
@@ -21,9 +24,12 @@ export const nativeTool = (name, description = name, execute = async (args) => a
 
 export async function fixture(t, options = {}) {
   const ctx = new Context();
-  await ctx.plugin(SystemPrompt, {}).await();
-  await ctx.plugin(ToolRuntime, {}).await();
-  await ctx.plugin(NativeExecutor, {}).await();
+  await ctx.plugin(PersistedSessionData);
+  await ctx.plugin(SessionStore);
+  await ctx.plugin(SessionProjectionRegistry);
+  await ctx.plugin(SystemPrompt, {});
+  await ctx.plugin(ToolRuntime, {});
+  await ctx.plugin(NativeRegistry, {});
   if (options.setup) await options.setup(ctx);
   const R = 'mcp__rea__decompile';
   const G = 'mcp__gworkspace__search_gmail_messages';
@@ -45,15 +51,15 @@ export async function fixture(t, options = {}) {
   const plugin = await install();
   const scopeOwner = await ctx.plugin({ name: 'fixture-agents', inject, apply() {} }).await();
   t.after(async () => { await ctx.fiber.dispose(); });
-  const makeAgent = (seed = [], meta = {}, inheritedEventCount) => {
+  const makeAgent = async (seed = [], meta = {}, inheritedEventCount) => {
     const id = `test-${++ids}`;
     const header = { version: 4, id, createdAt: Date.now(), isSeeded: false, ...meta };
-    const agent = { session: Session.create(id, seed, header, inheritedEventCount), status: { kind: 'idle' } };
+    const agent = { session: Session.fromData(await ctx.sessionData.create(header, { seed, inheritedEventCount }), { mode: 'create' }), status: { kind: 'idle' } };
     const scoped = createScope(scopeOwner.ctx, agent);
     agent.ctx = scoped.ctx;
     return agent;
   };
-  const agent = makeAgent();
+  const agent = await makeAgent();
   const assemble = (a = agent, context = {}) => ctx.systemPrompt.assemble({ scope: a, agent: a, ...context });
   let callCounter = 0;
   const call = async (name, args, a = agent, extra = {}) => {
@@ -68,5 +74,6 @@ export async function fixture(t, options = {}) {
     a.session.append('tool/result', { turn: 1, step: callCounter, message, ...(result.meta === undefined ? {} : { meta: result.meta }) }, { surfaceOp: 'append' });
     return result;
   };
-  return { ctx, agent, makeAgent, assemble, call, plugin, install, disposers, R, G, N, nativeTool };
+  const schemas = (a = agent) => toolSchemas(ctx.tools, a);
+  return { schemas, ctx, agent, makeAgent, assemble, call, plugin, install, disposers, R, G, N, nativeTool };
 }
