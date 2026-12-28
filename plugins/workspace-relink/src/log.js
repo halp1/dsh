@@ -3,7 +3,8 @@
  * They mirror the shipped `dsh-session-persistence-jsonl` layout: one
  * `--<projectKey(cwd)>--/<encoded-id>/session.vN.jsonl[.zstd]` file per
  * Session, whose header line carries `cwd`, and whose
- * `working-directory/change` events carry the effective directory.
+ * `working-directory/change` and `workspace-root/change` events carry the
+ * effective directory.
  * @module dsh-plugin-workspace-relink/log
  */
 
@@ -15,7 +16,8 @@ const decompress = promisify(zstdDecompress);
 
 const ZSTD_MAGIC = 0xFD2FB528;
 const CHECKSUM = { params: { [constants.ZSTD_c_checksumFlag]: 1 } };
-const CWD_EVENT = 'working-directory/change';
+/** DSH 0.3 records directory moves as `workspace-root/change`. */
+const CWD_EVENTS = ['working-directory/change', 'workspace-root/change'];
 
 /**
  * The backend's readable project directory name for a cwd.
@@ -62,7 +64,7 @@ export function pathMapper(from, to) {
 }
 
 /**
- * Relink one JSONL record. Only the header `cwd` and `working-directory/change`
+ * Relink one JSONL record. Only the header `cwd` and the directory
  * events change; every other line is returned untouched.
  * @param {string} line - one record without its newline.
  * @param {boolean} first - whether this is the log's header line.
@@ -70,7 +72,7 @@ export function pathMapper(from, to) {
  * @returns {string} the original or rewritten line.
  */
 export function relinkLine(line, first, map) {
-  if (!first && !line.includes(CWD_EVENT)) return line;
+  if (!first && !CWD_EVENTS.some(type => line.includes(type))) return line;
   let record;
   try {
     record = JSON.parse(line);
@@ -81,7 +83,7 @@ export function relinkLine(line, first, map) {
     const cwd = map(record.cwd);
     return cwd === undefined ? line : JSON.stringify({ ...record, cwd });
   }
-  if (record?.type === CWD_EVENT && record.data !== null && typeof record.data === 'object') {
+  if (CWD_EVENTS.includes(record?.type) && record.data !== null && typeof record.data === 'object') {
     const cwd = map(record.data.cwd);
     return cwd === undefined ? line : JSON.stringify({ ...record, data: { ...record.data, cwd } });
   }

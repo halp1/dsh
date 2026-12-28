@@ -46,11 +46,30 @@ export class RelinkError extends Error {
 
 function assertSupported(ctx) {
   const missing = REGISTRY_INTERNALS.filter(key => typeof ctx.workspaceRegistry[key] !== 'function');
+  if (ctx.workspaceRegistry.environments !== undefined && typeof ctx.workspaceRegistry.requireEnvironmentTable !== 'function') missing.push('requireEnvironmentTable');
   const tracker = ctx.sessionPersistence.tracker;
   if (typeof tracker?.claimWrite !== 'function' || typeof tracker?.releaseClaim !== 'function') missing.push('sessionPersistence.tracker');
   if (missing.length > 0) {
     throw new RelinkError('unsupported-host', `this DSH version lacks ${missing.join(', ')}`, 501);
   }
+}
+
+/** The folder new Sessions start in. DSH 0.4 workspaces own an environment instead of naming one directory. */
+function directoryOf(registry, workspace) {
+  return workspace.path ?? registry.environments.mainDirectory(workspace.defaultEnvironmentId);
+}
+
+/** Point the Workspace at `target`, keeping any further folders it lists. Runs inside the registry's write queue. */
+async function setDirectory(registry, workspace, target, updatedAt) {
+  if (workspace.defaultEnvironmentId === undefined) {
+    await registry.requireTable().update(workspace.id, record => ({ ...record, path: target, updatedAt }));
+    return;
+  }
+  await registry.requireEnvironmentTable().update(workspace.defaultEnvironmentId, record => ({
+    ...record,
+    resources: [{ kind: 'dir', path: target }, ...record.resources.slice(1).filter(({ path }) => path !== target)],
+    updatedAt,
+  }));
 }
 
 /** Trim trailing separators without collapsing a filesystem root. */
@@ -86,9 +105,9 @@ export async function planRelink(ctx, workspaceId, path) {
   const workspace = registry.get(workspaceId);
   if (workspace === undefined) throw new RelinkError('unknown-workspace', 'that workspace no longer exists', 404);
   const target = await resolveTarget(path);
-  const from = trimDir(workspace.path);
+  const from = trimDir(directoryOf(registry, workspace));
   if (target === from) throw new RelinkError('same-folder', 'the workspace already uses that folder', 400);
-  const owner = registry.list().find(entry => entry.path === target);
+  const owner = registry.list().find(entry => entry.id !== workspaceId && directoryOf(registry, entry) === target);
 
   const accounted = new Set(registry.requireTable().get(workspaceId)?.sessionIds ?? []);
   const snapshots = await ctx.sessionPersistence.list();
@@ -249,7 +268,7 @@ export async function relinkWorkspace(ctx, workspaceId, path) {
       }
       const listed = new Set(ids);
       const sessions = (await ctx.sessionPersistence.list()).filter(({ header }) => listed.has(header.id) && header.cwd !== undefined);
-      moves = layoutMoves(sessions, trimDir(workspace.path), target);
+      moves = layoutMoves(sessions, trimDir(directoryOf(registry, workspace)), target);
       for (const move of moves) {
         if (move.targetDir !== move.sessionDir && await exists(move.targetDir)) {
           throw new RelinkError('target-exists', `a log for session ${move.id} already exists at ${move.targetDir}`);
@@ -263,7 +282,7 @@ export async function relinkWorkspace(ctx, workspaceId, path) {
     const table = registry.requireTable();
     const now = () => new Date().toISOString();
     if (owner === undefined) {
-      await table.update(workspace.id, record => ({ ...record, path: target, updatedAt: now() }));
+      await setDirectory(registry, workspace, target, now());
     } else {
       // Startup refuses a Session accounted by two Workspaces, so it leaves the old record first.
       const joining = table.get(workspace.id)?.sessionIds ?? [];
@@ -319,10 +338,11 @@ function sendError(ctx, res, error) {
  * @param {import('@deepseek-ai/cordis').Context} ctx - plugin context.
  */
 export function apply(ctx) {
-  const rejected = (req, res) => {
-    const rejection = ctx.connection.requestRejection(req);
-    if (rejection === undefined) return false;
-    res.statusCode = rejection;
+  // DSH 0.3 and later admit the request before the handler and pass its Peer.
+  const rejected = (req, res, peer) => {
+    const admission = peer === undefined ? ctx.connection.admit(req) : { peer };
+    if (admission.peer?.principal.kind === 'owner') return false;
+    res.statusCode = admission.rejection ?? 403;
     res.end();
     return true;
   };
@@ -330,8 +350,8 @@ export function apply(ctx) {
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
     path: PREVIEW_PATH,
-    handler: async (req, res) => {
-      if (rejected(req, res)) return;
+    handler: async (req, res, peer) => {
+      if (rejected(req, res, peer)) return;
       if (req.method !== 'POST') {
         res.statusCode = 405;
         res.setHeader('allow', 'POST');
@@ -347,7 +367,7 @@ export function apply(ctx) {
           sessions: plan.sessions.filter(({ header }) => header.origin !== 'subagent').length,
           busy: busy.length,
           merge: plan.owner === undefined ? null : { workspaceId: plan.owner.id, title: plan.owner.title },
-          oldFolderExists: (await exists(plan.workspace.path)),
+          oldFolderExists: (await exists(directoryOf(ctx.workspaceRegistry, plan.workspace))),
         });
       } catch (error) {
         sendError(ctx, res, error);
@@ -358,8 +378,8 @@ export function apply(ctx) {
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
     path: RELINK_PATH,
-    handler: async (req, res) => {
-      if (rejected(req, res)) return;
+    handler: async (req, res, peer) => {
+      if (rejected(req, res, peer)) return;
       if (req.method !== 'POST') {
         res.statusCode = 405;
         res.setHeader('allow', 'POST');
