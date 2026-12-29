@@ -1,7 +1,6 @@
 package dev.haelp.dsh
 
 import dev.haelp.dsh.data.Answer
-import dev.haelp.dsh.data.AnswerItem
 import dev.haelp.dsh.data.ApiException
 import dev.haelp.dsh.data.Kind
 import dev.haelp.dsh.data.Pairing
@@ -39,10 +38,6 @@ class PushMessageTest {
     @Test
     fun `answers carry only the fields the host accepts`() {
         assertEquals("""{"id":"i","decision":"approve"}""", json.encodeToString(Answer.serializer(), Answer("i", decision = "approve")))
-        assertEquals(
-            """{"id":"i","answers":[{"id":"q","selected":["a"]}]}""",
-            json.encodeToString(Answer.serializer(), Answer("i", answers = listOf(AnswerItem("q", listOf("a"))))),
-        )
     }
 
     @Test

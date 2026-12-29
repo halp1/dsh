@@ -4,13 +4,10 @@ import dev.haelp.dsh.data.Answer
 import dev.haelp.dsh.data.Mode
 import dev.haelp.dsh.data.NotPairedException
 import dev.haelp.dsh.data.Summary
-import dev.haelp.dsh.data.Transcript
 import dev.haelp.dsh.widget.updateSurfaces
 import java.io.IOException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-
-private const val PREFETCHED = 10
 
 /** Keeps the cached state, the notifications, and the home screen in step with the host. */
 class Sync(private val app: DshApp) {
@@ -31,17 +28,6 @@ class Sync(private val app: DshApp) {
         } catch (_: IOException) {
             // Screens show the cached state and that it is not current.
         }
-    }
-
-    /** Fetch a session unless the cached copy is already at `revision`. */
-    suspend fun transcript(sessionId: String, revision: Long?): Transcript {
-        app.store.transcript(sessionId)?.takeIf { revision != null && it.revision == revision }?.let { return it }
-        return track { app.api.transcript(sessionId) }.copy(revision = revision).also { app.store.saveTranscript(it) }
-    }
-
-    /** Store the latest sessions for reading offline. */
-    suspend fun prefetch(summary: Summary) {
-        for (session in summary.recent.take(PREFETCHED)) transcript(session.sessionId, session.revision)
     }
 
     /** @return false when the request was already settled elsewhere. */

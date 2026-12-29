@@ -1,14 +1,12 @@
 package dev.haelp.dsh.ui
 
 import android.Manifest
-import android.app.Notification
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
@@ -23,6 +21,7 @@ import dev.haelp.dsh.data.ApiException
 import dev.haelp.dsh.data.NotPairedException
 import dev.haelp.dsh.data.Pairing
 import dev.haelp.dsh.dsh
+import dev.haelp.dsh.widget.updateSurfaces
 import dev.haelp.dsh.work.OutboxWorker
 import dev.haelp.dsh.work.SubscribeWorker
 import dev.haelp.dsh.work.SyncWorker
@@ -35,39 +34,22 @@ fun describe(error: IOException): String = when (error) {
     else -> "DSH could not be reached"
 }
 
-sealed interface Screen {
-    data object Sessions : Screen
-    data object Settings : Screen
-    data class Reader(val sessionId: String) : Screen
-}
-
-/** The native screens: pairing, sessions, offline transcripts, and settings. */
-class HomeActivity : ComponentActivity() {
-    private var screen by mutableStateOf<Screen>(Screen.Sessions)
+/** Pairs this phone, and holds its settings afterwards. Everything else is the web app. */
+class SetupActivity : ComponentActivity() {
     private var pairing by mutableStateOf(false)
     private var problem by mutableStateOf<String?>(null)
 
-    private val notifications = registerForActivityResult(RequestPermission()) {}
+    private val notifications = registerForActivityResult(RequestPermission()) { openWeb() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        savedInstanceState?.getString(SESSION)?.let { screen = Screen.Reader(it) }
-        if (savedInstanceState?.getBoolean("settings") == true) screen = Screen.Settings
-        if (savedInstanceState == null) handle(intent)
+        if (savedInstanceState == null) finishPairing(intent.data)
         setContent {
             val token by dsh.vault.token.collectAsStateWithLifecycle()
             DshTheme {
-                if (token == null) {
-                    PairScreen(pairing, problem, ::pair)
-                    return@DshTheme
-                }
-                BackHandler(screen != Screen.Sessions) { screen = Screen.Sessions }
-                when (val shown = screen) {
-                    Screen.Sessions -> SessionsScreen(dsh, open = { screen = it })
-                    Screen.Settings -> SettingsScreen(dsh, back = { screen = Screen.Sessions }, unpair = ::unpair, systemSettings = ::openSystemSettings)
-                    is Screen.Reader -> ReaderScreen(dsh, shown.sessionId, back = { screen = Screen.Sessions })
-                }
+                if (token == null || pairing) PairScreen(pairing, problem, ::pair)
+                else SettingsScreen(dsh, close = ::finish, unpair = ::unpair, systemSettings = ::openSystemSettings)
             }
         }
     }
@@ -75,22 +57,7 @@ class HomeActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handle(intent)
-    }
-
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        (screen as? Screen.Reader)?.let { outState.putString(SESSION, it.sessionId) }
-        outState.putBoolean("settings", screen == Screen.Settings)
-    }
-
-    private fun handle(intent: Intent) {
-        val uri = intent.data
-        when {
-            uri != null && uri.scheme == packageName -> finishPairing(uri)
-            intent.hasCategory(Notification.INTENT_CATEGORY_NOTIFICATION_PREFERENCES) -> screen = Screen.Settings
-            else -> intent.getStringExtra(SESSION)?.let { screen = Screen.Reader(it) }
-        }
+        finishPairing(intent.data)
     }
 
     /** Signing in happens in the browser, where the passkey is. */
@@ -101,7 +68,8 @@ class HomeActivity : ComponentActivity() {
         CustomTabsIntent.Builder().build().launchUrl(this, dsh.api.pairingUrl(attempt, Build.MODEL).toUri())
     }
 
-    private fun finishPairing(uri: Uri) {
+    private fun finishPairing(uri: Uri?) {
+        if (uri == null || uri.scheme != packageName) return
         // Any app can open this link. Only the attempt this app started has the matching state.
         val attempt = dsh.store.pairing?.takeIf { it.state == uri.getQueryParameter("state") } ?: return
         dsh.store.pairing = null
@@ -113,19 +81,24 @@ class HomeActivity : ComponentActivity() {
                 onPaired()
             } catch (error: IOException) {
                 problem = if (error is ApiException && error.status == 400) "That link expired" else describe(error)
+                pairing = false
             }
-            pairing = false
         }
     }
 
-    private suspend fun onPaired() {
-        dsh.notifier.clearAll()
-        if (Build.VERSION.SDK_INT >= 33) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-        SyncWorker.schedule(this)
-        OutboxWorker.enqueue(this)
-        if (dsh.store.subscription != null) SubscribeWorker.enqueue(this)
-        dsh.sync.refreshQuietly()
-        dsh.store.summary.value?.vapidPublicKey?.let(dsh.push::register)
+    private fun onPaired() {
+        val app = dsh
+        app.notifier.clearAll()
+        SyncWorker.schedule(app)
+        OutboxWorker.enqueue(app)
+        if (app.store.subscription != null) SubscribeWorker.enqueue(app)
+        SyncWorker.runSoon(app)
+        if (Build.VERSION.SDK_INT >= 33) notifications.launch(Manifest.permission.POST_NOTIFICATIONS) else openWeb()
+    }
+
+    private fun openWeb() {
+        startActivity(LaunchActivity.web(this))
+        finish()
     }
 
     /** @throws IOException when DSH did not confirm that the token is revoked. The phone stays paired. */
@@ -141,14 +114,9 @@ class HomeActivity : ComponentActivity() {
         dsh.outbox.clear()
         dsh.store.clear()
         dsh.vault.clear()
-        screen = Screen.Sessions
-        dev.haelp.dsh.widget.updateSurfaces(dsh)
+        updateSurfaces(dsh)
     }
 
     private fun openSystemSettings() =
         startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
-
-    companion object {
-        const val SESSION = "session"
-    }
 }

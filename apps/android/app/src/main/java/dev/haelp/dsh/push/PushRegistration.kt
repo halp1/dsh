@@ -3,6 +3,7 @@ package dev.haelp.dsh.push
 import android.os.Build
 import dev.haelp.dsh.DshApp
 import dev.haelp.dsh.data.PushSubscription
+import dev.haelp.dsh.data.Summary
 import dev.haelp.dsh.work.SubscribeWorker
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,8 +21,24 @@ class PushRegistration(private val app: DshApp) {
     /** Why pushes cannot arrive, if they cannot. */
     val error: StateFlow<String?> = problem
 
+    /**
+     * Register, or register afresh when DSH dropped this phone because the push
+     * service called its endpoint dead. Google can hand out a dead endpoint
+     * after a reinstall, and keeps answering with it until it is given up.
+     */
+    fun ensure(summary: Summary) {
+        val key = summary.vapidPublicKey ?: return
+        val id = app.store.pushDeviceId
+        val dropped = id != null && summary.devices != null && summary.devices.none { it.id == id }
+        if (dropped) {
+            UnifiedPush.unregister(app)
+            onUnregistered()
+        }
+        register(key)
+    }
+
     /** Safe to repeat. The distributor answers with the current endpoint. */
-    fun register(vapidPublicKey: String) {
+    private fun register(vapidPublicKey: String) {
         val available = UnifiedPush.getDistributors(app)
         val chosen = app.packageName.takeIf { it in available }
             ?: UnifiedPush.getAckDistributor(app)?.takeIf { it in available }
@@ -51,12 +68,13 @@ class PushRegistration(private val app: DshApp) {
     fun onUnregistered() {
         app.store.subscription = null
         app.store.registeredEndpoint = null
+        app.store.pushDeviceId = null
     }
 
     /** Hand the current endpoint to the host. */
     suspend fun upload() {
         val subscription = app.store.subscription ?: return
-        app.api.subscribe(
+        app.store.pushDeviceId = app.api.subscribe(
             subscription,
             label = "${Build.MODEL} app",
             live = app.store.liveStatus,

@@ -10,7 +10,7 @@ import dev.haelp.dsh.R
 import dev.haelp.dsh.data.Mode
 import dev.haelp.dsh.data.Summary
 import dev.haelp.dsh.dsh
-import dev.haelp.dsh.ui.HomeActivity
+import dev.haelp.dsh.ui.SetupActivity
 import dev.haelp.dsh.ui.label
 import java.io.IOException
 import kotlinx.coroutines.launch
@@ -54,7 +54,7 @@ abstract class StateTile : TileService() {
     }
 
     private fun openApp() {
-        val intent = Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val intent = Intent(this, SetupActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (Build.VERSION.SDK_INT >= 34) {
             startActivityAndCollapse(PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE))
         } else {

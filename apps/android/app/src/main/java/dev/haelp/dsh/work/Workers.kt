@@ -80,9 +80,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
     override suspend fun doWork(): Result {
         val app = applicationContext.dsh
         return try {
-            val summary = app.sync.refresh()
-            summary.vapidPublicKey?.let(app.push::register)
-            app.sync.prefetch(summary)
+            app.push.ensure(app.sync.refresh())
             Result.success()
         } catch (_: IOException) {
             // The next push or the next period tries again.

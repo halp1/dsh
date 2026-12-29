@@ -2,7 +2,6 @@ package dev.haelp.dsh.ui
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.browser.customtabs.CustomTabColorSchemeParams
@@ -11,16 +10,12 @@ import androidx.browser.trusted.TrustedWebActivityIntentBuilder
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
-import androidx.lifecycle.lifecycleScope
 import com.google.androidbrowserhelper.trusted.TwaLauncher
 import dev.haelp.dsh.BuildConfig
 import dev.haelp.dsh.R
 import dev.haelp.dsh.dsh
-import java.net.HttpURLConnection
-import java.net.URL
-import kotlinx.coroutines.Dispatchers
+import dev.haelp.dsh.work.SyncWorker
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /** Opens the web app in Chrome's engine, without browser controls once the origin is verified. */
 class LaunchActivity : ComponentActivity() {
@@ -31,8 +26,20 @@ class LaunchActivity : ComponentActivity() {
         installSplashScreen().setKeepOnScreenCondition { !opened }
         super.onCreate(savedInstanceState)
         if (savedInstanceState != null) return finish()
-        if (dsh.vault.token.value == null) return openHome()
-        lifecycleScope.launch { if (answers()) openWeb() else openHome() }
+        if (dsh.vault.token.value == null) {
+            opened = true
+            startActivity(Intent(this, SetupActivity::class.java))
+            return finish()
+        }
+        openWeb()
+        // Catches up on anything pushes missed, and repairs a dead push subscription.
+        SyncWorker.runSoon(this)
+    }
+
+    /** Reached by going back out of the web app. */
+    override fun onRestart() {
+        super.onRestart()
+        finish()
     }
 
     override fun onStop() {
@@ -43,20 +50,6 @@ class LaunchActivity : ComponentActivity() {
     override fun onDestroy() {
         launcher?.destroy()
         super.onDestroy()
-    }
-
-    /** A gateway error means the Mac is asleep or DSH is not running. */
-    private suspend fun answers(): Boolean = withContext(Dispatchers.IO) {
-        runCatching {
-            val connection = URL("${BuildConfig.ORIGIN}/manifest.webmanifest").openConnection() as HttpURLConnection
-            connection.connectTimeout = 2500
-            connection.readTimeout = 2500
-            try {
-                connection.responseCode < 500
-            } finally {
-                connection.disconnect()
-            }
-        }.getOrDefault(false)
     }
 
     private fun openWeb() {
@@ -75,12 +68,6 @@ class LaunchActivity : ComponentActivity() {
         }
     }
 
-    private fun openHome() {
-        opened = true
-        startActivity(Intent(this, HomeActivity::class.java).putExtra(HomeActivity.SESSION, intent.data?.getQueryParameter(SESSION_PARAM)))
-        finish()
-    }
-
     companion object {
         private const val SESSION_PARAM = "notify-session"
 
@@ -88,6 +75,6 @@ class LaunchActivity : ComponentActivity() {
             .setData(BuildConfig.ORIGIN.toUri().buildUpon().path("/").appendQueryParameter(SESSION_PARAM, id).build())
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
-        fun web(context: Context, uri: Uri = BuildConfig.ORIGIN.toUri()): Intent = Intent(context, LaunchActivity::class.java).setData(uri)
+        fun web(context: Context): Intent = Intent(context, LaunchActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 }

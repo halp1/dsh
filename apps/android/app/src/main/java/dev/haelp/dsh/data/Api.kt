@@ -68,11 +68,6 @@ class Api(val origin: String, private val vault: Vault) {
 
     suspend fun summary(): Summary = json.decodeFromString(call(http, "GET", "/notify/app/summary"))
 
-    suspend fun transcript(sessionId: String): Transcript {
-        val path = "$origin/notify/app/transcript".toHttpUrl().newBuilder().addQueryParameter("session", sessionId).build()
-        return json.decodeFromString(call(http, "GET", "${path.encodedPath}?${path.encodedQuery}"))
-    }
-
     /** @return false when the request was already settled elsewhere. */
     suspend fun answer(answer: Answer): Boolean =
         json.decodeFromString<AnswerResponse>(call(quick, "POST", "/notify/app/answer", json.encodeToJsonElement(answer))).status == "answered"
@@ -97,14 +92,16 @@ class Api(val origin: String, private val vault: Vault) {
         call(http, "POST", "/notify/app/prompt", json.encodeToJsonElement(request))
     }
 
-    suspend fun subscribe(subscription: PushSubscription, label: String, live: Boolean, replaces: String?) {
-        call(http, "POST", "/notify/subscribe", buildJsonObject {
+    /** @return the id DSH lists this phone under. */
+    suspend fun subscribe(subscription: PushSubscription, label: String, live: Boolean, replaces: String?): String {
+        val response = call(http, "POST", "/notify/subscribe", buildJsonObject {
             put("subscription", json.encodeToJsonElement(subscription))
             put("label", label)
             put("kind", "app")
             put("live", live)
             if (replaces != null) put("replaces", replaces)
         })
+        return json.decodeFromString<PushDevice>(response).id
     }
 
     private fun requireToken(): String = vault.token.value ?: throw NotPairedException()

@@ -1,7 +1,6 @@
 package dev.haelp.dsh.ui
 
 import android.app.Activity
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -78,7 +77,7 @@ class PromptActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         if (dsh.vault.token.value == null) {
-            startActivity(Intent(this, HomeActivity::class.java))
+            startActivity(Intent(this, SetupActivity::class.java))
             return finish()
         }
         if (savedInstanceState == null) {
@@ -132,7 +131,6 @@ class PromptActivity : ComponentActivity() {
     }
 
     private fun read(intent: Intent) {
-        intent.getStringExtra(SESSION)?.let { target = Target(intent.getStringExtra(TITLE) ?: "Session", sessionId = it) }
         if (intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_SEND_MULTIPLE) return
         val shared = listOfNotNull(intent.getStringExtra(Intent.EXTRA_SUBJECT), intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString())
         text = (listOf(text) + shared).filter(String::isNotBlank).distinct().joinToString("\n")
@@ -196,14 +194,6 @@ class PromptActivity : ComponentActivity() {
             Toast.makeText(this@PromptActivity, message, Toast.LENGTH_SHORT).show()
             finish()
         }
-    }
-
-    companion object {
-        private const val SESSION = "session"
-        private const val TITLE = "title"
-
-        fun reply(context: Context, sessionId: String, title: String): Intent =
-            Intent(context, PromptActivity::class.java).putExtra(SESSION, sessionId).putExtra(TITLE, title)
     }
 }
 

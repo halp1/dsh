@@ -5,7 +5,6 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -22,8 +21,8 @@ import dev.haelp.dsh.data.RunningSession
 import dev.haelp.dsh.data.Summary
 import dev.haelp.dsh.push.PushMessage
 import dev.haelp.dsh.ui.DecisionActivity
-import dev.haelp.dsh.ui.HomeActivity
 import dev.haelp.dsh.ui.LaunchActivity
+import dev.haelp.dsh.ui.SetupActivity
 
 private const val LIVE_ID = 1
 private const val STATUS_ID = 2
@@ -95,12 +94,14 @@ class Notifier(private val app: DshApp) {
             else -> "Allow ${request.tool ?: "this"}?"
         }
         val body = listOfNotNull(request.reason, request.detail).joinToString("\n\n").ifEmpty { heading }
-        val builder = base(REQUESTS, request.label, heading, decisionIntent(request.id))
+        val builder = base(REQUESTS, request.label, heading, sessionIntent(request.sessionId))
             .setStyle(NotificationCompat.BigTextStyle().setBigContentTitle(request.label).setSummaryText(heading).bigText(body))
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setWhen(if (request.at > 0) request.at else System.currentTimeMillis())
             .setSilent(quiet)
+            // Opening the session does not answer it. The host withdraws this once something does.
+            .setAutoCancel(false)
             // The lock screen says that something waits, never what.
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(base(REQUESTS, "DSH", if (request.kind == Kind.Question) "Question" else "Approval needed").build())
@@ -115,13 +116,15 @@ class Notifier(private val app: DshApp) {
         post(request.id, REQUEST_ID, builder)
     }
 
-    fun showProblem(requestId: String, title: String, text: String) =
-        post(requestId, REQUEST_ID, base(REQUESTS, title, text, decisionIntent(requestId)).setSilent(true))
+    fun showProblem(requestId: String, title: String, text: String) {
+        val session = app.store.summary.value?.pending?.find { it.id == requestId }?.sessionId
+        post(requestId, REQUEST_ID, base(REQUESTS, title, text, session?.let(::sessionIntent) ?: webIntent()).setSilent(true))
+    }
 
-    fun showUnpaired() = post("unpaired", STATUS_ID, base(HOST, "Pair this phone again", "DSH no longer accepts it", homeIntent()).setOnlyAlertOnce(true))
+    fun showUnpaired() = post("unpaired", STATUS_ID, base(HOST, "Pair this phone again", "DSH no longer accepts it", setupIntent()).setOnlyAlertOnce(true))
 
     fun showRefused(item: OutboxItem) =
-        post(item.id, STATUS_ID, base(HOST, "Prompt not sent", item.error ?: item.text, homeIntent()))
+        post(item.id, STATUS_ID, base(HOST, "Prompt not sent", item.error ?: item.text, setupIntent()))
 
     fun clearAll() = manager.cancelAll()
 
@@ -167,7 +170,7 @@ class Notifier(private val app: DshApp) {
         } else {
             style.setProgressSegments(List(todos.total) { NotificationCompat.ProgressStyle.Segment(1) }).setProgress(todos.done)
         }
-        val builder = base(LIVE, title, text, if (count == 1) sessionIntent(session.sessionId) else homeIntent())
+        val builder = base(LIVE, title, text, if (count == 1) sessionIntent(session.sessionId) else webIntent())
             .setStyle(style)
             .setOngoing(true)
             .setAutoCancel(false)
@@ -190,7 +193,7 @@ class Notifier(private val app: DshApp) {
         post(null, LIVE_ID, builder)
     }
 
-    private fun base(channel: String, title: String, text: String, open: PendingIntent = homeIntent()) =
+    private fun base(channel: String, title: String, text: String, open: PendingIntent = webIntent()) =
         NotificationCompat.Builder(app, channel)
             .setSmallIcon(R.drawable.ic_dsh)
             .setContentTitle(title)
@@ -201,7 +204,7 @@ class Notifier(private val app: DshApp) {
     /** Approving goes through a screen that shows the whole request, or that asks for a fingerprint. */
     private fun approveIntent(request: Interaction): PendingIntent =
         if (request.complete && !app.store.confirmApprovals) ActionReceiver.decide(app, request.id, "approve")
-        else decisionIntent(request.id, approve = true)
+        else decisionIntent(request.id)
 
     private fun authenticated(icon: Int, title: String, intent: PendingIntent) =
         NotificationCompat.Action.Builder(icon, title, intent).setAuthenticationRequired(true).setShowsUserInterface(false)
@@ -212,17 +215,16 @@ class Notifier(private val app: DshApp) {
             .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
             .build()
 
-    private fun decisionIntent(id: String, approve: Boolean = false): PendingIntent {
-        val intent = DecisionActivity.intent(app, id, approve)
-        return PendingIntent.getActivity(app, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-    }
+    private fun decisionIntent(id: String): PendingIntent = activity(DecisionActivity.intent(app, id))
 
-    private fun sessionIntent(id: String): PendingIntent =
-        PendingIntent.getActivity(app, 0, LaunchActivity.session(app, id), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    private fun sessionIntent(id: String): PendingIntent = activity(LaunchActivity.session(app, id))
 
-    private fun homeIntent(): PendingIntent = PendingIntent.getActivity(
-        app, 0, Intent(app, HomeActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-    )
+    private fun webIntent(): PendingIntent = activity(LaunchActivity.web(app))
+
+    private fun setupIntent(): PendingIntent = activity(Intent(app, SetupActivity::class.java))
+
+    private fun activity(intent: Intent): PendingIntent =
+        PendingIntent.getActivity(app, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
     private fun post(tag: String?, id: Int, builder: NotificationCompat.Builder) {
         val allowed = ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED

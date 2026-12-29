@@ -30,7 +30,7 @@
             android:name="asset_statements"
             android:resource="@string/asset_statements" />
 
-        <!-- Opens the web app when DSH answers, and the native screens when it does not. -->
+        <!-- The app itself: the web GUI as a Trusted Web Activity. -->
         <activity
             android:name=".ui.LaunchActivity"
             android:exported="true"
@@ -54,9 +54,11 @@
         </activity>
 
         <activity
-            android:name=".ui.HomeActivity"
+            android:name=".ui.SetupActivity"
+            android:autoRemoveFromRecents="true"
             android:exported="true"
-            android:launchMode="singleTask">
+            android:launchMode="singleTask"
+            android:taskAffinity="${applicationId}.setup">
             <!-- Where the pairing page returns. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

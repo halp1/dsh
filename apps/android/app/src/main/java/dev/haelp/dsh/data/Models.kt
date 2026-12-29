@@ -69,8 +69,6 @@ data class RecentSession(
     val title: String,
     val workspaceId: String? = null,
     val updatedAt: Long,
-    /** Log position. Unlike `updatedAt`, it moves with replies too. */
-    val revision: Long? = null,
     val running: Boolean = false,
 )
 
@@ -86,6 +84,10 @@ enum class Mode {
     fun next(): Mode = entries[(ordinal + 1) % entries.size]
 }
 
+/** A phone or browser DSH sends notifications to. */
+@Serializable
+data class PushDevice(val id: String)
+
 @Serializable
 data class Summary(
     val at: Long,
@@ -96,35 +98,14 @@ data class Summary(
     val canPause: Boolean = false,
     val mode: Mode = Mode.Auto,
     val vapidPublicKey: String? = null,
+    val devices: List<PushDevice>? = null,
 )
-
-@Serializable
-data class TranscriptMessage(
-    val seq: Long,
-    val role: String,
-    val text: String,
-    val at: Long,
-    val truncated: Boolean = false,
-)
-
-@Serializable
-data class Transcript(
-    val sessionId: String,
-    val messages: List<TranscriptMessage> = emptyList(),
-    val hasMore: Boolean = false,
-    /** The session's revision just before this copy was fetched. */
-    val revision: Long? = null,
-)
-
-@Serializable
-data class AnswerItem(val id: String, val selected: List<String> = emptyList(), val custom: String? = null)
 
 @Serializable
 data class Answer(
     val id: String,
     val decision: String? = null,
     val text: String? = null,
-    val answers: List<AnswerItem>? = null,
 )
 
 @Serializable

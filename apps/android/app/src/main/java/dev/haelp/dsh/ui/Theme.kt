@@ -1,6 +1,5 @@
 package dev.haelp.dsh.ui
 
-import android.text.format.DateUtils
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.Icon
@@ -38,9 +37,3 @@ val Mode.label: String
         Mode.Auto -> "Auto"
         Mode.Always -> "Always"
     }
-
-fun ago(at: Long): String {
-    val now = System.currentTimeMillis()
-    if (now - at < DateUtils.MINUTE_IN_MILLIS) return "just now"
-    return DateUtils.getRelativeTimeSpanString(at, now, DateUtils.MINUTE_IN_MILLIS, DateUtils.FORMAT_ABBREV_RELATIVE).toString()
-}

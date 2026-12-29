@@ -1,18 +1,17 @@
 # DSH for Android
 
-A native companion to the DSH web GUI. The web GUI itself opens in Chrome's engine as a Trusted Web Activity, so passkeys and every plugin keep working. Everything around it is native Kotlin:
+The DSH web GUI as an Android app. It opens in Chrome's engine as a Trusted Web Activity, so passkeys and every plugin keep working. There is no second, native session view. Native Kotlin covers only what a web page cannot do:
 
 | Feature | Behavior |
 | --- | --- |
 | Approvals | The notification shows the exact command, change, or plan. Approve opens the full request and asks for your fingerprint or screen lock. Deny needs an unlocked phone. The lock screen only says that something is waiting |
-| Questions | Answer from the notification or pick options in the app |
+| Questions | Type an answer in the notification, or tap it to answer in the web GUI |
 | Live status | Current step, todo progress, and elapsed time, with Pause and Stop. Android 16 can show it as a status bar chip |
 | Self-clearing | A request answered on the Mac disappears from the phone |
 | Channels | Approvals, failures, finished turns, live status, and connection each have their own sound and Do Not Disturb setting |
 | Assistant | Set DSH as the assistant app, then hold the power button to dictate a prompt |
 | Sharing | Share text, links, images, and files into a new or existing session |
-| Outbox | Prompts wait on the phone until DSH accepts them, and are sent once |
-| Offline | The latest sessions stay readable. When the Mac does not answer, the app opens this list instead of the web GUI |
+| Outbox | Prompts sent from the assistant or a share wait on the phone until DSH accepts them, and are sent once |
 | Widget and tiles | Waiting and running sessions, notification mode, and pause all |
 
 ## How it talks to DSH
@@ -43,13 +42,13 @@ keytool -list -keystore .signing/release.p12 -alias dsh
 adb install app/build/outputs/apk/release/app-release.apk
 ```
 
-Open the app and choose Pair with DSH. If the browser app on this phone also has DSH notifications turned on, turn them off there under Settings > Notifications to avoid getting everything twice.
+Open the app and choose Pair with DSH. Settings are behind a long press on the app icon. If the browser app on this phone also has DSH notifications turned on, turn them off there under Settings > Notifications to avoid getting everything twice.
 
 ## Layout
 
-- `data/`: API client, token vault, cached state, and the outbox
+- `data/`: API client, token vault, last known state, and the outbox
 - `push/`: message parsing and the push subscription
 - `notify/`: notifications and their buttons
 - `work/`: background sending, syncing, and subscribing
-- `ui/`: pairing, sessions, transcripts, decisions, the prompt sheet, and the web view launcher
+- `ui/`: the web GUI launcher, pairing and settings, approval confirmation, and the prompt sheet
 - `widget/`: the home screen widget and Quick Settings tiles

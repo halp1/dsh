@@ -11,13 +11,13 @@
             android:targetPackage="dev.haelp.dsh" />
     </shortcut>
     <shortcut
-        android:icon="@drawable/ic_shortcut_sessions"
+        android:icon="@drawable/ic_shortcut_settings"
         android:shortcutDisabledMessage="@string/shortcut_disabled"
-        android:shortcutId="sessions"
-        android:shortcutShortLabel="@string/shortcut_sessions">
+        android:shortcutId="settings"
+        android:shortcutShortLabel="@string/shortcut_settings">
         <intent
             android:action="android.intent.action.MAIN"
-            android:targetClass="dev.haelp.dsh.ui.HomeActivity"
+            android:targetClass="dev.haelp.dsh.ui.SetupActivity"
             android:targetPackage="dev.haelp.dsh" />
     </shortcut>
 </shortcuts>

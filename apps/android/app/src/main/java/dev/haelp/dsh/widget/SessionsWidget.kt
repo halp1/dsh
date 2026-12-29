@@ -51,8 +51,6 @@ import dev.haelp.dsh.data.Kind
 import dev.haelp.dsh.data.Summary
 import dev.haelp.dsh.dsh
 import dev.haelp.dsh.notify.ActionReceiver
-import dev.haelp.dsh.ui.DecisionActivity
-import dev.haelp.dsh.ui.HomeActivity
 import dev.haelp.dsh.ui.LaunchActivity
 import dev.haelp.dsh.ui.PromptActivity
 
@@ -79,7 +77,7 @@ class SessionsWidget : GlanceAppWidget() {
 @Composable
 private fun Content(summary: Summary?) {
     val context = LocalContext.current
-    val home = actionStartActivity(Intent(context, HomeActivity::class.java))
+    val home = actionStartActivity(LaunchActivity.web(context))
     val lines = summary?.let { lines(context, it) }.orEmpty()
     val heading = when {
         summary == null -> "Not paired"
@@ -164,7 +162,7 @@ private fun lines(context: Context, summary: Summary): List<Line> = summary.pend
         Kind.Question -> it.questions.firstOrNull()?.question ?: "Question"
         else -> "Allow ${it.tool ?: "this"}?"
     }
-    Line(R.drawable.ic_bell, it.label, text, true, DecisionActivity.intent(context, it.id))
+    Line(R.drawable.ic_bell, it.label, text, true, LaunchActivity.session(context, it.sessionId))
 } + summary.running.map {
     val progress = it.todos?.let { todos -> "${todos.done}/${todos.total}  " }.orEmpty()
     val text = if (it.paused) "Paused" else progress + (it.activity ?: "Working")

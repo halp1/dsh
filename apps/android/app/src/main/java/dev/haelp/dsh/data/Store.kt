@@ -3,24 +3,23 @@ package dev.haelp.dsh.data
 import android.content.Context
 import android.util.AtomicFile
 import androidx.core.content.edit
-import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.ListSerializer
-
-private const val KEPT_TRANSCRIPTS = 30
 
 /** The last known state of the host, readable offline, and this phone's settings. */
 class Store(context: Context) {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private val summaryFile = AtomicFile(context.filesDir.resolve("summary.json"))
-    private val transcripts = context.filesDir.resolve("transcripts")
+
+    init {
+        // Version 0.1.0 kept transcripts here.
+        context.filesDir.resolve("transcripts").deleteRecursively()
+    }
 
     private val summaryState = MutableStateFlow(readSummary())
     val summary: StateFlow<Summary?> = summaryState
@@ -61,6 +60,11 @@ class Store(context: Context) {
             putString("subscription", value?.let { json.encodeToString(PushSubscription.serializer(), it) })
         }
 
+    /** The id DSH lists this phone's subscription under. */
+    var pushDeviceId: String?
+        get() = prefs.getString("pushDeviceId", null)
+        set(value) = prefs.edit(commit = true) { putString("pushDeviceId", value) }
+
     /** The subscription DSH last accepted. */
     var registeredEndpoint: String?
         get() = prefs.getString("registeredEndpoint", null)
@@ -88,25 +92,11 @@ class Store(context: Context) {
     /** Reflect a pushed or just requested change before the next refresh confirms it. */
     fun patchSummary(change: (Summary) -> Summary) = summaryState.update { it?.let(change) }
 
-    suspend fun transcript(sessionId: String): Transcript? = withContext(Dispatchers.IO) {
-        readJson(fileOf(sessionId)) { json.decodeFromString(Transcript.serializer(), it) }
-    }
-
-    suspend fun saveTranscript(transcript: Transcript) = withContext(Dispatchers.IO) {
-        transcripts.mkdirs()
-        fileOf(transcript.sessionId).write(json.encodeToString(Transcript.serializer(), transcript))
-        transcripts.listFiles().orEmpty().sortedByDescending(File::lastModified).drop(KEPT_TRANSCRIPTS).forEach(File::delete)
-    }
-
     fun clear() {
         prefs.edit(commit = true) { clear() }
         summaryFile.delete()
-        transcripts.deleteRecursively()
         summaryState.value = null
     }
-
-    private fun fileOf(sessionId: String): AtomicFile =
-        AtomicFile(transcripts.resolve(sessionId.replace(Regex("[^A-Za-z0-9_-]"), "_") + ".json"))
 
     private fun readSummary(): Summary? = readJson(summaryFile) { json.decodeFromString(Summary.serializer(), it) }
 

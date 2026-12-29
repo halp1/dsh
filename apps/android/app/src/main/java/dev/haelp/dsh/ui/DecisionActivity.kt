@@ -21,31 +21,24 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -54,16 +47,14 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
 import dev.haelp.dsh.R
 import dev.haelp.dsh.data.Answer
-import dev.haelp.dsh.data.AnswerItem
 import dev.haelp.dsh.data.Interaction
 import dev.haelp.dsh.data.Kind
-import dev.haelp.dsh.data.Question
 import dev.haelp.dsh.dsh
 import dev.haelp.dsh.notify.unique
 import java.io.IOException
 import kotlinx.coroutines.launch
 
-/** Shows one waiting request in full and answers it. */
+/** Shows a waiting approval or plan in full and confirms who is approving it. */
 class DecisionActivity : FragmentActivity() {
     private var request by mutableStateOf<Interaction?>(null)
     private var loading by mutableStateOf(true)
@@ -75,16 +66,16 @@ class DecisionActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         setContent {
-            DshTheme { DecisionScreen(request, loading, busy, problem, ::finish, ::load, ::decide, ::send) }
+            DshTheme { DecisionScreen(request, loading, busy, problem, ::finish, ::load, ::decide) }
         }
-        load(approve = savedInstanceState == null && intent.getBooleanExtra(APPROVE, false))
+        load(approve = savedInstanceState == null)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         request = null
-        load(approve = intent.getBooleanExtra(APPROVE, false))
+        load(approve = true)
     }
 
     private fun load(approve: Boolean = false) {
@@ -142,13 +133,11 @@ class DecisionActivity : FragmentActivity() {
 
     companion object {
         private const val ID = "id"
-        private const val APPROVE = "approve"
 
-        /** @param approve go straight to the fingerprint once the whole request is on screen. */
-        fun intent(context: Context, id: String, approve: Boolean = false): Intent = Intent(context, DecisionActivity::class.java)
-            .unique(id, if (approve) "approve" else "open")
+        /** Goes straight to the fingerprint once the whole request is on screen. */
+        fun intent(context: Context, id: String): Intent = Intent(context, DecisionActivity::class.java)
+            .unique(id, "approve")
             .putExtra(ID, id)
-            .putExtra(APPROVE, approve)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 }
@@ -163,7 +152,6 @@ private fun DecisionScreen(
     close: () -> Unit,
     retry: () -> Unit,
     decide: (String, String?) -> Unit,
-    send: (Answer) -> Unit,
 ) {
     Scaffold(
         topBar = {
@@ -181,7 +169,6 @@ private fun DecisionScreen(
                     Button(onClick = retry) { Text("Try again") }
                 }
                 request == null -> Centered { Text("This request is no longer waiting") }
-                request.kind == Kind.Question -> QuestionForm(request, busy, problem, send)
                 else -> ApprovalForm(request, busy, problem, retry, decide)
             }
         }
@@ -237,68 +224,12 @@ private fun Code(text: String) = SelectionContainer {
 }
 
 @Composable
-private fun QuestionForm(request: Interaction, busy: Boolean, problem: String?, send: (Answer) -> Unit) {
-    val selected = remember(request.id) { mutableStateMapOf<String, Set<String>>() }
-    val typed = remember(request.id) { mutableStateMapOf<String, String>() }
-    val answers = request.questions.map { question ->
-        AnswerItem(question.id, selected[question.id].orEmpty().toList(), typed[question.id]?.trim()?.ifEmpty { null })
-    }
-    Column(Modifier.fillMaxSize()) {
-        Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-            Arrangement.spacedBy(24.dp),
-        ) {
-            for (question in request.questions) {
-                QuestionBlock(question, selected[question.id].orEmpty(), typed[question.id].orEmpty(), { labels ->
-                    selected[question.id] = labels
-                    if (!question.multiSelect) typed.remove(question.id)
-                }, { text ->
-                    typed[question.id] = text
-                    if (!question.multiSelect && text.isNotBlank()) selected.remove(question.id)
-                })
-            }
-        }
-        Footer(problem, null) {
-            val complete = answers.all { it.selected.isNotEmpty() || it.custom != null }
-            Button({ send(Answer(request.id, answers = answers)) }, Modifier.weight(1f), enabled = !busy && complete) { Text("Answer") }
-        }
-    }
-}
-
-@Composable
-private fun QuestionBlock(question: Question, selected: Set<String>, typed: String, select: (Set<String>) -> Unit, type: (String) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(question.question, style = MaterialTheme.typography.titleLarge)
-        Column(Modifier.selectableGroup()) {
-            for (option in question.options) {
-                val on = option.label in selected
-                val toggle = if (question.multiSelect) {
-                    Modifier.toggleable(on, role = Role.Checkbox) { select(if (it) selected + option.label else selected - option.label) }
-                } else {
-                    Modifier.selectable(on, role = Role.RadioButton) { select(setOf(option.label)) }
-                }
-                Row(Modifier.fillMaxWidth().then(toggle).padding(vertical = 12.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
-                    if (question.multiSelect) Checkbox(on, null) else RadioButton(on, null)
-                    Column {
-                        Text(option.label, style = MaterialTheme.typography.bodyLarge)
-                        option.description?.let {
-                            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-            }
-        }
-        OutlinedTextField(typed, type, Modifier.fillMaxWidth(), label = { Text(if (question.options.isEmpty()) "Answer" else "Other") })
-    }
-}
-
-@Composable
-private fun Footer(problem: String?, retry: (() -> Unit)?, buttons: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
+private fun Footer(problem: String?, retry: () -> Unit, buttons: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
     Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), Arrangement.spacedBy(12.dp)) {
         if (problem != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(problem, Modifier.weight(1f), color = MaterialTheme.colorScheme.error)
-                if (retry != null) GlyphButton(R.drawable.ic_retry, "Try again", onClick = retry)
+                GlyphButton(R.drawable.ic_retry, "Try again", onClick = retry)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), content = buttons)
