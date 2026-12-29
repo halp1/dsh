@@ -9,6 +9,7 @@ export type EventKind = 'approval' | 'plan' | 'question' | 'completed' | 'failed
 
 export interface DeviceView {
   readonly id: string
+  readonly kind: 'web' | 'app'
   readonly label: string
   readonly createdAt: number
   readonly lastOkAt?: number

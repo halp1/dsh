@@ -17,20 +17,28 @@
  * | `POST /notify/subscribe` | `{ subscription, label }` |
  * | `POST /notify/unsubscribe` | `{ id }` or `{ endpoint }` |
  * | `POST /notify/test` | `{ id? }`, ignores the mode |
+ * | `/notify/app/*` | the Android app's reads and actions, see `app.ts` |
+ * | `POST /notify/share` | a share that arrived before the service worker was ready |
  * | `GET /notify-sw.js` | the service worker, public |
  * | `GET /notify/badge.png` | the status bar badge, public |
  * @module dsh-plugin-notify
  */
 import type { Context } from '@deepseek-ai/cordis'
+import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import webpush from 'web-push'
+import { APP_PATHS, AppError, createAppService, type AppDeps } from './app.ts'
 import { installObservers, type SessionLike } from './events.ts'
-import { catchUp, createDeduper, isAway, shouldSend, toPayload, type NotifyEvent, type Payload } from './policy.ts'
+import { createHeartbeat, type HeartbeatConfig } from './heartbeat.ts'
+import { createInteractions } from './interactions.ts'
+import { catchUp, createDeduper, isAway, shouldSend, statusPayload, toAppPayload, toPayload, type NotifyEvent } from './policy.ts'
 import { createPresenceMonitor, readPresence } from './presence.ts'
-import { createSender, type PushTransport } from './sender.ts'
+import { extendManifest, SHARE_PATH } from './pwa.ts'
+import { createSender, type Message, type PushTransport } from './sender.ts'
+import { createStatusPusher, createStatusTracker } from './status.ts'
 import { createStore, dshHome, parseSubscription, type Store } from './store.ts'
 
 export { catchUp, createDeduper, isAway, shouldSend, toPayload } from './policy.ts'
@@ -38,6 +46,7 @@ export { createPresenceMonitor, parseClamshell, parseConsoleLock, readPresence }
 export { endOutcome, installObservers, questionKind } from './events.ts'
 export { createStore, mergeSettings, parseSubscription } from './store.ts'
 export { createSender } from './sender.ts'
+export { APP_PATHS } from './app.ts'
 
 /** Stable Cordis plugin name. */
 export const name = 'notify'
@@ -56,6 +65,9 @@ export const PATHS = {
 
 const PACKAGE_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const MAX_BODY_BYTES = 16 * 1024
+const MAX_PROMPT_BYTES = 24 * 1024 * 1024
+/** Names the remote access credential a proxied request signed in with. */
+const CREDENTIAL_HEADER = 'x-dsh-device'
 
 export interface Config {
   readonly contact: string
@@ -64,6 +76,8 @@ export interface Config {
   readonly completionDebounceMs: number
   readonly dedupeMs: number
   readonly catchUpWindowMs: number
+  /** Dead man's switch service. Omit to go without offline alerts. */
+  readonly heartbeat?: HeartbeatConfig
 }
 
 const DEFAULTS: Config = {
@@ -75,12 +89,23 @@ const DEFAULTS: Config = {
   catchUpWindowMs: 120_000,
 }
 
-const LIMITS: Record<Exclude<keyof Config, 'contact'>, [number, number]> = {
+const LIMITS: Record<Exclude<keyof Config, 'contact' | 'heartbeat'>, [number, number]> = {
   presencePollMs: [500, 60_000],
   interactionGraceMs: [0, 600_000],
   completionDebounceMs: [0, 600_000],
   dedupeMs: [0, 3_600_000],
   catchUpWindowMs: [0, 86_400_000],
+}
+
+function resolveHeartbeat(raw: unknown): HeartbeatConfig {
+  const { url, tokenKeychain = 'dsh-heartbeat', intervalSeconds = 60, graceSeconds = 300 } = (raw ?? {}) as Record<string, unknown>
+  if (typeof url !== 'string' || !/^https:\/\//.test(url)) throw new Error('notify: heartbeat.url must be an https:// URL')
+  if (typeof tokenKeychain !== 'string' || tokenKeychain === '') throw new Error('notify: heartbeat.tokenKeychain must name a Keychain item')
+  if (typeof intervalSeconds !== 'number' || !(intervalSeconds >= 15 && intervalSeconds <= 600)) throw new Error('notify: heartbeat.intervalSeconds must be between 15 and 600')
+  if (typeof graceSeconds !== 'number' || !(graceSeconds >= 2 * intervalSeconds && graceSeconds >= 60 && graceSeconds <= 3600)) {
+    throw new Error('notify: heartbeat.graceSeconds must be at least twice the interval and between 60 and 3600')
+  }
+  return { url, tokenKeychain, intervalSeconds, graceSeconds }
 }
 
 /** Validate and default the plugin config. */
@@ -94,6 +119,7 @@ export function resolveConfig(raw: unknown = {}): Config {
     }
     config.contact = input.contact
   }
+  if (input.heartbeat !== undefined) config.heartbeat = resolveHeartbeat(input.heartbeat)
   for (const [key, [min, max]] of Object.entries(LIMITS)) {
     const value = input[key]
     if (value === undefined) continue
@@ -119,6 +145,7 @@ interface Services {
   webServer: { register(route: Route): () => void }
   connection: { admit(req: IncomingMessage): { rejection: number } | { peer: Peer } }
   get(name: string): unknown
+  on(name: string, listener: (...args: any[]) => void): unknown
   logger(name: string): { info(...args: unknown[]): void, warn(...args: unknown[]): void }
 }
 
@@ -132,12 +159,12 @@ function sendJson(res: ServerResponse, status: number, payload: unknown): void {
   res.end(JSON.stringify(payload))
 }
 
-async function readBody(req: IncomingMessage): Promise<string | null> {
+async function readBody(req: IncomingMessage, maxBytes: number): Promise<string | null> {
   const chunks: Buffer[] = []
   let size = 0
   for await (const chunk of req as AsyncIterable<Buffer>) {
     size += chunk.byteLength
-    if (size > MAX_BODY_BYTES) {
+    if (size > maxBytes) {
       req.resume()
       return null
     }
@@ -167,11 +194,15 @@ export function labelFor(session: SessionLike, titles: TitleService | undefined,
   return 'DSH'
 }
 
+function keychainToken(service: string): string {
+  return execFileSync('/usr/bin/security', ['find-generic-password', '-s', service, '-w'], { encoding: 'utf8' }).trim()
+}
+
 /** The dispatcher between observers, presence, and the sender. */
 export function createNotifier(options: {
   store: Pick<Store, 'settings' | 'devices'>
   presence: { sample(): Promise<import('./policy.ts').Presence> }
-  send: (payload: Payload) => Promise<unknown>
+  send: (message: Message) => Promise<unknown>
   dedupeMs: number
 }) {
   const deduper = createDeduper(options.dedupeMs)
@@ -180,7 +211,11 @@ export function createNotifier(options: {
     const { mode, events } = options.store.settings()
     const presence = mode === 'auto' ? await options.presence.sample() : undefined
     if (!shouldSend(mode, events, event.kind, () => presence!)) return false
-    if (deduper.admit(event)) await options.send(toPayload(event))
+    // The app shows every request on its own, so a burst still delivers each one, quietly.
+    const first = deduper.admit(event)
+    if (first || event.interaction !== undefined) {
+      await options.send({ web: first ? toPayload(event) : undefined, app: toAppPayload(event, !first) })
+    }
     return true
   }
 }
@@ -208,6 +243,56 @@ export function apply(ctx: Context, rawConfig?: unknown): void {
   const workerSource = readFileSync(join(PACKAGE_ROOT, 'assets', 'sw.js'))
   const badge = readFileSync(join(PACKAGE_ROOT, 'assets', 'badge.png'))
 
+  const pauser = () => services.get('sessionPause') as ReturnType<AppDeps['pauser']>
+  const labelOf = (session: SessionLike) => labelFor(
+    session,
+    services.get('sessionTitle') as TitleService | undefined,
+    services.get('workspaceRegistry') as WorkspaceRegistryLike | undefined,
+  )
+  const interactions = createInteractions()
+  const status = createStatusTracker({
+    label: (id) => {
+      const session = (services.get('sessions') as { get(id: string): SessionLike | undefined } | undefined)?.get(id)
+      return session === undefined ? 'DSH' : labelOf(session)
+    },
+    isPaused: id => pauser()?.isPaused(id) ?? false,
+    onChange: (weight) => {
+      statusPusher.changed(weight)
+      if (weight === 'major') void heartbeat?.sync()
+    },
+  })
+  const wantsLive = () => store.devices().some(device => device.live === true)
+  /** Whether the phone is showing a status that has to be withdrawn. */
+  let shown = false
+  const statusPusher = createStatusPusher({
+    push: async () => {
+      if (!wantsLive()) return false
+      const { mode } = store.settings()
+      const visible = mode === 'always' || (mode === 'auto' && isAway(await monitor.sample()))
+      const running = visible ? status.list() : []
+      if (running.length === 0 && !shown) return false
+      shown = running.length > 0
+      await sender.send({ app: statusPayload(running, Date.now()) }, {
+        liveOnly: true,
+        urgency: 'high',
+        ttlSeconds: 600,
+        topic: 'status',
+      })
+      return shown
+    },
+  })
+  const heartbeat = config.heartbeat === undefined ? undefined : createHeartbeat({
+    config: config.heartbeat,
+    token: () => keychainToken(config.heartbeat!.tokenKeychain),
+    running: () => status.ids().length,
+    enabled: () => store.settings().mode !== 'off',
+    devices: () => store.devices(),
+    vapid: store.vapid,
+    subject: config.contact,
+    sign: webpush.generateRequestDetails as never,
+    warn,
+  })
+
   let observers: ReturnType<typeof installObservers> | undefined
   const monitor = createPresenceMonitor({
     read: () => readPresence(),
@@ -215,31 +300,50 @@ export function apply(ctx: Context, rawConfig?: unknown): void {
     wanted: () => store.settings().mode === 'auto' && store.devices().length > 0,
     onChange: (next, previous) => {
       if (isAway(next) === isAway(previous)) return
+      statusPusher.changed('major')
       logger.info(`notify: ${isAway(next) ? `away (${next.lidClosed ? 'lid closed' : 'screen locked'})` : 'back at the Mac'}`)
       if (!isAway(next) || store.settings().mode !== 'auto' || observers === undefined) return
       const held = observers.held(config.catchUpWindowMs)
-      const payload = catchUp(held, store.settings().events)
+      const { events } = store.settings()
+      const payload = catchUp(held, events)
       if (payload === undefined) return
       observers.markSent(held)
-      void sender.send(payload)
+      void sender.send({ web: payload })
+      for (const event of held) if (events[event.kind]) void sender.send({ app: toAppPayload(event) })
     },
   })
   ctx.effect(() => {
-    const off = store.onChange(() => monitor.refresh())
+    const off = store.onChange(() => {
+      monitor.refresh()
+      statusPusher.changed('major')
+    })
     monitor.refresh()
     return () => {
       off()
       monitor.dispose()
+      statusPusher.dispose()
     }
   }, 'notify: presence polling')
+  if (heartbeat !== undefined) {
+    ctx.effect(() => {
+      heartbeat.start()
+      return () => heartbeat.stop()
+    }, 'notify: heartbeat')
+  }
 
-  const dispatch = createNotifier({ store, presence: monitor, send: payload => sender.send(payload), dedupeMs: config.dedupeMs })
+  const dispatch = createNotifier({ store, presence: monitor, send: message => sender.send(message), dedupeMs: config.dedupeMs })
   ctx.effect(() => {
     observers = installObservers(ctx as never, {
       graceMs: config.interactionGraceMs,
       debounceMs: config.completionDebounceMs,
-      label: session => labelFor(session, services.get('sessionTitle') as TitleService | undefined, services.get('workspaceRegistry') as WorkspaceRegistryLike | undefined),
+      label: labelOf,
       dispatch,
+      interactions,
+      status,
+      onSettled: (event) => {
+        const id = event.interaction?.id
+        void sender.send({ app: { type: 'clear', ...(id === undefined ? { sessionId: event.sessionId } : { interactionId: id }) } })
+      },
       log: warn,
     })
     return () => {
@@ -247,6 +351,14 @@ export function apply(ctx: Context, rawConfig?: unknown): void {
       observers = undefined
     }
   }, 'notify: host event observers')
+  const agents = services.get('agents') as { list(): { id: string, status: string, session: SessionLike }[] } | undefined
+  for (const { id, status: state, session } of agents?.list() ?? []) {
+    if (state === 'running' && session.header?.origin !== 'subagent') status.started(id)
+  }
+
+  const listen = services.on.bind(ctx)
+  listen('wco/manifest', extendManifest)
+  listen('pocketid-remote/device-revoked', ({ id }: { id: string }) => { store.remove({ credentialId: id }) })
 
   // DSH 0.3 and later admit the request before the handler and pass its Peer.
   const rejected = (req: IncomingMessage, res: ServerResponse, peer?: Peer): boolean => {
@@ -263,12 +375,12 @@ export function apply(ctx: Context, rawConfig?: unknown): void {
     res.end()
     return false
   }
-  const jsonBody = async (req: IncomingMessage, res: ServerResponse): Promise<Record<string, unknown> | undefined> => {
+  const jsonBody = async (req: IncomingMessage, res: ServerResponse, maxBytes = MAX_BODY_BYTES): Promise<Record<string, unknown> | undefined> => {
     if (String(req.headers['content-type']).split(';', 1)[0]?.trim().toLowerCase() !== 'application/json') {
       sendJson(res, 415, { message: 'content-type must be application/json' })
       return undefined
     }
-    const text = await readBody(req).catch(() => null)
+    const text = await readBody(req, maxBytes).catch(() => null)
     if (text === null) {
       sendJson(res, 400, { message: 'request body unreadable or too large' })
       return undefined
@@ -290,7 +402,67 @@ export function apply(ctx: Context, rawConfig?: unknown): void {
     devices: store.deviceViews(),
   })
 
+  const app = createAppService({
+    interactions,
+    status,
+    controller: () => services.get('sessionController') as ReturnType<AppDeps['controller']>,
+    uploads: () => services.get('fileUploads') as ReturnType<AppDeps['uploads']>,
+    workspaces: () => services.get('workspaceRegistry') as ReturnType<AppDeps['workspaces']>,
+    pauser,
+    exists: async (id) => {
+      const live = services.get('sessions') as { get(id: string): unknown } | undefined
+      if (live?.get(id) !== undefined) return true
+      const stored = services.get('sessionPersistence') as { stat(id: string): Promise<unknown> } | undefined
+      return (await stored?.stat(id)) !== undefined
+    },
+  })
+  const appRoute = (
+    path: string,
+    method: 'GET' | 'POST',
+    run: (input: { url: URL, body: Record<string, unknown>, signal: AbortSignal }) => unknown,
+    maxBytes?: number,
+  ): Route => ({
+    kind: 'exact',
+    path,
+    handler: async (req, res, peer) => {
+      if (rejected(req, res, peer) || !allowOnly(req, res, method)) return
+      const body = method === 'POST' ? await jsonBody(req, res, maxBytes) : {}
+      if (body === undefined) return
+      const abort = new AbortController()
+      res.once('close', () => abort.abort())
+      try {
+        const value = await run({ url: new URL(req.url ?? '/', 'http://dsh.internal'), body, signal: abort.signal })
+        if (!res.destroyed) sendJson(res, 200, value)
+      } catch (error) {
+        if (res.destroyed) return
+        if (!(error instanceof AppError)) warn(`notify: ${path} failed: ${(error as Error).message}`)
+        sendJson(res, error instanceof AppError ? error.status : 500, { message: (error as Error).message })
+      }
+    },
+  })
+
   const routes: Route[] = [
+    appRoute(APP_PATHS.summary, 'GET', async ({ signal }) => ({ ...await app.summary(signal), ...await stateBody() })),
+    appRoute(APP_PATHS.transcript, 'GET', ({ url, signal }) => app.transcript(url.searchParams.get('session'), signal)),
+    appRoute(APP_PATHS.answer, 'POST', ({ body }) => app.answer(body)),
+    appRoute(APP_PATHS.stop, 'POST', ({ body }) => app.stop(body)),
+    appRoute(APP_PATHS.pause, 'POST', ({ body }) => {
+      const result = app.pause(body)
+      statusPusher.changed('major')
+      return result
+    }),
+    appRoute(APP_PATHS.prompt, 'POST', ({ body }) => app.prompt(body), MAX_PROMPT_BYTES),
+    {
+      kind: 'exact',
+      path: SHARE_PATH,
+      handler: async (req, res, peer) => {
+        if (rejected(req, res, peer) || !allowOnly(req, res, 'POST')) return
+        req.resume()
+        res.statusCode = 303
+        res.setHeader('location', '/?notify-share=failed')
+        res.end()
+      },
+    },
     {
       kind: 'exact',
       path: PATHS.state,
@@ -329,7 +501,12 @@ export function apply(ctx: Context, rawConfig?: unknown): void {
           : undefined
         const label = replaced?.label ?? (typeof body.label === 'string' ? body.label : '')
         if (replaced !== undefined && replaced.subscription.endpoint !== subscription.endpoint) store.remove({ id: replaced.id })
-        const id = store.upsert(subscription, label)
+        const credential = req.headers[CREDENTIAL_HEADER]
+        const id = store.upsert(subscription, label, {
+          kind: body.kind === 'app' ? 'app' : 'web',
+          ...(body.kind === 'app' && body.live === true ? { live: true as const } : {}),
+          ...(typeof credential === 'string' && credential !== '' ? { credentialId: credential } : {}),
+        })
         sendJson(res, 200, { id })
       },
     },
@@ -360,12 +537,9 @@ export function apply(ctx: Context, rawConfig?: unknown): void {
         if (body === undefined) return
         const id = typeof body.id === 'string' ? body.id : undefined
         const results = await sender.send({
-          title: 'DSH',
-          body: 'Notifications are working.',
-          tag: 'test',
-          url: '/',
-          kind: 'test',
-        }, id)
+          web: { title: 'DSH', body: 'Notifications are working.', tag: 'test', url: '/', kind: 'test' },
+          app: { type: 'test' },
+        }, { onlyId: id })
         sendJson(res, results.length === 0 ? 404 : 200, { results })
       },
     },

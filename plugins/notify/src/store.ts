@@ -24,7 +24,18 @@ export interface PushSubscriptionJson {
   readonly keys: { readonly p256dh: string, readonly auth: string }
 }
 
-export interface Device {
+/** `web`: a browser's service worker. `app`: the Android app. */
+export type DeviceKind = 'web' | 'app'
+
+export interface DeviceTraits {
+  readonly kind: DeviceKind
+  /** The app wants live status pushes. */
+  readonly live?: true
+  /** Remote access credential this device signed in with. Revoking it unsubscribes the device. */
+  readonly credentialId?: string
+}
+
+export interface Device extends DeviceTraits {
   readonly id: string
   readonly label: string
   readonly createdAt: number
@@ -35,6 +46,7 @@ export interface Device {
 /** The browser-facing view of a device. The endpoint stays on the host. */
 export interface DeviceView {
   readonly id: string
+  readonly kind: DeviceKind
   readonly label: string
   readonly createdAt: number
   readonly lastOkAt?: number
@@ -132,6 +144,9 @@ function readDevices(raw: unknown): Device[] {
       label: typeof row.label === 'string' ? row.label : 'Device',
       createdAt: row.createdAt,
       ...(typeof row.lastOkAt === 'number' ? { lastOkAt: row.lastOkAt } : {}),
+      kind: row.kind === 'app' ? 'app' : 'web',
+      ...(row.live === true ? { live: true as const } : {}),
+      ...(nonEmpty(row.credentialId) ? { credentialId: row.credentialId } : {}),
       subscription,
     })
   }
@@ -188,7 +203,9 @@ export function createStore({ dir, generateKeys, warn = () => {} }: StoreOptions
     vapid,
     settings: () => settings,
     devices: (): readonly Device[] => devices,
-    deviceViews: (): DeviceView[] => devices.map(({ subscription: _, ...view }) => view),
+    deviceViews: (): DeviceView[] => devices.map(({ id, kind, label, createdAt, lastOkAt }) => ({
+      id, kind, label, createdAt, ...(lastOkAt === undefined ? {} : { lastOkAt }),
+    })),
     /** Called after any change to the settings or the device list. */
     onChange(listener: () => void): () => void {
       listeners.add(listener)
@@ -203,23 +220,32 @@ export function createStore({ dir, generateKeys, warn = () => {} }: StoreOptions
       return settings
     },
     /** Insert or refresh a device keyed by its endpoint. */
-    upsert(subscription: PushSubscriptionJson, label: string, now = Date.now()): string {
+    upsert(subscription: PushSubscriptionJson, label: string, traits: DeviceTraits = { kind: 'web' }, now = Date.now()): string {
       const trimmed = label.trim().slice(0, MAX_LABEL) || 'Device'
       const existing = devices.find(device => device.subscription.endpoint === subscription.endpoint)
       if (existing !== undefined) {
-        devices = devices.map(device => device === existing ? { ...device, label: trimmed, subscription } : device)
+        devices = devices.map(device => device === existing ? {
+          id: device.id,
+          label: trimmed,
+          createdAt: device.createdAt,
+          ...(device.lastOkAt === undefined ? {} : { lastOkAt: device.lastOkAt }),
+          ...traits,
+          subscription,
+        } : device)
         saveDevices()
         return existing.id
       }
       const id = randomUUID()
-      devices = [...devices, { id, label: trimmed, createdAt: now, subscription }]
+      devices = [...devices, { id, label: trimmed, createdAt: now, ...traits, subscription }]
       saveDevices()
       return id
     },
-    /** Remove by device id or endpoint. Returns whether anything was removed. */
-    remove(key: { id?: string, endpoint?: string }): boolean {
+    /** Remove by device id, endpoint, or remote access credential. Returns whether anything was removed. */
+    remove(key: { id?: string, endpoint?: string, credentialId?: string }): boolean {
       const before = devices.length
-      devices = devices.filter(device => device.id !== key.id && device.subscription.endpoint !== key.endpoint)
+      devices = devices.filter(device => device.id !== key.id
+        && device.subscription.endpoint !== key.endpoint
+        && (key.credentialId === undefined || device.credentialId !== key.credentialId))
       if (devices.length === before) return false
       saveDevices()
       return true

@@ -1,22 +1,28 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { installObservers } from '../src/events.ts'
+import { createInteractions } from '../src/interactions.ts'
 
 const tick = (ms) => new Promise(resolve => setTimeout(resolve, ms))
 
 function harness({ graceMs = 20, debounceMs = 20, send = true } = {}) {
   const listeners = new Map()
   const dispatched = []
+  const settled = []
+  const interactions = createInteractions()
   const ctx = { on: (name, listener) => { listeners.set(name, listener) } }
   const observers = installObservers(ctx, {
     graceMs,
     debounceMs,
     label: session => `label:${session.id}`,
     dispatch: async (event) => { dispatched.push(event); return send },
+    interactions,
+    status: { started() {}, stopped() {}, observe() {} },
+    onSettled: event => settled.push(event),
   })
   const emit = (name, ...args) => listeners.get(name)(...args)
   const session = (id, header) => ({ id, ...(header ? { header } : {}) })
-  return { emit, session, dispatched, observers }
+  return { emit, session, dispatched, settled, interactions, observers }
 }
 
 test('interactions answered inside the grace period send nothing and pass the answer through', async () => {
@@ -77,6 +83,42 @@ test('subagent sessions never report turn ends', async () => {
   emit('agent/status', { agent: { session: child }, status: 'idle' })
   await tick(40)
   assert.equal(dispatched.length, 0)
+})
+
+test('an answer from a device settles the request, closes the browsers, and withdraws the notification', async () => {
+  const { emit, session, dispatched, settled, interactions } = harness()
+  const s = session('s')
+  const command = `rm -rf build && ${'x'.repeat(400)}`
+  emit('session/event', s, { type: 'tool/call', data: { callId: 'c1', name: 'bash', arguments: JSON.stringify({ command }) } })
+  const caller = new AbortController()
+  const request = { agent: { session: s }, toolName: 'bash', reason: 'escalate', callId: 'c1', signal: caller.signal }
+  let browser
+  const outcome = emit('approval/request', request, () => new Promise((_, reject) => {
+    browser = request.signal
+    browser.addEventListener('abort', () => reject(browser.reason))
+  }))
+  await tick(35)
+  const [view] = interactions.list()
+  assert.equal(view.detail, command, 'the whole command is shown')
+  assert.equal(dispatched[0].interaction.id, view.id)
+
+  assert.match(interactions.answer(view.id, { text: 'sure' }).error, /decision/)
+  assert.deepEqual(interactions.answer(view.id, { decision: 'approve' }), { status: 'answered' })
+  assert.equal(await outcome, 'allowed-once')
+  assert.equal(browser.aborted, true)
+  assert.equal(caller.signal.aborted, false, 'the tool call itself keeps running')
+  assert.deepEqual(interactions.answer(view.id, { decision: 'deny' }), { status: 'gone' })
+  assert.deepEqual(settled.map(event => event.interaction.id), [view.id])
+})
+
+test('a cancelled turn cannot be approved afterwards', async () => {
+  const { emit, session, interactions } = harness()
+  const caller = new AbortController()
+  const outcome = emit('approval/request', { agent: { session: session('s') }, toolName: 'bash', signal: caller.signal }, () => tick(60).then(() => 'cancelled'))
+  const [{ id }] = interactions.list()
+  caller.abort()
+  assert.deepEqual(interactions.answer(id, { decision: 'approve' }), { status: 'gone' })
+  assert.equal(await outcome, 'cancelled')
 })
 
 test('events the mode held back are offered to the catch-up once', async () => {

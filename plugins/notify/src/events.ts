@@ -1,6 +1,6 @@
 /**
- * Host event observers. They only watch: every waterfall listener passes the
- * request on and returns the answer it got, unchanged.
+ * Host event observers. Every waterfall listener passes the request on and
+ * returns the first answer, from the host's own chain or from a device.
  *
  * - Approvals, questions, and plan reviews are reported once they have waited
  *   `graceMs` without an answer, so an answerer that settles them on its own
@@ -10,7 +10,10 @@
  *   chain of turns reports once.
  * @module dsh-plugin-notify/events
  */
-import { truncate, type EventKind, type NotifyEvent } from './policy.ts'
+import { callDetail, clampBytes, createCallIndex, DETAIL_LIMIT } from './detail.ts'
+import { approvalOutcome, questionOutcome, questionViews, type Interactions, type InteractionView, type QuestionItem } from './interactions.ts'
+import { truncate, type NotifyEvent } from './policy.ts'
+import type { StatusTracker } from './status.ts'
 
 const DETAIL_MAX = 140
 
@@ -21,8 +24,6 @@ export interface SessionLike {
 }
 
 interface AgentLike { readonly session?: SessionLike }
-
-interface QuestionItem { readonly question?: unknown, readonly intent?: { readonly kind?: unknown } }
 
 export interface ObserverCtx {
   on(name: string, listener: (...args: any[]) => any, options?: { prepend?: boolean, global?: boolean }): unknown
@@ -35,6 +36,10 @@ export interface ObserverOptions {
   readonly label: (session: SessionLike) => string
   /** Push one event if the mode allows it. Resolves whether it was sent. */
   readonly dispatch: (event: NotifyEvent) => Promise<boolean>
+  readonly interactions: Interactions
+  readonly status: Pick<StatusTracker, 'started' | 'stopped' | 'observe'>
+  /** A pushed notification no longer applies: its request was settled or its session moved on. */
+  readonly onSettled?: (event: NotifyEvent) => void
   readonly now?: () => number
   readonly log?: (message: string) => void
 }
@@ -63,9 +68,10 @@ function textOf(content: unknown): string | undefined {
   return text.trim() === '' ? undefined : text
 }
 
-/** Classify a `user-questions/request` as a plan review or a question. */
-export function questionKind(questions: readonly QuestionItem[] | undefined): 'plan' | 'question' {
-  return questions?.length === 1 && questions[0]?.intent?.kind === 'plan-review' ? 'plan' : 'question'
+/** Classify a `user-questions/request`. A fixed allow or reject question is an approval. */
+export function questionKind(questions: readonly QuestionItem[] | undefined): 'approval' | 'plan' | 'question' {
+  const kind = questions?.length === 1 ? questions[0]?.intent?.kind : undefined
+  return kind === 'plan-review' ? 'plan' : kind === 'approval' ? 'approval' : 'question'
 }
 
 /** Map a `turn/end` reason to what gets reported. */
@@ -86,10 +92,12 @@ function failureDetail(reason: { kind?: unknown, error?: { message?: unknown } }
 export type Observers = ReturnType<typeof installObservers>
 
 export function installObservers(ctx: ObserverCtx, options: ObserverOptions) {
-  const { graceMs, debounceMs, label, dispatch } = options
+  const { graceMs, debounceMs, label, dispatch, interactions: open, status } = options
+  const settled = options.onSettled ?? (() => {})
   const now = options.now ?? Date.now
   const log = options.log ?? (() => {})
 
+  const calls = createCallIndex()
   const interactions = new Set<Tracked>()
   const ends = new Map<string, Tracked>()
   const lastText = new Map<string, string>()
@@ -123,46 +131,87 @@ export function installObservers(ctx: ObserverCtx, options: ObserverOptions) {
     )
   }
 
-  const observe = async <T>(kind: EventKind, session: SessionLike | undefined, detail: string | undefined, next: () => Promise<T>): Promise<T> => {
-    let tracked: Tracked | undefined
+  /** Tracks a request until it is settled, accepting an answer from a device meanwhile. */
+  const observe = async <T>(
+    session: SessionLike | undefined,
+    request: { signal?: AbortSignal },
+    describe: (session: SessionLike) => { view: Omit<InteractionView, 'id' | 'sessionId' | 'label' | 'at'>, detail?: string | undefined },
+    resolve: Parameters<Interactions['race']>[2],
+    next: () => Promise<T>,
+  ): Promise<T> => {
+    let described: { view: Omit<InteractionView, 'id'>, detail?: string | undefined }
+    try {
+      if (session === undefined) return next()
+      const { view, detail } = describe(session)
+      described = { view: { ...view, sessionId: session.id, label: label(session), at: now() }, detail }
+    } catch (error) {
+      log(`notify: could not observe a request: ${(error as Error).message}`)
+      return next()
+    }
+    const { view, detail } = described
+    let entry: Tracked | undefined
     let timer: ReturnType<typeof setTimeout> | undefined
     try {
-      if (session !== undefined) {
-        const event: NotifyEvent = {
-          kind,
-          sessionId: session.id,
-          label: label(session),
-          ...(detail === undefined ? {} : { detail }),
-          at: now(),
+      return await open.race(view, request, resolve, next, (id) => {
+        const { kind, sessionId, at } = view
+        const tracked: Tracked = {
+          event: { kind, sessionId, label: view.label, ...(detail === undefined ? {} : { detail }), interaction: { ...view, id }, at },
+          state: 'waiting',
         }
-        const entry: Tracked = { event, state: 'waiting' }
-        tracked = entry
-        interactions.add(entry)
-        timer = later(graceMs, () => fire(entry))
-      }
-    } catch (error) {
-      log(`notify: could not observe a ${kind} request: ${(error as Error).message}`)
-    }
-    try {
-      return await next()
+        entry = tracked
+        interactions.add(tracked)
+        timer = later(graceMs, () => fire(tracked))
+      })
     } finally {
       cancel(timer)
-      if (tracked !== undefined) interactions.delete(tracked)
+      if (entry !== undefined) {
+        interactions.delete(entry)
+        if (entry.state === 'sent' || entry.state === 'dispatching') settled(entry.event)
+      }
     }
   }
 
-  ctx.on('approval/request', (request: { agent?: AgentLike, toolName?: unknown, reason?: unknown }, next: () => Promise<unknown>) => {
-    const tool = typeof request?.toolName === 'string' ? request.toolName : undefined
-    const reason = typeof request?.reason === 'string' && request.reason.trim() !== '' ? request.reason : undefined
-    const detail = tool === undefined ? undefined : truncate(reason === undefined ? tool : `${tool}, ${reason}`, DETAIL_MAX)
-    return observe('approval', request?.agent?.session, detail, next)
-  }, { prepend: true })
+  const clamped = (detail: string | undefined) => {
+    if (detail === undefined) return {}
+    const { text, truncated } = clampBytes(detail, DETAIL_LIMIT)
+    return { detail: text, ...(truncated ? { detailTruncated: true as const } : {}) }
+  }
 
-  ctx.on('user-questions/request', (request: { agent?: AgentLike, questions?: readonly QuestionItem[] }, next: () => Promise<unknown>) => {
-    const kind = questionKind(request?.questions)
-    const text = request?.questions?.[0]?.question
-    const detail = kind === 'question' && typeof text === 'string' ? truncate(text, DETAIL_MAX) : undefined
-    return observe(kind, request?.agent?.session, detail, next)
+  ctx.on('approval/request', (
+    request: { agent?: AgentLike, toolName?: unknown, reason?: unknown, callId?: unknown, signal?: AbortSignal },
+    next: () => Promise<unknown>,
+  ) => observe(request?.agent?.session, request, (session) => {
+    const tool = typeof request.toolName === 'string' ? request.toolName : undefined
+    const reason = typeof request.reason === 'string' && request.reason.trim() !== '' ? request.reason : undefined
+    return {
+      view: {
+        kind: 'approval',
+        ...(tool === undefined ? {} : { tool }),
+        ...(reason === undefined ? {} : { reason }),
+        ...clamped(callDetail(calls.arguments(session.id, request.callId))),
+      },
+      detail: tool === undefined ? undefined : truncate(reason === undefined ? tool : `${tool}, ${reason}`, DETAIL_MAX),
+    }
+  }, approvalOutcome, next), { prepend: true })
+
+  ctx.on('user-questions/request', (
+    request: { agent?: AgentLike, questions?: readonly QuestionItem[], signal?: AbortSignal },
+    next: () => Promise<unknown>,
+  ) => {
+    const questions = request?.questions ?? []
+    return observe(request?.agent?.session, request, () => {
+      const kind = questionKind(questions)
+      const first = questions[0]
+      const detail = typeof first?.detail === 'string' && questions.length === 1 ? first.detail : undefined
+      return {
+        view: {
+          kind,
+          ...clamped(detail),
+          ...(kind === 'question' ? { questions: questionViews(questions) } : {}),
+        },
+        detail: kind !== 'plan' && typeof first?.question === 'string' ? truncate(first.question, DETAIL_MAX) : undefined,
+      }
+    }, body => questionOutcome(questions, body), next)
   }, { prepend: true })
 
   const scheduleEnd = (sessionId: string) => {
@@ -177,7 +226,9 @@ export function installObservers(ctx: ObserverCtx, options: ObserverOptions) {
 
   ctx.on('session/event', (session: SessionLike, event: { type?: string, data?: any }) => {
     try {
+      calls.observe(session.id, event)
       if (isChild(session)) return
+      status.observe(session.id, event)
       if (event?.type === 'assistant/message') {
         const text = textOf(event.data?.message?.content)
         if (text !== undefined) lastText.set(session.id, text)
@@ -214,15 +265,28 @@ export function installObservers(ctx: ObserverCtx, options: ObserverOptions) {
     if (session === undefined || isChild(session)) return
     if (payload.status === 'running') {
       running.add(session.id)
+      status.started(session.id)
       cancel(endTimers.get(session.id))
       endTimers.delete(session.id)
       const tracked = ends.get(session.id)
       // A new turn makes an unreported end stale. One already pushed stays for dedupe only.
-      if (tracked !== undefined && tracked.state !== 'dispatching') ends.delete(session.id)
+      if (tracked !== undefined && tracked.state !== 'dispatching') {
+        ends.delete(session.id)
+        if (tracked.state === 'sent') settled(tracked.event)
+      }
     } else if (payload.status === 'idle') {
       running.delete(session.id)
+      status.stopped(session.id)
       if (ends.get(session.id)?.state === 'waiting') scheduleEnd(session.id)
     }
+  }, { global: true })
+
+  ctx.on('agent/disposed', (payload: { agent?: AgentLike }) => {
+    const session = payload?.agent?.session
+    if (session === undefined) return
+    calls.forget(session.id)
+    running.delete(session.id)
+    status.stopped(session.id)
   }, { global: true })
 
   return {

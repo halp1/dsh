@@ -7,6 +7,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { ComponentType } from 'react'
 import { createApi } from './api.ts'
 import { createDevice, watchSessionLinks } from './device.ts'
+import { handleLaunch, type LaunchServices } from './launch.ts'
 import { NotifySettings, type SettingsProps } from './settings.tsx'
 import { NavIcon } from './nav-icon.tsx'
 import { injectStyles } from './styles.ts'
@@ -31,6 +32,7 @@ interface SlotsLike {
 interface Services {
   slots: SlotsLike
   uiWorkspace: { openSession(sessionId: string): void }
+  inject(names: string[], setup: (scope: unknown) => void): unknown
 }
 
 /**
@@ -55,6 +57,13 @@ export function apply(ctx: Context): void {
     })
   }, 'notify: resume subscription')
   ctx.effect(() => watchSessionLinks(window, id => uiWorkspace.openSession(id)), 'notify: session links')
+  void device.prepare().catch(() => {})
+  let launched = false
+  ;(ctx as unknown as Services).inject(['workspaces', 'sessions', 'uiWorkspace', 'conversation'], (scope) => {
+    if (launched) return
+    launched = true
+    handleLaunch(window, scope as LaunchServices).catch((error: unknown) => { console.warn('notify: launch failed', error) })
+  })
 
   slots.inject('settings.section', () => slots.register({
     name: 'settings.section',

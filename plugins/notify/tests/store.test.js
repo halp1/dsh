@@ -50,8 +50,16 @@ test('sender removes expired subscriptions and keeps transient failures', async 
     },
   }
   const sender = createSender({ transport, sink: store, vapid: store.vapid, subject: 'mailto:a@b.c' })
-  const results = await sender.send({ title: 't', body: 'b', tag: 't', url: '/', kind: 'test' })
+  const web = { title: 't', body: 'b', tag: 't', url: '/', kind: 'test' }
+  const results = await sender.send({ web })
   assert.deepEqual(results.map(r => [r.id, r.ok, r.removed ?? false]), [[gone, false, true], [flaky, false, false], [ok, true, false]])
   assert.deepEqual(store.devices().map(d => d.id), [flaky, ok])
   assert.equal(typeof store.devices().find(d => d.id === ok).lastOkAt, 'number')
+
+  store.upsert(sub('app'), 'native', { kind: 'app', live: true, credentialId: 'cred' })
+  assert.equal((await sender.send({ web })).length, 2, 'the app never receives a browser payload')
+  assert.equal((await sender.send({ app: { type: 'test' } }, { liveOnly: true })).length, 1)
+  assert.equal(store.remove({ id: 'none' }), false)
+  assert.equal(store.remove({ credentialId: 'cred' }), true, 'revoking the credential ends its pushes')
+  assert.deepEqual(store.devices().map(d => d.id), [flaky, ok])
 })

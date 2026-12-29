@@ -1,5 +1,8 @@
-/* dsh-plugin-notify service worker: shows pushed notifications and opens the session a tap names. */
+/* dsh-plugin-notify service worker: pushed notifications, their buttons, and the share target. */
 'use strict';
+
+const SHARE_PATH = '/notify/share';
+const SHARE_CACHE = 'dsh-notify-share';
 
 self.addEventListener('install', () => { self.skipWaiting(); });
 self.addEventListener('activate', (event) => { event.waitUntil(self.clients.claim()); });
@@ -18,7 +21,8 @@ self.addEventListener('push', (event) => {
     renotify: true,
     icon: '/icon-192.png',
     badge: '/notify/badge.png',
-    data: { url },
+    actions: Array.isArray(data.actions) ? data.actions : [],
+    data: { url, interactionId: data.interactionId },
   }));
 });
 
@@ -30,20 +34,68 @@ function sessionOf(url) {
   }
 }
 
-self.addEventListener('notificationclick', (event) => {
-  event.notification.close();
-  const url = (event.notification.data && event.notification.data.url) || '/';
+async function openApp(url) {
   const sessionId = sessionOf(url);
-  event.waitUntil((async () => {
-    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    const open = windows.find((client) => new URL(client.url).origin === self.location.origin);
-    if (open) {
-      await open.focus();
-      if (sessionId) open.postMessage({ type: 'notify:open-session', sessionId });
-      return;
-    }
-    await self.clients.openWindow(new URL(url, self.location.origin).href);
-  })());
+  const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  const open = windows.find((client) => new URL(client.url).origin === self.location.origin);
+  if (open) {
+    await open.focus();
+    if (sessionId) open.postMessage({ type: 'notify:open-session', sessionId });
+    return;
+  }
+  await self.clients.openWindow(new URL(url, self.location.origin).href);
+}
+
+/** Answer without opening the app. Any failure leaves a notification that does open it. */
+async function decide(notification, decision) {
+  const { interactionId, url } = notification.data;
+  const report = (body) => self.registration.showNotification(notification.title, {
+    body, tag: notification.tag, icon: '/icon-192.png', badge: '/notify/badge.png', data: { url },
+  });
+  try {
+    const response = await fetch('/notify/app/answer', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id: interactionId, decision }),
+    });
+    if (response.status === 401) return await report('Sign in to answer. Nothing was sent.');
+    if (!response.ok) return await report(`The answer was refused (${response.status}).`);
+    const { status } = await response.json();
+    if (status === 'gone') await report('This request is no longer waiting.');
+  } catch {
+    await report('DSH is not reachable. Nothing was sent.');
+  }
+}
+
+self.addEventListener('notificationclick', (event) => {
+  const { notification, action } = event;
+  notification.close();
+  const { url = '/', interactionId } = notification.data || {};
+  const decided = interactionId && (action === 'approve' || action === 'deny');
+  event.waitUntil(decided ? decide(notification, action) : openApp(url));
+});
+
+/** Hold the shared content in a cache the page empties. */
+async function receiveShare(request) {
+  const form = await request.formData();
+  const cache = await caches.open(SHARE_CACHE);
+  await Promise.all((await cache.keys()).map((key) => cache.delete(key)));
+  const text = ['title', 'text', 'url']
+    .map((key) => form.get(key))
+    .filter((value, index, all) => typeof value === 'string' && value !== '' && all.indexOf(value) === index)
+    .join('\n');
+  const files = form.getAll('files').filter((file) => typeof file !== 'string');
+  await Promise.all(files.map((file, index) => cache.put(`/notify/shared/${index}`, new Response(file, {
+    headers: { 'content-type': file.type || 'application/octet-stream', 'x-name': encodeURIComponent(file.name) },
+  }))));
+  await cache.put('/notify/shared/text', new Response(text));
+  return Response.redirect('/?notify-share=1', 303);
+}
+
+self.addEventListener('fetch', (event) => {
+  if (event.request.method !== 'POST' || new URL(event.request.url).pathname !== SHARE_PATH) return;
+  event.respondWith(receiveShare(event.request).catch(() => Response.redirect('/?notify-share=failed', 303)));
 });
 
 self.addEventListener('pushsubscriptionchange', (event) => {

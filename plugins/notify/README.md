@@ -1,6 +1,6 @@
 # dsh-plugin-notify
 
-Push notifications from DeepSeek Harness to your phone through Web Push. Your phone gets a notification when a session is waiting on you or has finished:
+Push notifications from DeepSeek Harness to your phone through Web Push, in a browser or in the [Android app](../../apps/android). Your phone gets a notification when a session is waiting on you or has finished:
 
 | Event | When it is sent |
 | --- | --- |
@@ -13,6 +13,30 @@ Push notifications from DeepSeek Harness to your phone through Web Push. Your ph
 Approvals, plans, and questions are reported for subagents too, because they block you just the same. Turn ends are reported only for top-level sessions. The grace period means an answerer that settles a request by itself (auto-review, ACP) never buzzes the phone. The debounce means a chain of turns (a goal run, a queued message) reports once, when the chain ends.
 
 Tapping a notification opens that session.
+
+## Answering from the notification
+
+An approval has Approve and Deny buttons in browsers that support them. Approve is offered only when the notification shows the whole call. A longer call gets Deny alone, and tapping the notification opens the session.
+
+An answer given here and an answer given in an open DSH window race, and the first one wins. The other card closes.
+
+## Shares and shortcuts
+
+With `dsh-plugin-wco` mounted, the installed app is a share target for text, links, images, and files, and has a New chat shortcut. A share lands as a draft in a new chat in the most recently used workspace. Nothing is sent until you send it. Reinstall the app from the browser if it was installed before this existed.
+
+## Mac offline alerts
+
+A sleeping Mac cannot send anything. With [apps/heartbeat](../../apps/heartbeat) deployed, the plugin checks in every minute while sessions run, and the Worker notifies your devices if the check-ins stop. Add to the row's config:
+
+```yaml
+heartbeat:
+  url: https://dsh-heartbeat.example.workers.dev
+  tokenKeychain: dsh-heartbeat   # Keychain item holding the shared token
+  intervalSeconds: 60
+  graceSeconds: 300
+```
+
+The notifications are encrypted and signed on the Mac ahead of time, so the Worker holds no keys and cannot read them. Mode Off disables it. Auto does not wait for the lid to close, because a Mac that lost power cannot report its lid.
 
 ## When it sends
 
@@ -84,9 +108,15 @@ All of these sit behind the `connection` Host/Origin check and browser login, ex
 | --- | --- |
 | `GET /notify/state` | mode, toggles, lid and lock state, VAPID public key, devices |
 | `POST /notify/settings` | `{ mode?, events? }` |
-| `POST /notify/subscribe` | `{ subscription, label }` |
+| `POST /notify/subscribe` | `{ subscription, label, kind?, live? }` |
 | `POST /notify/unsubscribe` | `{ id }` or `{ endpoint }` |
 | `POST /notify/test` | `{ id? }`, ignores the mode |
+| `GET /notify/app/summary` | running, waiting, and recent sessions, workspaces, and the state above |
+| `GET /notify/app/transcript?session=` | the latest messages as plain text |
+| `POST /notify/app/answer` | `{ id, decision }`, `{ id, text }`, or `{ id, answers }` |
+| `POST /notify/app/stop` | `{ sessionId }` |
+| `POST /notify/app/pause` | `{ paused, sessionId? }`, every running session without an id. Needs `dsh-plugin-pause` |
+| `POST /notify/app/prompt` | `{ requestId, text, sessionId?, workspaceId?, attachments? }`. Repeating a `requestId` sends once |
 | `GET /notify-sw.js` | the service worker, scope `/` |
 | `GET /notify/badge.png` | the Android status bar badge |
 
@@ -97,6 +127,11 @@ Device endpoints never leave the host. The browser sees only ids and labels.
 - `src/policy.ts`: send decision, payloads, catch-up, dedupe
 - `src/presence.ts`: lid and lock reading and polling
 - `src/events.ts`: approval, question, plan, and turn observers
+- `src/interactions.ts`: waiting requests and answering them from a device
+- `src/status.ts`: what each running session is doing, and pacing its pushes
+- `src/app.ts`: the Android app's reads and actions
+- `src/heartbeat.ts`: check-ins with the offline alert Worker
+- `src/pwa.ts`: share target and shortcut in the install manifest
 - `src/store.ts`, `src/sender.ts`: persistence and Web Push delivery
 - `src/index.ts`: node half wiring and routes
 - `src/client/`: settings section, sidebar bell, subscription, deep links

@@ -106,6 +106,10 @@ export function createDevice(win: Window, api: Api) {
   }
 
   return {
+    /** Register the worker, which also receives shares, without asking for anything. */
+    async prepare(): Promise<void> {
+      if ('serviceWorker' in win.navigator && win.isSecureContext) await registration()
+    },
     getSnapshot: () => snapshot,
     subscribe(listener: () => void): () => void {
       listeners.add(listener)

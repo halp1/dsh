@@ -3,14 +3,33 @@
  * whose push service answers 404 or 410 has unsubscribed and is removed.
  * @module dsh-plugin-notify/sender
  */
-import type { Payload } from './policy.ts'
+import type { AppPayload, Payload } from './policy.ts'
 import type { Device, PushSubscriptionJson, VapidKeys } from './store.ts'
+
+export type Urgency = 'normal' | 'high'
+
+/** One message in the form each kind of device understands. A missing form skips those devices. */
+export interface Message {
+  readonly web?: Payload | undefined
+  readonly app?: AppPayload | undefined
+}
+
+export interface SendOptions {
+  /** Send to this device alone. */
+  readonly onlyId?: string | undefined
+  /** Send only to app devices that asked for live status. */
+  readonly liveOnly?: boolean
+  readonly urgency?: Urgency
+  readonly ttlSeconds?: number
+  /** A later message with the same topic replaces one the push service still holds. */
+  readonly topic?: string
+}
 
 export interface PushTransport {
   sendNotification(
     subscription: PushSubscriptionJson,
     payload: string,
-    options: { TTL: number, urgency: 'high', vapidDetails: { subject: string, publicKey: string, privateKey: string } },
+    options: { TTL: number, urgency: Urgency, topic?: string, vapidDetails: { subject: string, publicKey: string, privateKey: string } },
   ): Promise<unknown>
 }
 
@@ -49,9 +68,11 @@ export function createSender(options: {
   const lastWarned = new Map<string, number>()
   const vapidDetails = { subject, publicKey: vapid.publicKey, privateKey: vapid.privateKey }
 
-  const deliver = async (device: Device, body: string): Promise<DeliveryResult> => {
+  const deliver = async (device: Device, body: string, { urgency = 'high', ttlSeconds = TTL_SECONDS, topic }: SendOptions): Promise<DeliveryResult> => {
     try {
-      await transport.sendNotification(device.subscription, body, { TTL: TTL_SECONDS, urgency: 'high', vapidDetails })
+      await transport.sendNotification(device.subscription, body, {
+        TTL: ttlSeconds, urgency, ...(topic === undefined ? {} : { topic }), vapidDetails,
+      })
       sink.markOk(device.id)
       lastWarned.delete(device.id)
       return { id: device.id, ok: true }
@@ -73,14 +94,13 @@ export function createSender(options: {
   }
 
   return {
-    /**
-     * @param onlyId - send to this device alone.
-     * @returns one result per targeted device.
-     */
-    async send(payload: Payload, onlyId?: string): Promise<DeliveryResult[]> {
-      const targets = sink.devices().filter(device => onlyId === undefined || device.id === onlyId)
-      const body = JSON.stringify(payload)
-      return Promise.all(targets.map(device => deliver(device, body)))
+    /** @returns one result per targeted device. */
+    async send(message: Message, options: SendOptions = {}): Promise<DeliveryResult[]> {
+      const { onlyId, liveOnly = false } = options
+      const targets = sink.devices().filter(device => (onlyId === undefined || device.id === onlyId)
+        && message[device.kind] !== undefined
+        && (!liveOnly || device.live === true))
+      return Promise.all(targets.map(device => deliver(device, JSON.stringify(message[device.kind]), options)))
     },
   }
 }
