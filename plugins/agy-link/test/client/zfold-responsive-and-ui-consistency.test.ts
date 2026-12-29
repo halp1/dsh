@@ -523,22 +523,19 @@ test('Escape inside AccountOverflowMenu closes only the menu before closing encl
   }
 })
 
-test('modal symmetry, anti-clipping CSS, sticky tab backdrop, and aligned quota columns hold', () => {
+test('modal symmetry, anti-clipping CSS, and sticky tab backdrop hold', () => {
   assert.match(MODAL_CSS, /\.agy-modal-body\s*\{[^}]*scrollbar-gutter:\s*stable both-edges/)
-  assert.match(GLOBAL_CSS, /--agy-shadow-card-primary:\s*inset 0 0 0 1px/)
   assert.match(GLOBAL_CSS, /\.agy-console\s*\{[^}]*overflow-clip-margin:\s*10px[^}]*padding:\s*0 4px 4px 4px/s)
   assert.match(GLOBAL_CSS, /\.agy-console \*,\s*\.agy-console \*::before,\s*\.agy-console \*::after\s*\{\s*box-sizing:\s*border-box;\s*\}/)
   assert.match(RESPONSIVE_CSS, /\.agy-console-tabs-wrap\s*\{[^}]*position:\s*sticky[^}]*background:\s*var\(--agy-bg-panel\)/s)
   assert.match(RESPONSIVE_CSS, /\.agy-card-hover:has\(\.agy-overflow-menu\)\s*\{[^}]*contain:\s*style;/s)
-  assert.match(RESPONSIVE_CSS, /@container\s+agy-console\s*\(min-width:\s*720px\)[\s\S]*width:\s*132px\s*!important/)
-  assert.match(RESPONSIVE_CSS, /@container\s+agy-console\s*\(min-width:\s*900px\)[\s\S]*width:\s*146px\s*!important/)
   const modalHtml = renderToStaticMarkup(createElement(Modal as never, {
     heading: 'Console', closeLabel: 'Close', onClose: () => {}, children: createElement('div', null, 'body'),
   }))
   assert.match(modalHtml, /class="agy-modal-body"[^>]*padding:0 14px 18px 14px;box-sizing:border-box/)
 })
 
-test('AccountsPanel keeps cards decluttered while preserving active borders, cooling hints, and failed warmup errors', () => {
+test('AccountsPanel keeps cards decluttered while preserving cooling hints, and failed warmup errors', () => {
   const futureMs = Date.now() + 3_600_000
   const future = new Date(futureMs).toISOString()
   const a1 = sampleAccount({
@@ -565,13 +562,11 @@ test('AccountsPanel keeps cards decluttered while preserving active borders, coo
     ...common,
     pool: { ...defaultPoolData(), accounts: [a1, a2], activeAccountIds: { google: 'a2', anthropic: 'a1' }, manualPinAtByFamily: { google: 100, anthropic: 200 } },
   }))
-  assert.match(pinnedHtml, /#3b82f6/)
   assert.equal(pinnedHtml.includes('Active:'), false)
   assert.equal(pinnedHtml.includes('Next:'), false)
   assert.equal(pinnedHtml.includes('(Claude active)'), false)
   assert.equal(pinnedHtml.includes('(Claude next)'), false)
   assert.ok(pinnedHtml.includes('(Claude cooling down)'))
-  assert.equal(pinnedHtml.includes('border-color:'), false)
 
   const predictedHtml = renderToStaticMarkup(createElement(AccountsPanel as never, {
     ...common,
@@ -579,7 +574,6 @@ test('AccountsPanel keeps cards decluttered while preserving active borders, coo
     pool: { ...defaultPoolData(), accounts: [a1], activeAccountIds: {}, resolvedActiveAccountIds: { google: 'a1', anthropic: 'a1' } },
   }))
   assert.equal(predictedHtml.includes('Next:'), false)
-  assert.equal(/1px dashed rgba\(139,\s*92,\s*246/.test(predictedHtml), false)
 
   const skipState = { accountId: 'a1', alias: 'Alb', probed: 0, succeeded: 0, skipped: 1, failed: 0, lastStatus: 'skipped' as const, skipReason: 'All weekly quota windows in cooldown or not yet due for reset' }
   const okState = { accountId: 'a1', alias: 'Alb', probed: 1, succeeded: 1, skipped: 0, failed: 0, lastStatus: 'ok' as const }

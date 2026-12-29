@@ -23,7 +23,7 @@ const MODELS = [
 	{ id: 'claude-opus-5-5', name: 'Claude Opus 5.5', efforts: [] },
 ]
 
-type Chip = { props: { variant: string; title: string; disabled: boolean; style?: { opacity?: number; textDecoration?: string }; onClick: () => void; children?: unknown } }
+type Chip = { props: { pressed: boolean; title: string; disabled: boolean; onClick: () => void; children?: unknown } }
 
 function render(opts: {
 	hidden?: string[]
@@ -45,7 +45,7 @@ function render(opts: {
 
 test('an empty selection ticks every model and explains that nothing is restricted', () => {
 	const { el, chips } = render()
-	assert.deepEqual(chips.map((c) => c.props.variant), ['segActive', 'segActive', 'segActive'])
+	assert.deepEqual(chips.map((c) => c.props.pressed), [true, true, true])
 	assert.equal(chips[0]!.props.disabled, false)
 	const html = renderToStaticMarkup(createElement('div', null, el))
 	assert.match(labelOf(html), /"selected":3,"total":3/)
@@ -60,9 +60,7 @@ test('unticking the first model materialises the visible set minus that model', 
 
 test('a restricted selection ticks only the chosen models and toggles one id per click', () => {
 	const { el, chips, writes } = render({ selected: ['gemini-4-neon'] })
-	assert.deepEqual(chips.map((c) => c.props.variant), ['segActive', 'seg', 'seg'])
-	assert.equal(chips[1]!.props.style?.opacity, 0.45, 'unticked chips are visibly dimmed')
-	assert.equal(chips[1]!.props.style?.textDecoration, 'line-through')
+	assert.deepEqual(chips.map((c) => c.props.pressed), [true, false, false])
 	assert.match(labelOf(renderToStaticMarkup(createElement('div', null, el))), /"selected":1,"total":3/)
 
 	chips[1]!.props.onClick()
@@ -73,9 +71,9 @@ test('a restricted selection ticks only the chosen models and toggles one id per
 
 test('hiddenModels wins over the whitelist and the tooltip says why', () => {
 	const { chips } = render({ hidden: ['gemini-4-neon'], selected: ['gemini-4-neon'] })
-	assert.equal(chips[0]!.props.variant, 'seg', 'a denied model is never shown as ticked')
+	assert.equal(chips[0]!.props.pressed, false, 'a denied model is never shown as ticked')
 	assert.match(chips[0]!.props.title, /models\.deniedHint/)
-	assert.match(chips[0]!.props.title, /gemini-4-neon · Low \/ High/)
+	assert.match(chips[0]!.props.title, /gemini-4-neon \(Low, High\)/)
 	assert.doesNotMatch(chips[1]!.props.title, /models\.deniedHint/)
 })
 

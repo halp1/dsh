@@ -102,7 +102,7 @@ function createActionButtons(rawPath: string | undefined, isVideo: boolean, call
     let copyResetTimer: ReturnType<typeof setTimeout> | null = null;
     flashCopyImageCopied = () => {
       if (copyResetTimer) clearTimeout(copyResetTimer);
-      btnCopyImage.innerHTML = '<span class="agy-btn-text">' + translateOr('lightbox.copiedChip', '✓ Copied') + '</span>';
+      btnCopyImage.innerHTML = '<span class="agy-btn-text">' + translateOr('lightbox.copiedChip', 'Copied') + '</span>';
       copyResetTimer = setTimeout(() => {
         btnCopyImage.innerHTML = copyImgMarkup;
         copyResetTimer = null;
@@ -187,7 +187,7 @@ function createActionButtons(rawPath: string | undefined, isVideo: boolean, call
       if (navigator.clipboard) {
         navigator.clipboard.writeText(rawPath).then(() => {
           showToast(translateOr('lightbox.pathCopied', 'File path copied to the clipboard'));
-          btnCopyPath.innerHTML = '<span class="agy-btn-text">' + translateOr('lightbox.copiedChip', '✓ Copied') + '</span>';
+          btnCopyPath.innerHTML = '<span class="agy-btn-text">' + translateOr('lightbox.copiedChip', 'Copied') + '</span>';
           setTimeout(() => {
             btnCopyPath.innerHTML = '<span class="agy-lightbox-btn-icon"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg></span><span class="agy-btn-text">' + translateOr('lightbox.copyChip', 'Copy path') + '</span>';
           }, 1500);

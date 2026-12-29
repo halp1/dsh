@@ -3,7 +3,6 @@
 import { siblingAliases } from '../../common/account-duplicates.ts'
 import type { ManagedAccount } from '../../common/pool-types.ts'
 import { h } from '../react.ts'
-import { S } from '../styles.ts'
 import { uiIcon } from '../icons.ts'
 import type { Translator } from '../hooks/useTranslation.ts'
 
@@ -17,18 +16,9 @@ export function renderDuplicateBadge(t: Translator, acc: ManagedAccount, account
 	const siblings = siblingAliases(acc, accounts)
 	if (siblings.length === 0) return null
 	return h('span', {
-		style: {
-			...S.badgeTag!,
-			background: 'var(--agy-badge-email-bg)',
-			color: '#b45309',
-			border: '1px solid #fcd34d',
-			gap: '3px',
-			fontSize: '10px',
-			padding: '1px 5px',
-			fontWeight: 700,
-			whiteSpace: 'nowrap',
-			flexShrink: 0,
-		},
+		key: 'duplicate',
+		className: 'agy-meta',
+		'data-tone': 'warn',
 		title: t('status.duplicateTitle') + ': ' + siblings.join(', '),
-	}, uiIcon('alert', 10, '#b45309'), t('status.duplicate'))
+	}, uiIcon('alert', 14), t('status.duplicate'))
 }

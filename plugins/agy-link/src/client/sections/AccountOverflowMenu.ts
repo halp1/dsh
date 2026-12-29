@@ -1,10 +1,11 @@
-// Per-account secondary actions menu (`⋯`): keeps card headers to 3 compact
+// Per-account secondary actions menu menu: keeps card headers to 3 compact
 // controls (`Sync`, `Warmup` / `Re-auth`, `⋯`) while keeping Rename, Re-login,
 // Proxy, AI Credits override/check, Reorder, Enable/Disable, and Remove one tap away.
 import type { AccountPoolData, ManagedAccount } from '../../common/pool-types.ts';
 import type { QuotaFamily } from '../../common/quota-bench.ts';
 import { win } from '../api.ts';
 import type { Translator } from '../hooks/useTranslation.ts';
+import { uiIcon } from '../icons.ts';
 import { h, useEffect, useRef, useState } from '../react.ts';
 import { Button } from '../ui/Button.ts';
 import type { GeminiKeySavePayload } from '../../common/routing-types.ts';
@@ -73,7 +74,7 @@ function renderOverflowItem(
 		},
 	},
 		h('span', null, label),
-		opts?.rightHint ? h('span', { style: { fontSize: '10.5px', color: 'var(--agy-text-tertiary)' } }, opts.rightHint) : null,
+		opts?.rightHint ? h('span', null, opts.rightHint) : null,
 	);
 }
 
@@ -138,16 +139,13 @@ export function AccountOverflowMenu(props: AccountOverflowMenuProps): unknown {
 		ref: (el: HTMLElement | null) => { wrapRef.current = el; },
 	},
 		h(Button, {
-			variant: 'default',
-			size: 'sm',
-			className: 'agy-btn',
-			style: { padding: '1px 7px', fontSize: '12px', height: '22px', lineHeight: 1 },
+			variant: 'icon',
 			title: t('account.moreActions'),
 			'aria-label': t('account.moreActions'),
 			'aria-haspopup': 'menu',
 			'aria-expanded': open,
 			onClick: () => setOpen((v) => !v),
-		}, '⋯'),
+		}, uiIcon('more', 16)),
 		open ? h('div', { className: 'agy-overflow-menu', role: 'menu', 'aria-label': displayAlias },
 			menuBtn('rename', t('account.rename'), () => setEditingAliasId(isEditingAlias ? null : acc.id)),
 			handlers.beginReauth ? menuBtn('reauth', t('account.reauth'), () => void handlers.beginReauth!(acc), {

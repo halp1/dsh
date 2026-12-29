@@ -198,7 +198,7 @@ test('page: a host without the route gets an explanation instead of an endless s
     const recovered = view.container.textContent ?? ''
     assert.equal(recovered.includes('Could not load orchestration status'), false)
     assert.match(recovered, /orchestrator neon/)
-    assert.match(recovered, /planner/)
+    assert.match(recovered, /Planner/)
     await view.unmount()
   } finally {
     t.mock.timers.reset()
@@ -296,7 +296,7 @@ test('issue #258: Background Task items do not count as subagents, and showOrche
     assert.equal(view.container.querySelector('.agy-orchestration-btn'), null, 'showOrchestration=false hides 编排 button')
     const pill = view.container.querySelector('.agy-subagent-chain') as HTMLElement | null
     assert.ok(pill, 'real subagent pill appears when orchestration UI is hidden')
-    assert.match(pill!.textContent ?? '', /^●1$/)
+    assert.match(pill!.textContent ?? '', /^1$/)
 
     // Disable nativeSubagents: subagent pill disappears too.
     await act(async () => {

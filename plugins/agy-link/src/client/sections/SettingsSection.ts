@@ -10,12 +10,11 @@ import { useAgyTranslation, type LocaleLike, type Translator } from '../hooks/us
 import { useAccounts } from '../hooks/useAccounts.ts';
 import { useAuthFlow } from '../hooks/useAuthFlow.ts';
 import { useConfig } from '../hooks/useConfig.ts';
-import { agyIcon, uiIcon } from '../icons.ts';
 import { h, useEffect, useMemo, useRef, useState } from '../react.ts';
 import { acquireOverlaySuspend, isScrollActive } from '../scroll-guard.ts';
 import { useAgyStatus } from '../status.ts';
-import { S } from '../styles.ts';
 import { Button } from '../ui/Button.ts';
+import { notice } from '../ui/Notice.ts';
 import { Spinner } from '../ui/Spinner.ts';
 import { Toast, type ToastNotice, type ToastType } from '../ui/Toast.ts';
 import { renderConsoleTabContent, type ConsoleTabId } from './ConsoleTabs.ts';
@@ -148,11 +147,8 @@ export function createSettingsSection(
 		const consoleClassName = isStacked ? 'agy-console agy-console-stacked' : 'agy-console';
 		const toggleExpand = (accId: string) => setExpandedModels((prev) => ({ ...prev, [accId]: !prev[accId] }));
 		if (!status) {
-			return h('div', { className: consoleClassName, style: S.container },
-				h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', padding: '16px', color: 'var(--agy-text-muted)', fontSize: '12.5px' } },
-					h(Spinner, { size: 14 }),
-					h('span', null, t('status.loading')),
-				),
+			return h('div', { className: consoleClassName },
+				h('div', { className: 'agy-loading' }, h(Spinner, null), t('status.loading')),
 			);
 		}
 		const pool: AccountPoolData | undefined = status.pool ?? undefined;
@@ -162,7 +158,7 @@ export function createSettingsSection(
 		const isWarmupAllBusy = loadingAction === 'warmup:all' || (status.warmupState?.running === true && status.warmupState.scope === 'all');
 		const isRefreshAllBusy = loadingAction === 'refresh:all' || status.quotaRefreshAll === true;
 
-		return h('div', { className: consoleClassName, style: S.container },
+		return h('div', { className: consoleClassName },
 			_props?.isModal === true ? null : renderHeader(t, health),
 			h(Toast, { toast, onClose: clearToast, t }),
 			renderConsoleTabContent({
@@ -191,18 +187,19 @@ export function createSettingsSection(
 }
 
 function renderHeader(t: Translator, health: ConsoleHealth): unknown {
-	const badgeLabel = health.isReady
+	return h('div', { className: 'agy-head' },
+		h('h2', { className: 'agy-title' }, 'Antigravity'),
+		healthStatus(t, health),
+	);
+}
+
+export function healthStatus(t: Translator, health: ConsoleHealth): unknown {
+	const label = health.isReady
 		? t('status.ready')
 		: (health.state === 'warn' ? t('status.cooldown') : t('status.needsAuth'));
-	return h('div', { style: S.headerCard },
-		h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px' } },
-			agyIcon(18),
-			h('span', { style: { fontWeight: 700, fontSize: '14px', color: 'var(--agy-text-primary)' } }, 'Antigravity'),
-			h('span', { style: health.isReady ? S.badgeReady : S.badgeUnready },
-				h('span', { style: { display: 'inline-block', width: '6px', height: '6px', borderRadius: '50%', background: health.color } }),
-				badgeLabel,
-			),
-		),
+	return h('span', { className: 'agy-status' },
+		h('span', { className: 'agy-pulse-dot', style: { background: health.color } }),
+		label,
 	);
 }
 
@@ -215,56 +212,36 @@ function renderSignInSection(
 	if (!addingAccount && !flowActive) return null;
 	const beginBusy = loadingAction === 'auth:begin';
 	const codeBusy = loadingAction === 'auth:code';
-	return h('div', { style: S.authModal, role: 'group', 'aria-label': t('account.add') },
+	return h('div', { className: 'agy-card agy-account agy-stack-sm', role: 'group', 'aria-label': t('account.add') },
 		!flowActive
-			? h('div', { style: { display: 'flex', gap: '8px' } },
+			? h('div', { className: 'agy-inline' },
 				h(Button, {
-					variant: 'primary', className: 'agy-btn',
-					style: { gap: '4px' },
+					variant: 'primary',
 					disabled: beginBusy,
 					onClick: () => void auth.handleBeginSignIn(),
-				}, ...(beginBusy ? [Spinner(), t('auth.openingBrowser')] : [uiIcon('externalLink', 12, '#ffffff'), ` ${t('auth.openBrowser')}`])),
-				h(Button, {
-					variant: 'default', className: 'agy-btn',
-					onClick: () => void auth.handleCancelSignIn(),
-				}, t('cancel')),
+				}, ...(beginBusy ? [Spinner(), t('auth.openingBrowser')] : [t('auth.openBrowser')])),
+				h(Button, { onClick: () => void auth.handleCancelSignIn() }, t('cancel')),
 			)
-			: h('div', null,
-				h('div', { style: { display: 'flex', alignItems: 'center', color: 'var(--agy-text-secondary)', marginBottom: '8px', lineHeight: 1.5, fontSize: '12px' } },
-					Spinner(),
-					flowPhase === 'exchanging' ? t('auth.exchanging') : t('auth.waiting'),
-				),
-				authUrl ? h('div', { style: { marginBottom: '8px' } },
-					h('a', {
-						href: authUrl,
-						target: '_blank',
-						rel: 'noopener noreferrer',
-						style: { color: 'var(--dsw-alias-state-business-primary, #2563eb)', textDecoration: 'underline', fontSize: '12px', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '4px' },
-					}, uiIcon('externalLink', 12, 'currentColor'), t('auth.openManual')),
-				) : null,
-				h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
+			: h('div', { className: 'agy-stack-sm' },
+				h('div', { className: 'agy-status' }, Spinner(), flowPhase === 'exchanging' ? t('auth.exchanging') : t('auth.waiting')),
+				authUrl ? h('a', { className: 'agy-link', href: authUrl, target: '_blank', rel: 'noopener noreferrer' }, t('auth.openManual')) : null,
+				h('div', { className: 'agy-inline' },
 					h('input', {
-						style: S.input,
+						className: 'agy-input',
 						value: auth.authCodeInput,
 						placeholder: t('auth.codePlaceholder'),
 						'aria-label': t('aria.authCodeInput'),
 						onChange: (e: { target: { value: string } }) => auth.setAuthCodeInput(e.target.value),
 					}),
 					h(Button, {
-						variant: 'primary', className: 'agy-btn',
-						style: { gap: '4px' },
+						variant: 'primary',
 						disabled: codeBusy || !auth.authCodeInput.trim(),
 						onClick: () => void auth.handleSubmitCode(),
-					}, ...(codeBusy ? [Spinner(), t('auth.activating')] : [uiIcon('check', 12, '#ffffff'), ` ${t('auth.activate')}`])),
-					h(Button, {
-						variant: 'default', className: 'agy-btn',
-						onClick: () => void auth.handleCancelSignIn(),
-					}, t('cancel')),
+					}, ...(codeBusy ? [Spinner(), t('auth.activating')] : [t('auth.activate')])),
+					h(Button, { onClick: () => void auth.handleCancelSignIn() }, t('cancel')),
 				),
 			),
-		flowPhase === 'failed' && authMessage ? h('div', {
-			style: { ...S.muted!, color: 'var(--agy-danger-text)', marginTop: '8px', display: 'flex', alignItems: 'center', gap: '5px', fontWeight: 600 },
-		}, uiIcon('alert', 12, 'var(--agy-danger-text)'), authMessage) : null,
+		flowPhase === 'failed' && authMessage ? notice('error', [h('span', { key: 'message' }, authMessage)]) : null,
 	);
 }
 

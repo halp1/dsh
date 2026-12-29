@@ -1,7 +1,7 @@
 // Icons for the Antigravity UI: brand marks (Gemini / Claude / OpenAI), the
 // Lucide outline set, and the Antigravity orbit glyph.
 
-import { BRAND_COLORS, BRAND_PATHS, UI_PATHS } from './brand-icons.ts';
+import { BRAND_PATHS, UI_PATHS } from './brand-icons.ts';
 import { h } from './react.ts';
 
 export type BrandKey = keyof typeof BRAND_PATHS;
@@ -15,7 +15,7 @@ export function brandIcon(key: BrandKey, size = 13): unknown {
 		height: size,
 		'aria-hidden': true,
 		style: { display: 'inline-block', verticalAlign: '-2px', flexShrink: 0 },
-	}, h('path', { d: BRAND_PATHS[key], fill: BRAND_COLORS[key] }));
+	}, h('path', { d: BRAND_PATHS[key], fill: 'currentColor' }));
 }
 
 /** Clean outline/filled SVG icon (Lucide-style), zero emoji dependency. */

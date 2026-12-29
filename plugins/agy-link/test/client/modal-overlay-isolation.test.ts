@@ -22,6 +22,7 @@
 // Phase 4 moved the CSS to src/client/global-css.ts and the modal store /
 // overlay shell to src/client/ui/Modal.ts; the guards follow the code.
 
+import { CONSOLE_CSS } from '../../src/client/console-css.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -170,9 +171,9 @@ test('REGRESSION: scrolling menu/console has no GPU layer promotion traps on quo
 	const shimmerTrack = cssRule('.agy-shimmer-track')
 	assert.equal(/[^-]contain\s*:/.test(shimmerTrack), false, '.agy-shimmer-track must not use contain: paint inside scrolling menus')
 	assert.equal(/transform\s*:/.test(shimmerTrack), false, '.agy-shimmer-track must not force translateZ(0)')
-	const btnHover = cssRule('.agy-btn:hover:not(:disabled)')
-	assert.equal(/transform\s*:/.test(btnHover), false, '.agy-btn:hover must not promote layers mid-scroll')
-	assert.equal(/filter\s*:/.test(btnHover), false, '.agy-btn:hover must not apply filter mid-scroll')
+	for (const [rule] of CONSOLE_CSS.matchAll(/^\s*\.agy-btn[^{]*:hover[^{]*\{[^}]*\}/gm)) {
+		assert.doesNotMatch(rule, /transform\s*:|filter\s*:/, 'button hover must not promote layers mid-scroll')
+	}
 
 	const quotaPanelSrc = readFileSync(join(root, 'src/client/sections/QuotaPanel.ts'), 'utf8')
 	assert.match(quotaPanelSrc, /const isShimmer = isRefreshing\b/, 'static unreported bars must not shimmer infinitely')

@@ -16,13 +16,12 @@ import {
 import type { AccountPoolData, ManagedAccount, ModelFamily, RouteTier } from '../../common/pool-types.ts';
 import type { SessionQuotaWindow, SessionView } from '../../common/session-view.ts';
 import { resolveConsoleHealth } from '../health.ts';
-import { agyIcon } from '../icons.ts';
 import { h, useEffect, useRef, useState } from '../react.ts';
 import { useSessionView } from '../session-view.ts';
 import { isUiVisible, useAgyStatus } from '../status.ts';
-import { S } from '../styles.ts';
 import { Button } from '../ui/Button.ts';
 import { isRealSubagentItem, SubagentControl, type SubagentItem } from './SubagentPanel.ts';
+import { healthStatus } from './SettingsSection.ts';
 import { OrchestrationButton } from './OrchestrationButton.ts';
 import { accountDisplayAlias, type AliasTranslator } from './account-alias.ts';
 import { agyModalStore, modalHostManager, Modal, portalToBody } from '../ui/Modal.ts';
@@ -169,7 +168,7 @@ function HeaderBadge({ hostId, sessionId, t }: { hostId: string; sessionId: stri
 	const isKeyTier = tier === 'gemini_api_key';
 	const isCreditsTier = tier === 'pool_credits';
 	const isGeminiKey = status?.authMode === 'gemini_api_key' || isKeyTier;
-	const color = status === null ? '#64748b' : status.dormantReason ? '#f59e0b' : activeAuthRequired ? '#ef4444' : readout.cooling ? '#f59e0b' : health.color;
+	const color = status === null ? 'var(--agy-status-muted)' : status.dormantReason ? 'var(--agy-status-warn)' : activeAuthRequired ? 'var(--agy-status-err)' : readout.cooling ? 'var(--agy-status-warn)' : health.color;
 
 	const displayAlias = isKeyTier
 		? (readout.alias || 'Gemini Key')
@@ -183,47 +182,43 @@ function HeaderBadge({ hostId, sessionId, t }: { hostId: string; sessionId: stri
 	const showPct = activePct !== null && (view !== null || readout.eligible);
 	const inUseLabel = readout.source === 'predicted' ? t('account.predictedInUse') : t('status.inUse');
 	const windowLabel = readout.window === 'weekly' ? t('quota.weekly') : readout.window === 'five-hour' ? t('quota.fiveHour') : '';
-	const detail = isKeyTier && readout.eligible
-		? ` · ${displayAlias}${tierPillText ? ` (${tierPillText})` : ''}${readout.model ? ` · ${t('header.model')}: ${readout.model}` : ''}`
+	const modelDetail = readout.model ? `${t('header.model')}: ${readout.model}` : '';
+	const details = isKeyTier && readout.eligible
+		? [`${displayAlias}${tierPillText ? ` (${tierPillText})` : ''}`, modelDetail]
 		: !isGeminiKey && activeAcc !== undefined && readout.eligible
-			? ` · ${inUseLabel}: ${displayAlias}${activeAcc.email ? ` (${activeAcc.email})` : ''}${tierPillText ? ` · ${tierPillText}` : ''}${showPct ? ` · ${windowLabel} ${activePct}%` : ''}${readout.stale ? ` · ${t('header.quotaStale')}` : ''}${readout.model ? ` · ${t('header.model')}: ${readout.model}` : ''}`
+			? [
+				`${inUseLabel}: ${displayAlias}${activeAcc.email ? ` (${activeAcc.email})` : ''}`,
+				tierPillText ?? '',
+				showPct ? `${windowLabel} ${activePct}%` : '',
+				readout.stale ? t('header.quotaStale') : '',
+				modelDetail,
+			]
 			: !isGeminiKey && readout.family !== null && readout.accountId === null
-				? ` · ${t('header.familyNoAccount', { family: FAMILY_LABEL[readout.family] ?? readout.family })}`
-				: '';
+				? [t('header.familyNoAccount', { family: FAMILY_LABEL[readout.family] ?? readout.family })]
+				: [];
 	const keyCount = status?.geminiKeyPool?.keys.length ?? (status?.geminiApiKey?.configured ? 1 : 0);
 	const badgeTitle = status === null
 		? t('header.badgeLoading')
-		: `${t('header.badgeTitle', { count: isKeyTier ? keyCount : accounts.length })}${detail}`;
+		: [t('header.badgeTitle', { count: isKeyTier ? keyCount : accounts.length }), ...details.filter(Boolean)].join('\n');
 	const buttonLabel = status === null
 		? 'AGY'
-		: displayAlias ? `AGY · ${displayAlias}` : `AGY (${accounts.length})`;
-	const pctColor = activePct === null ? undefined : readout.stale ? 'var(--agy-text-secondary)' : activePct <= 20 ? '#ef4444' : activePct <= 50 ? '#f59e0b' : '#10b981';
+		: displayAlias ? `AGY ${displayAlias}` : `AGY (${accounts.length})`;
+	const pctColor = activePct === null ? undefined : readout.stale || activePct > 50 ? 'var(--agy-text-secondary)' : activePct <= 20 ? 'var(--agy-status-err)' : 'var(--agy-warn-text)';
 
 	const badge = h(Button,
 		{
 			variant: 'pill',
 			title: badgeTitle,
-			className: 'agy-btn agy-session-status-btn',
+			className: 'agy-session-status-btn',
 			onClick: () => {
 				modalHostManager.claim(hostId);
 				agyModalStore.setOpen(true);
 			},
 		},
-		h('span', { style: { display: 'inline-block', width: '7px', height: '7px', borderRadius: '50%', background: color, flexShrink: 0 } }),
+		h('span', { className: 'agy-pulse-dot', style: { background: color } }),
 		h('span', { className: 'agy-session-status-label' }, buttonLabel),
-		tierPillText
-			? h('span', {
-				className: 'agy-session-status-label',
-				style: {
-					fontSize: '10px', fontWeight: 700, padding: '0 4px', borderRadius: '4px',
-					background: isCreditsTier ? 'rgba(139, 92, 246, 0.16)' : 'rgba(245, 158, 11, 0.16)',
-					color: isCreditsTier ? '#8b5cf6' : '#d97706',
-				},
-			}, tierPillText)
-			: null,
-		showPct
-			? h('span', { className: 'agy-session-status-label', style: { color: pctColor, fontWeight: 700, fontSize: '10.5px' } }, `${activePct}%`)
-			: null,
+		tierPillText ? h('span', { className: 'agy-session-status-label agy-muted' }, tierPillText) : null,
+		showPct ? h('span', { className: 'agy-session-status-label', style: { color: pctColor } }, `${activePct}%`) : null,
 	);
 	return h('div', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px' } },
 		badge,
@@ -273,16 +268,9 @@ export function createSessionStatus(locale: LocaleLike, SettingsSection: Setting
 function ConsoleDialogHeading({ t }: { t: (key: any, params?: Record<string, unknown>) => string }): unknown {
 	const { status } = useAgyStatus();
 	const health = resolveConsoleHealth(status);
-	const badgeLabel = health.isReady
-		? t('status.ready')
-		: (health.state === 'warn' ? t('status.cooldown') : t('status.needsAuth'));
-	return h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flexWrap: 'wrap' } },
-		agyIcon(18),
-		h('strong', { id: 'agy-console-title', style: { fontSize: '14.5px', fontWeight: 700, color: 'var(--agy-text-primary)' } }, t('console.title')),
-		status !== null ? h('span', { style: health.isReady ? S.badgeReady : S.badgeUnready },
-			h('span', { style: { display: 'inline-block', width: '6px', height: '6px', borderRadius: '50%', background: health.color } }),
-			badgeLabel,
-		) : null,
+	return h('div', { className: 'agy-head' },
+		h('h2', { id: 'agy-console-title', className: 'agy-title' }, 'Antigravity'),
+		status !== null ? healthStatus(t, health) : null,
 	);
 }
 

@@ -26,11 +26,6 @@ const EXT_CSS = `
 	border: 0.5px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.22));
 	color: var(--dsw-alias-label-secondary, #475569);
 }
-.agy-tv-ext-badge[data-tone="accent"] {
-	color: #3b82f6;
-	background: rgba(59, 130, 246, 0.1);
-	border-color: rgba(59, 130, 246, 0.28);
-}
 .agy-tv-ext-badge[data-tone="ok"] {
 	color: #10b981;
 	background: rgba(16, 185, 129, 0.1);

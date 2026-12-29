@@ -14,7 +14,7 @@ function row(on: boolean) {
 		status: { poolWideCatalog: on },
 		loadingAction: on ? 'config:poolWideCatalog' : null,
 		setCfg: async (key, value) => { written.push([key, value]) },
-	}) as { props: { right: { props: { children: Array<{ props: { onClick: () => void; disabled: boolean; variant: string } }> } } } };
+	}) as { props: { right: { props: { checked: boolean; disabled: boolean; onChange: (next: boolean) => void } } } };
 	return { el, written };
 }
 
@@ -23,16 +23,14 @@ test('pool-wide catalog row renders both states and writes the right key', () =>
 	const html = renderToStaticMarkup(createElement('div', null, off.el))
 	assert.match(html, /config\.poolWideCatalog/)
 	assert.match(html, /config\.poolWideCatalogDesc/)
-	const onButtons = off.el.props.right.props.children
-	assert.equal(onButtons[0]!.props.variant, 'seg')
-	assert.equal(onButtons[1]!.props.variant, 'segActive')
-	assert.equal(onButtons[0]!.props.disabled, false)
-	onButtons[0]!.props.onClick()
-	onButtons[1]!.props.onClick()
+	const control = off.el.props.right.props
+	assert.equal(control.checked, false)
+	assert.equal(control.disabled, false)
+	control.onChange(true)
+	control.onChange(false)
 	assert.deepEqual(off.written, [['poolWideCatalog', true], ['poolWideCatalog', false]])
 
-	const on = row(true)
-	const onRow = on.el.props.right.props.children
-	assert.equal(onRow[0]!.props.variant, 'segActive')
-	assert.equal(onRow[0]!.props.disabled, true, 'a write in flight disables the control')
+	const on = row(true).el.props.right.props
+	assert.equal(on.checked, true)
+	assert.equal(on.disabled, true, 'a write in flight disables the control')
 })

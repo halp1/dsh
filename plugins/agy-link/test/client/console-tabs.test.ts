@@ -333,9 +333,9 @@ test('AccountsPanel localizes priority tooltip and exposes aria-labels on reorde
 		const menuBtns = Array.from(container.querySelectorAll('button[aria-label="More actions"]')) as HTMLButtonElement[]
 		assert.equal(menuBtns.length, 2)
 		await testUtils.act(async () => { menuBtns[1]!.click() })
-		assert.ok(container.querySelector('button[aria-label="Move up priority"]'))
+		assert.ok(container.querySelector('button[aria-label="Move up"]'))
 		await testUtils.act(async () => { menuBtns[0]!.click() })
-		assert.ok(container.querySelector('button[aria-label="Move down priority"]'))
+		assert.ok(container.querySelector('button[aria-label="Move down"]'))
 		await testUtils.act(async () => { root.unmount() })
 	} finally {
 		;(globalThis as any).document = prevDoc

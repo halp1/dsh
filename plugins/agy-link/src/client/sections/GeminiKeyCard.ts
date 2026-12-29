@@ -6,7 +6,6 @@ import { win } from '../api.ts';
 import type { Translator } from '../hooks/useTranslation.ts';
 import { uiIcon } from '../icons.ts';
 import { h, useEffect, useRef, useState } from '../react.ts';
-import { S } from '../styles.ts';
 import { Button } from '../ui/Button.ts';
 import { registerEscapeHandler } from '../ui/Modal.ts';
 import { Spinner } from '../ui/Spinner.ts';
@@ -39,12 +38,12 @@ function formatKeyWait(until: number, now: number): string {
 }
 
 function keyStatusMeta(t: Translator, key: GeminiKeySummary, now: number): { color: string; label: string; cooling: boolean } {
-	if (!key.enabled) return { color: 'var(--agy-status-muted, #64748b)', label: t('geminiKey.statusDisabled'), cooling: false };
-	if (key.authInvalid) return { color: 'var(--agy-status-err, #ef4444)', label: t('geminiKey.statusInvalid'), cooling: false };
+	if (!key.enabled) return { color: 'var(--agy-status-muted)', label: t('geminiKey.statusDisabled'), cooling: false };
+	if (key.authInvalid) return { color: 'var(--agy-status-err)', label: t('geminiKey.statusInvalid'), cooling: false };
 	if (typeof key.cooldownUntil === 'number' && key.cooldownUntil > now) {
-		return { color: 'var(--agy-status-warn, #f59e0b)', label: `${t('geminiKey.statusCooling')} (${formatKeyWait(key.cooldownUntil, now)})`, cooling: true };
+		return { color: 'var(--agy-status-warn)', label: `${t('geminiKey.statusCooling')} (${formatKeyWait(key.cooldownUntil, now)})`, cooling: true };
 	}
-	return { color: 'var(--agy-status-ok, #10b981)', label: t('geminiKey.statusReady'), cooling: false };
+	return { color: 'var(--agy-status-ok)', label: t('geminiKey.statusReady'), cooling: false };
 }
 
 function KeyDraftFields(opts: {
@@ -60,34 +59,33 @@ function KeyDraftFields(opts: {
 	isEdit: boolean;
 }): unknown {
 	const { t, isEdit } = opts;
-	const labelStyle = { display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '11.5px', fontWeight: 600, color: 'var(--agy-text-secondary)' };
-	return h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '8px' } },
-		h('label', { style: labelStyle }, t('geminiKey.aliasLabel'), h('input', {
+	return h('div', { className: 'agy-field-grid' },
+		h('label', { className: 'agy-field' }, t('geminiKey.aliasLabel'), h('input', {
 			type: 'text',
-			style: { ...S.input, width: '100%', boxSizing: 'border-box' },
+			className: 'agy-input',
 			value: opts.aliasDraft,
 			placeholder: t('geminiKey.aliasPlaceholder'),
 			onChange: (e: { target?: { value?: string } }) => opts.setAliasDraft(e?.target?.value ?? ''),
 		})),
-		h('label', { style: labelStyle }, t('geminiKey.keyLabel'), h('input', {
+		h('label', { className: 'agy-field' }, t('geminiKey.keyLabel'), h('input', {
 			type: 'password',
 			autoComplete: 'off',
-			style: { ...S.input, width: '100%', boxSizing: 'border-box' },
+			className: 'agy-input',
 			value: opts.keyDraft,
 			placeholder: isEdit ? t('geminiKey.replaceKeyPlaceholder') : t('geminiKey.keyPlaceholder'),
 			'aria-label': t('geminiKey.keyLabel'),
 			onChange: (e: { target?: { value?: string } }) => opts.setKeyDraft(e?.target?.value ?? ''),
 		})),
-		h('label', { style: labelStyle }, t('geminiKey.baseUrlLabel'), h('input', {
+		h('label', { className: 'agy-field' }, t('geminiKey.baseUrlLabel'), h('input', {
 			type: 'url',
-			style: { ...S.input, width: '100%', boxSizing: 'border-box' },
+			className: 'agy-input',
 			value: opts.baseDraft,
 			placeholder: t('geminiKey.baseUrlPlaceholder'),
 			onChange: (e: { target?: { value?: string } }) => opts.setBaseDraft(e?.target?.value ?? ''),
 		})),
-		h('label', { style: labelStyle }, t('geminiKey.proxyLabel'), h('input', {
+		h('label', { className: 'agy-field' }, t('geminiKey.proxyLabel'), h('input', {
 			type: 'text',
-			style: { ...S.input, width: '100%', boxSizing: 'border-box' },
+			className: 'agy-input',
 			value: opts.proxyDraft,
 			placeholder: t('geminiKey.proxyPlaceholder'),
 			onChange: (e: { target?: { value?: string } }) => opts.setProxyDraft(e?.target?.value ?? ''),
@@ -122,8 +120,8 @@ export function AddGeminiKeyForm(props: AddGeminiKeyFormProps): unknown {
 		}
 	};
 
-	return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '10px' } },
-		h('div', { style: S.muted }, t('geminiKey.desc')),
+	return h('div', { className: 'agy-stack-sm' },
+		h('div', { className: 'agy-muted' }, t('geminiKey.desc')),
 		KeyDraftFields({
 			t,
 			aliasDraft, setAliasDraft,
@@ -132,10 +130,10 @@ export function AddGeminiKeyForm(props: AddGeminiKeyFormProps): unknown {
 			proxyDraft, setProxyDraft,
 			isEdit: false,
 		}),
-		h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
-			h(Button, { variant: 'primary', className: 'agy-btn', disabled: !canSubmit, onClick: () => void submit() },
-				...(busy ? [Spinner(), t('proxy.save')] : [uiIcon('plus', 12, '#ffffff'), ` ${t('geminiKey.addBtn')}`])),
-			h(Button, { variant: 'default', className: 'agy-btn', disabled: busy, onClick: onCancel }, t('cancel')),
+		h('div', { className: 'agy-inline' },
+			h(Button, { variant: 'primary', disabled: !canSubmit, onClick: () => void submit() },
+				busy ? Spinner() : null, busy ? t('proxy.save') : t('geminiKey.addBtn')),
+			h(Button, { disabled: busy, onClick: onCancel }, t('cancel')),
 		),
 	);
 }
@@ -212,16 +210,13 @@ function KeyCardOverflowMenu(props: {
 		ref: (el: HTMLElement | null) => { wrapRef.current = el; },
 	},
 		h(Button, {
-			variant: 'default',
-			size: 'sm',
-			className: 'agy-btn',
-			style: { padding: '1px 7px', fontSize: '12px', height: '22px', lineHeight: 1 },
+			variant: 'icon',
 			title: t('account.moreActions'),
 			'aria-label': t('account.moreActions'),
 			'aria-haspopup': 'menu',
 			'aria-expanded': open,
 			onClick: () => setOpen((v) => !v),
-		}, '⋯'),
+		}, uiIcon('more', 16)),
 		open ? h('div', { className: 'agy-overflow-menu', role: 'menu', 'aria-label': entry.alias },
 			item('edit', t('geminiKey.editBtn'), onToggleEdit, { disabled: busy }),
 			(unifiedTotal > 1 && onMove) ? h('div', { key: 'sep1', className: 'agy-overflow-sep' }) : null,
@@ -278,66 +273,46 @@ export function GeminiKeyCard(props: GeminiKeyCardProps): unknown {
 		if (res !== false) setEditing(false);
 	};
 
-	const cardStyle = {
-		...S.card!,
-		cursor: 'default',
-		padding: '10px 14px',
-		marginBottom: '8px',
-		...(isActiveCard ? {
-			border: '1px solid var(--dsw-alias-state-business-primary, #3b82f6)',
-			boxShadow: 'var(--agy-shadow-card-primary)',
-		} : {}),
-		...((!entry.enabled || inactiveInStrategy) ? { opacity: 0.72 } : {}),
-	};
-
-	return h('div', { key: `gkey:${entry.id}`, className: 'agy-card-hover', style: cardStyle },
-		h('div', { className: 'agy-card-header', style: { display: 'flex', flexDirection: 'column', gap: '5px', userSelect: 'none', marginBottom: '8px' } },
-			h('div', { className: 'agy-card-head', style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' } },
-				h('div', { className: 'agy-card-title-cluster', style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', minWidth: 0 } },
-					h('span', {
-						style: { ...S.badgeTag!, fontWeight: 700, fontSize: '10.5px', padding: '1px 5px' },
+	return h('div', { key: `gkey:${entry.id}`, className: 'agy-card agy-account agy-card-hover', 'data-off': !entry.enabled || inactiveInStrategy },
+		h('div', { className: 'agy-card-header' },
+			h('div', { className: 'agy-card-head' },
+				h('div', { className: 'agy-card-title-cluster' },
+					unifiedTotal > 1 ? h('span', {
+						className: 'agy-card-rank',
 						title: t('account.priorityTitle', { num: unifiedIndex + 1 }),
-					}, `#${unifiedIndex + 1}`),
-					h('span', {
-						className: 'agy-pulse-dot',
-						style: { color: meta.color, background: meta.color, boxShadow: '0 0 0 2px color-mix(in srgb, currentColor 22%, transparent)', marginLeft: '1px' },
-					}),
-					h('span', { className: 'agy-card-alias', style: { fontWeight: 700, fontSize: '13px', color: 'var(--agy-text-primary)' } }, entry.alias),
+					}, unifiedIndex + 1) : null,
+					h('span', { className: 'agy-pulse-dot', role: 'img', 'aria-label': meta.label, title: entry.authError || entry.cooldownReason || meta.label, style: { background: meta.color } }),
+					h('span', { className: 'agy-card-alias' }, entry.alias),
 				),
-				h('div', { className: 'agy-card-actions', style: { display: 'flex', gap: '4px', alignItems: 'center', flexWrap: 'nowrap', flexShrink: 0 } },
+				h('div', { className: 'agy-card-actions' },
 					canActivate ? h(Button, {
-						size: 'sm', className: 'agy-btn', style: { fontSize: '11px', padding: '1px 6px', height: '22px' }, disabled: busy,
+						disabled: busy,
 						onClick: () => void onSave({ action: 'set-active', id: entry.id }),
 					}, t('geminiKey.setActive')) : null,
 					(meta.cooling || entry.authInvalid) ? h(Button, {
-						size: 'sm', className: 'agy-btn', style: { fontSize: '11px', padding: '1px 6px', height: '22px' }, disabled: busy,
+						disabled: busy,
 						onClick: () => void onSave({ action: 'clear-cooldown', id: entry.id }),
 					}, t('geminiKey.clearCooldown')) : null,
-					h(Button, {
-						size: 'sm', className: 'agy-btn', style: { fontSize: '11px', padding: '1px 6px', height: '22px' }, disabled: busy,
-						onClick: openEditor,
-					}, t('geminiKey.editBtn')),
+					h(Button, { variant: 'ghost', disabled: busy, onClick: openEditor }, t('geminiKey.editBtn')),
 					h(KeyCardOverflowMenu, {
 						t, entry, unifiedIndex, unifiedTotal, busy, reorderBusy, editing,
 						onToggleEdit: openEditor, onSave, ...(onMove ? { onMove } : {}),
 					}),
 				),
 			),
-			h('div', { className: 'agy-card-meta', style: { display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap', minWidth: 0, paddingLeft: '1px' } },
-				h('span', {
-					style: { ...S.badgeTag!, background: 'rgba(139, 92, 246, 0.14)', color: '#8b5cf6', border: '1px solid rgba(139, 92, 246, 0.4)', fontSize: '10px', fontWeight: 700, padding: '1px 6px' },
-				}, t('credential.typeApiKey')),
-				h('code', { style: { fontSize: '11px', color: 'var(--agy-text-secondary)' } }, entry.masked),
-				h('span', { style: { fontSize: '10.5px', fontWeight: 600, color: meta.color }, title: entry.authError || entry.cooldownReason }, meta.label),
-				(isActive && !inactiveInStrategy) ? h('span', { style: S.badgeReady }, t('geminiKey.activeBadge')) : null,
-				inactiveInStrategy ? h('span', { style: { ...S.badgeTag!, fontSize: '10px', padding: '1px 5px' } }, t('credential.inactiveInStrategy')) : null,
-				entry.baseUrl ? h('span', { style: S.badgeTag, title: entry.baseUrl }, 'URL') : null,
-				entry.proxyUrl ? h('span', { style: S.badgeTag, title: entry.proxyUrl }, t('status.proxy')) : null,
+			h('div', { className: 'agy-card-meta' },
+				h('span', null, t('credential.typeApiKey')),
+				h('span', { className: 'agy-code' }, entry.masked),
+				meta.cooling || entry.authInvalid ? h('span', { className: 'agy-meta', 'data-tone': entry.authInvalid ? 'error' : 'warn' }, meta.label) : null,
+				isActiveCard ? h('span', null, t('geminiKey.activeBadge')) : null,
+				inactiveInStrategy ? h('span', null, t('credential.inactiveInStrategy')) : null,
+				entry.baseUrl ? h('span', { title: entry.baseUrl }, 'URL') : null,
+				entry.proxyUrl ? h('span', { title: entry.proxyUrl }, t('status.proxy')) : null,
 			),
 		),
-		h('div', { style: S.quotaBox },
-			h('div', { style: { fontSize: '11px', color: 'var(--agy-text-tertiary)' } }, t('geminiKey.cardScopeHint')),
-			editing ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '8px' } },
+		h('div', { className: 'agy-card-body' },
+			h('div', { className: 'agy-muted' }, t('geminiKey.cardScopeHint')),
+			editing ? h('div', { className: 'agy-stack-sm' },
 				KeyDraftFields({
 					t,
 					aliasDraft, setAliasDraft,
@@ -346,9 +321,9 @@ export function GeminiKeyCard(props: GeminiKeyCardProps): unknown {
 					proxyDraft, setProxyDraft,
 					isEdit: true,
 				}),
-				h('div', { style: { display: 'flex', gap: '6px' } },
-					h(Button, { variant: 'primary', size: 'sm', className: 'agy-btn', disabled: busy, onClick: () => void saveEdit() }, t('proxy.save')),
-					h(Button, { variant: 'default', size: 'sm', className: 'agy-btn', disabled: busy, onClick: () => setEditing(false) }, t('cancel')),
+				h('div', { className: 'agy-inline' },
+					h(Button, { variant: 'primary', disabled: busy, onClick: () => void saveEdit() }, t('proxy.save')),
+					h(Button, { disabled: busy, onClick: () => setEditing(false) }, t('cancel')),
 				),
 			) : null,
 		),

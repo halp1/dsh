@@ -11,6 +11,7 @@
 import { h, useEffect, useRef, useState } from '../react.ts';
 import { win } from '../api.ts';
 import { isUiVisible, useAgyStatus } from '../status.ts';
+import { uiIcon } from '../icons.ts';
 import { Button } from '../ui/Button.ts';
 import { portalToBody } from '../ui/Modal.ts';
 import { canOpenOrchestrationTab, openOrchestrationTab } from '../orchestration/tab.ts';
@@ -72,40 +73,12 @@ function row(t: (key: string) => string, it: SubagentItem, now: number): unknown
 	const words = durationWords(t)
 	const end = it.running ? now : it.lastAt
 	const elapsed = formatElapsed(end - it.startedAt, words)
-	const tone = it.running ? '#10b981' : 'var(--agy-text-secondary)'
-	return h('div', {
-		key: `sub-${it.conversationId}`,
-		style: {
-			display: 'flex', alignItems: 'flex-start', gap: '7px',
-			padding: '5px 8px', borderRadius: '6px', background: 'var(--agy-bg-subbox)',
-		},
-	},
-		h('span', {
-			style: {
-				width: '7px', height: '7px', borderRadius: '50%', background: tone,
-				flexShrink: 0, marginTop: '5px',
-			},
-		}),
-		h('div', { style: { flex: 1, minWidth: 0 } },
-			h('div', {
-				style: {
-					display: 'flex', alignItems: 'baseline', gap: '5px',
-					fontSize: '11.5px', fontWeight: 700, color: 'var(--agy-text-primary)',
-					whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-				},
-			},
-				h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis' } }, it.role),
-				h('span', { style: { fontWeight: 500, fontSize: '10px', color: 'var(--agy-text-secondary)' } }, `· ${it.typeName}`),
-			),
-			h('div', {
-				title: it.lastAction,
-				style: {
-					fontSize: '10.5px', color: 'var(--agy-text-secondary)', marginTop: '1px',
-					whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-				},
-			}, it.lastAction),
+	return h('div', { key: `sub-${it.conversationId}`, className: 'agy-list-row' },
+		h('div', null,
+			h('div', { className: 'agy-truncate' }, it.role, ' ', h('span', { className: 'agy-muted' }, it.typeName)),
+			h('div', { className: 'agy-muted agy-truncate', title: it.lastAction }, it.lastAction),
 		),
-		h('span', { style: { fontSize: '10px', color: 'var(--agy-text-secondary)', flexShrink: 0, marginTop: '2px' } }, elapsed),
+		h('span', { className: 'agy-list-aside' }, elapsed),
 	)
 }
 
@@ -122,12 +95,9 @@ export function renderSubagentList(
 	now: number,
 ): unknown {
 	const running = items.filter((it) => it.running)
-	return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '3px', padding: '8px', minWidth: 'min(260px, calc(100vw - 16px))', maxWidth: 'min(320px, calc(100vw - 16px))' } },
-		running.length > 0
-			? h('div', { style: { fontSize: '10px', fontWeight: 700, color: 'var(--agy-text-secondary)', margin: '0 2px 2px' } }, `${t('subagent.running')} ${running.length}`)
-			: null,
+	return h('div', { className: 'agy-list', style: { padding: '4px 12px 8px', width: 'min(300px, calc(100vw - 16px))' } },
 		...running.map((it) => row(t, it, now)),
-		running.length === 0 ? h('div', { style: { fontSize: '11px', color: 'var(--agy-text-secondary)' } }, t('subagent.empty')) : null,
+		running.length === 0 ? h('div', { className: 'agy-muted' }, t('subagent.empty')) : null,
 	)
 }
 
@@ -187,14 +157,12 @@ export function SubagentControl(props: {
 	const runningItems = items.filter((i) => i.running && isRealSubagentItem(i))
 	if (runningItems.length === 0) return null
 	const runningCount = runningItems.length
-	const tint = '#8b5cf6'
 
 	const trigger = h(Button, {
 		variant: 'pill',
 		title: t('subagent.triggerTitle'),
-		className: 'agy-btn agy-subagent-chain',
-		style: { padding: '2px 8px', fontSize: '11px', gap: '4px' },
-		...(open ? {} : {}),
+		className: 'agy-subagent-chain',
+		'aria-expanded': open,
 		// Merged into the 编排 page: the popover only remains for hosts without a right
 	// Sidebar, where there is nowhere else to show the list.
 	onClick: () => {
@@ -202,8 +170,8 @@ export function SubagentControl(props: {
 		setOpen((v) => !v)
 	},
 	},
-		h('span', { style: { color: tint, fontSize: '11px' } }, '●'),
-		h('span', { style: { color: tint, fontWeight: 700, fontSize: '10.5px' } }, String(runningCount)),
+		h('span', { className: 'agy-pulse-dot', style: { background: 'var(--agy-status-ok)' } }),
+		h('span', null, String(runningCount)),
 	)
 
 	let panel: unknown = null
@@ -217,19 +185,14 @@ export function SubagentControl(props: {
 			role: 'dialog',
 			style: {
 				position: 'fixed', top: `${top}px`, right: `${right}px`, zIndex: 2147483000,
-				background: 'var(--agy-bg-header)', border: '1px solid var(--agy-border-card)',
-				borderRadius: '8px', boxShadow: 'var(--agy-shadow-card)', maxHeight: '60vh', overflow: 'auto',
+				background: 'var(--dsw-alias-bg-layer-3)', borderRadius: 'var(--dsw-radius-md)',
+				boxShadow: 'var(--dsw-elevation-panel)', color: 'var(--agy-text-primary)', fontFamily: 'var(--agy-font-family)',
+				maxHeight: '60vh', overflow: 'auto',
 			},
 		},
-			h('div', {
-				style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', padding: '7px 8px 0' },
-			},
-				h('strong', { style: { fontSize: '11.5px', color: 'var(--agy-text-primary)' } }, `${t('subagent.title')} · ${runningCount}`),
-				h('button', {
-					type: 'button',
-					style: { background: 'transparent', border: 'none', color: 'var(--agy-text-secondary)', cursor: 'pointer', fontSize: '11px' },
-					onClick: () => setOpen(false),
-				}, t('console.close')),
+			h('div', { className: 'agy-card-head', style: { padding: '8px 8px 0 12px' } },
+				h('span', { className: 'agy-group-title' }, `${t('subagent.title')} (${runningCount})`),
+				h(Button, { variant: 'icon', 'aria-label': t('console.close'), title: t('console.close'), onClick: () => setOpen(false) }, uiIcon('x', 14)),
 			),
 			renderSubagentList(t, runningItems, Date.now()),
 		))

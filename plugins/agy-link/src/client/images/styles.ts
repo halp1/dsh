@@ -72,39 +72,19 @@ const IMAGE_CSS = `
   font-size: 11px;
   font-weight: 500;
   vertical-align: middle;
-  color: #60a5fa;
-  background: rgba(59, 130, 246, 0.1);
-  border: 1px solid rgba(59, 130, 246, 0.28);
+  color: var(--dsw-alias-label-secondary);
+  background: var(--dsw-alias-interactive-bg-hover);
+  border: 0.5px solid var(--dsw-alias-border-l2);
   cursor: pointer;
   text-decoration: none;
   user-select: none;
   white-space: nowrap;
-  transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .agy-image-link-chip:hover {
-  background: rgba(59, 130, 246, 0.22);
-  border-color: rgba(59, 130, 246, 0.5);
-  color: #93c5fd;
-  transform: translateY(-0.5px);
-  box-shadow: 0 2px 10px rgba(59, 130, 246, 0.25);
-}
-
-.agy-image-link-chip:active {
-  transform: translateY(0.5px);
-}
-
-.agy-chip-video {
-  color: #a855f7;
-  background: rgba(168, 85, 247, 0.1);
-  border-color: rgba(168, 85, 247, 0.28);
-}
-.agy-chip-video:hover {
-  background: rgba(168, 85, 247, 0.22);
-  border-color: rgba(168, 85, 247, 0.5);
-  color: #c084fc;
-  box-shadow: 0 2px 10px rgba(168, 85, 247, 0.25);
+  background: var(--dsw-alias-interactive-bg-active);
+  color: var(--dsw-alias-label-primary);
 }
 
 .agy-image-chip-icon {
@@ -117,7 +97,6 @@ const IMAGE_CSS = `
 .agy-image-chip-text {
   font-size: 11px;
   line-height: 1;
-  letter-spacing: 0.2px;
 }
 
 /* Lightbox Modal */
@@ -125,7 +104,7 @@ const IMAGE_CSS = `
   position: fixed;
   inset: 0;
   z-index: 999999;
-  background: rgba(6, 8, 15, 0.94);
+  background: rgba(10, 10, 11, 0.94);
   overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
@@ -147,7 +126,7 @@ const IMAGE_CSS = `
   align-items: center;
   gap: 6px;
   padding: 6px 14px;
-  background: rgba(20, 24, 38, 0.95);
+  background: rgba(28, 28, 30, 0.95);
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 9999px;
   box-shadow: 0 16px 36px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.05);
@@ -165,7 +144,6 @@ const IMAGE_CSS = `
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  letter-spacing: 0.2px;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -174,13 +152,10 @@ const IMAGE_CSS = `
 .agy-lightbox-tag {
   display: inline-block;
   padding: 1px 6px;
-  font-size: 9.5px;
-  font-weight: 600;
+  font-size: 11px;
   border-radius: 4px;
   background: rgba(255, 255, 255, 0.1);
   color: #94a3b8;
-  letter-spacing: 0.5px;
-  text-transform: uppercase;
 }
 
 .agy-lightbox-divider {
@@ -211,21 +186,13 @@ const IMAGE_CSS = `
   align-items: center;
   justify-content: center;
   gap: 5px;
-  transition: all 0.15s cubic-bezier(0.16, 1, 0.3, 1);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
-  outline: none;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .agy-lightbox-btn:hover {
   background: rgba(255, 255, 255, 0.16);
   border-color: rgba(255, 255, 255, 0.25);
   color: #ffffff;
-  transform: translateY(-0.5px);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
-}
-
-.agy-lightbox-btn:active {
-  transform: translateY(0.5px);
 }
 
 .agy-lightbox-btn-icon {
@@ -259,7 +226,6 @@ const IMAGE_CSS = `
   padding: 4px 14px;
   border-radius: 9999px;
   border: 1px solid rgba(255, 255, 255, 0.08);
-  letter-spacing: 0.2px;
   pointer-events: none;
   user-select: none;
   z-index: 5;
@@ -280,7 +246,7 @@ const IMAGE_CSS = `
   bottom: 32px;
   left: 50%;
   transform: translateX(-50%) translateY(16px);
-  background: rgba(20, 24, 38, 0.96);
+  background: rgba(28, 28, 30, 0.96);
   border: 1px solid rgba(255, 255, 255, 0.16);
   color: #f8fafc;
   padding: 8px 18px;
@@ -289,7 +255,7 @@ const IMAGE_CSS = `
   font-weight: 500;
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
   opacity: 0;
-  transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: opacity 0.2s ease, transform 0.2s ease;
   pointer-events: none;
   z-index: 1000000;
   display: flex;

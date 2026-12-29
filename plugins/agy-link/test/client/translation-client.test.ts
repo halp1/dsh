@@ -542,11 +542,3 @@ test('the turn-tail chip is gone (the action lives in the icon strip only)', () 
   assert.equal(slots.some((s) => s.options.name === 'conversation.chat.turnTail'), false)
 })
 
-test('enable/disable toggles use native segGroup segmented buttons', () => {
-  // Matches the pool scheduling segmented group ([ 顺序耗尽 | 轮询均衡 ]):
-  // both On and Off states have explicit segmented buttons within a container.
-  assert.match(source, /config\.autoWarmup/)
-  assert.match(source, /config\.autoTranslate/)
-  assert.match(source, /config\.on/)
-  assert.match(source, /config\.off/)
-})

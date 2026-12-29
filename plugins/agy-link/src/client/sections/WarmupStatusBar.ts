@@ -6,7 +6,6 @@ import type { WarmupStatusSnapshot } from '../../common/warmup-types.ts';
 import { accountDisplayAlias } from './account-alias.ts';
 import type { Translator } from '../hooks/useTranslation.ts';
 import { h } from '../react.ts';
-import { S } from '../styles.ts';
 import { Spinner } from '../ui/Spinner.ts';
 
 function formatClock(ms: number): string {
@@ -42,23 +41,7 @@ export function WarmupStatusBar(props: {
 				completed: warmupState.completed,
 				total: warmupState.total,
 			});
-		return h('span', {
-			key: 'warmup-running-badge',
-			title: label,
-			style: {
-				...S.badgeTag!,
-				fontSize: '11px',
-				padding: '2px 7px',
-				gap: '5px',
-				color: '#f97316',
-				border: '1px solid rgba(249, 115, 22, 0.35)',
-				background: 'rgba(249, 115, 22, 0.08)',
-				maxWidth: '100%',
-				overflow: 'hidden',
-				textOverflow: 'ellipsis',
-				whiteSpace: 'nowrap',
-			},
-		}, Spinner(), label);
+		return h('span', { key: 'warmup-running-badge', className: 'agy-status' }, Spinner(), label);
 	}
 
 	const last = warmupState.lastRun;
@@ -76,16 +59,8 @@ export function WarmupStatusBar(props: {
 	return h('span', {
 		key: 'warmup-last-run',
 		title: detail || undefined,
-		style: {
-			fontSize: '11px',
-			color: last.failed > 0 ? 'var(--agy-warn-text)' : 'var(--agy-text-tertiary)',
-			fontWeight: 500,
-			maxWidth: '100%',
-			overflow: 'hidden',
-			textOverflow: 'ellipsis',
-			whiteSpace: 'nowrap',
-			cursor: detail ? 'help' : 'default',
-		},
+		className: 'agy-meta agy-muted',
+		'data-tone': last.failed > 0 ? 'warn' : undefined,
 	}, t('warmup.lastRun', {
 		time: formatClock(last.finishedAt),
 		ok: last.succeeded,

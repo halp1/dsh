@@ -165,8 +165,7 @@ export const MARKDOWN_CSS = `
 }
 .agy-md pre code { background: transparent; padding: 0; font-size: 12.5px; }
 .agy-md .agy-md-lang {
-  display: block; margin-bottom: 4px; font-size: 10px; letter-spacing: .06em;
-  text-transform: uppercase; color: var(--dsw-alias-label-tertiary, #8a8f98);
+  display: block; margin-bottom: 4px; font-size: 11px; color: var(--dsw-alias-label-tertiary, #8a8f98);
 }
 .agy-md blockquote {
   margin: 0 0 8px 0; padding: 2px 0 2px 10px;

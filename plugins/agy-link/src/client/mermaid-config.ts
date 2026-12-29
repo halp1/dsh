@@ -49,7 +49,7 @@ div[data-agy-mermaid-svg] svg {
 	color: var(--dsw-alias-label-secondary, #475569);
 	cursor: pointer;
 	user-select: none;
-	transition: all 0.15s ease;
+	transition: background-color 0.15s ease, color 0.15s ease;
 }
 .agy-mermaid-toggle:hover {
 	background: var(--dsw-alias-bg-hover, #f1f5f9);

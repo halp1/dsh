@@ -11,6 +11,7 @@ import { h, useEffect, useRef, reactDom } from '../react.ts';
 import { win } from '../api.ts';
 import { uiIcon } from '../icons.ts';
 import { setOverlaySuspended } from '../scroll-guard.ts';
+import { Button } from './Button.ts';
 
 export const portalToBody = (node: unknown): unknown => {
 	const body = win.document?.body ?? (typeof document !== 'undefined' ? document.body : null);
@@ -174,30 +175,13 @@ export function Modal({ heading, closeLabel, onClose, ariaLabelledby, children }
 					display: 'flex',
 					alignItems: 'center',
 					justifyContent: 'space-between',
-					padding: '14px 18px',
+					gap: '8px',
+					padding: '20px 18px 8px',
 					boxSizing: 'border-box',
-					borderBottom: '1px solid var(--agy-border-card)',
-					background: 'var(--agy-bg-header)',
-					color: 'var(--agy-text-primary)',
 				},
 			},
 				heading,
-				h('button', {
-					type: 'button',
-					title: closeLabel,
-					'aria-label': closeLabel,
-					style: {
-						background: 'var(--agy-bg-btn)',
-						border: '1px solid var(--agy-border-btn)',
-						color: 'var(--agy-text-btn)',
-						cursor: 'pointer',
-						padding: '4px 8px',
-						borderRadius: '6px',
-						display: 'inline-flex',
-						alignItems: 'center',
-					},
-					onClick: onClose,
-				}, uiIcon('x', 14, 'var(--agy-text-btn)')),
+				h(Button, { variant: 'icon', title: closeLabel, 'aria-label': closeLabel, onClick: onClose }, uiIcon('x', 16)),
 			),
 			h('div', { className: 'agy-modal-body', style: { overflowY: 'auto', overscrollBehavior: 'contain', overflowAnchor: 'none', padding: '0 14px 18px 14px', boxSizing: 'border-box', flex: '1', minHeight: 0, background: 'var(--agy-bg-panel)' } },
 				...(Array.isArray(children) ? children : [children]),

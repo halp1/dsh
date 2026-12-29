@@ -225,7 +225,7 @@ const ROW_CSS = `
 .agy-tv-prompt-glyph {
 	color: var(--dsw-alias-label-caption, #94a3b8);
 	flex: none;
-	font-weight: 700;
+	font-weight: 500;
 }
 .agy-tv-card-cwd {
 	color: var(--dsw-alias-label-tertiary, #64748b);
@@ -355,7 +355,7 @@ const ROW_CSS = `
 .agy-tv-diff-marker {
 	flex: none;
 	width: 14px;
-	font-weight: 700;
+	font-weight: 500;
 	user-select: none;
 }
 
@@ -421,7 +421,7 @@ const ROW_CSS = `
 	cursor: pointer;
 	text-align: left;
 	font-size: 12.5px;
-	transition: all 0.15s ease;
+	transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 .agy-tv-q-opt:hover {
 	background: var(--dsw-alias-bg-hover, rgba(127, 127, 127, 0.15));
@@ -465,20 +465,18 @@ const ROW_CSS = `
 	padding: 5px 12px;
 	border-radius: 6px;
 	font-size: 12px;
-	font-weight: 600;
-	background: rgba(16, 185, 129, 0.15);
-	border: 1px solid #10b981;
-	color: #10b981;
+	border: 0.5px solid transparent;
+	background: var(--dsw-alias-button-primary-fill);
+	color: var(--dsw-alias-label-primary-foreground);
 	cursor: pointer;
-	transition: all 0.15s ease;
+	transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 .agy-tv-q-insert-btn:disabled {
 	opacity: 0.4;
 	cursor: not-allowed;
 }
 .agy-tv-q-insert-btn:not(:disabled):hover {
-	background: #10b981;
-	color: #fff;
+	background: var(--dsw-alias-button-primary-hover);
 }
 .agy-tv-q-answered {
 	font-size: 11px;

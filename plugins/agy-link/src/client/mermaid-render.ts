@@ -275,7 +275,7 @@ async function renderInto(block: HTMLElement, source: string, lang = ''): Promis
 		} else {
 			// Explicit mermaid block: show clear warning without hiding the code block!
 			block.setAttribute('data-agy-mermaid', 'error')
-			mount.innerHTML = '<div class="agy-mermaid-warn">' + translateOr('mermaid.parseFailed', '⚠️ This Mermaid diagram could not be rendered; the source is kept below.') + '</div>'
+			mount.innerHTML = '<div class="agy-mermaid-warn">' + translateOr('mermaid.parseFailed', 'This Mermaid diagram could not be rendered. The source is shown below.') + '</div>'
 		}
 		} finally {
 			cleanupTempElements(id)

@@ -409,8 +409,9 @@ test('client sections (EcosystemPanel, RuntimeControlsRows, ImageSettingsRows, W
     await testUtils.act(async () => { syncBtn.click(); await new Promise((r) => setTimeout(r, 15)) })
     assert.ok(calls.some((c) => c.url.includes('/ecosystem/sync')))
 
-    const toggleBtn = (Array.from(container.querySelectorAll('button')) as HTMLButtonElement[]).find((b) => b.textContent === 'config.on')
+    const toggleBtn = container.querySelector('[role="switch"][aria-label="Plugin1"]') as HTMLButtonElement | null
     assert.ok(toggleBtn)
+    assert.equal(toggleBtn.getAttribute('aria-checked'), 'true')
     await testUtils.act(async () => { toggleBtn.click(); await new Promise((r) => setTimeout(r, 15)) })
     assert.ok(calls.some((c) => c.url.includes('/ecosystem/plugin')))
 

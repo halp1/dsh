@@ -5,7 +5,6 @@
 // cancel layout. Keeping it in its own module also keeps AccountsPanel under the
 // file-size budget.
 import { h } from '../react.ts';
-import { S } from '../styles.ts';
 import { Button } from '../ui/Button.ts';
 import { Spinner } from '../ui/Spinner.ts';
 import type { Translator } from '../hooks/useTranslation.ts';
@@ -26,32 +25,15 @@ export interface InlineEditorOptions {
 }
 
 export function renderInlineEditor(t: Translator, opts: InlineEditorOptions): unknown {
-  return h('div', {
-    key: opts.key,
-    style: {
-      marginTop: '8px',
-      padding: '10px 12px',
-      background: 'var(--agy-bg-subbox)',
-      borderRadius: '7px',
-      border: '1px solid var(--agy-border-subbox)',
-    },
-  },
-    h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
-      h('input', {
-        style: S.input,
-        value: opts.value,
-        placeholder: opts.placeholder,
-        'aria-label': opts.ariaLabel,
-        onChange: (e: { target: { value: string } }) => opts.onChange(e.target.value),
-      }),
-      h(Button, {
-        variant: 'primary', className: 'agy-btn', disabled: opts.busy,
-        onClick: () => opts.onSave(),
-      }, ...(opts.busy ? [Spinner(), opts.saveLabel] : [opts.saveLabel])),
-      h(Button, {
-        variant: 'default', className: 'agy-btn',
-        onClick: () => opts.onCancel(),
-      }, opts.cancelLabel),
-    ),
+  return h('div', { key: opts.key, className: 'agy-inline', style: { marginTop: '12px' } },
+    h('input', {
+      className: 'agy-input',
+      value: opts.value,
+      placeholder: opts.placeholder,
+      'aria-label': opts.ariaLabel,
+      onChange: (e: { target: { value: string } }) => opts.onChange(e.target.value),
+    }),
+    h(Button, { variant: 'primary', disabled: opts.busy, onClick: opts.onSave }, opts.busy ? Spinner() : null, opts.saveLabel),
+    h(Button, { onClick: opts.onCancel }, opts.cancelLabel),
   );
 }

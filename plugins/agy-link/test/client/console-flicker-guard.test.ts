@@ -15,7 +15,6 @@ import {
 	onScrollIdle,
 	setScrollActiveForTest,
 } from '../../src/client/scroll-guard.ts';
-import { S } from '../../src/client/styles.ts';
 import { Modal } from '../../src/client/ui/Modal.ts';
 import { createSessionStatus } from '../../src/client/sections/SessionStatus.ts';
 import { disposeStatusPolling, publishStatusSnapshot } from '../../src/client/status.ts';
@@ -42,9 +41,6 @@ test('embedded .agy-console and modal body share anti-flicker CSS safeguards', (
 	assert.match(hoverContainerRule, /contain:\s*layout style/);
 	assert.doesNotMatch(hoverContainerRule, /contain:[^;]*paint/);
 
-	const hoverRule = cssRule(GLOBAL_CSS, 'html:not(.agy-scrolling) .agy-card-hover:hover');
-	assert.match(hoverRule, /border-color:/);
-
 	const modalBodyRule = cssRule(MODAL_CSS, '.agy-modal-body');
 	assert.match(modalBodyRule, /overflow-anchor:\s*none/);
 
@@ -58,10 +54,7 @@ test('embedded .agy-console and modal body share anti-flicker CSS safeguards', (
 	assert.doesNotMatch(shimmerAfter, /transform:/);
 });
 
-test('card styles and Modal body avoid hover box-shadow transitions and scroll anchoring', () => {
-	assert.doesNotMatch(String(S.card?.transition ?? ''), /box-shadow|opacity/);
-	assert.doesNotMatch(String(S.cardPrimary?.transition ?? ''), /box-shadow|opacity/);
-
+test('Modal body opts out of scroll anchoring', () => {
 	const modalHtml = renderToStaticMarkup(createElement(Modal, {
 		heading: 'Console',
 		closeLabel: 'Close',

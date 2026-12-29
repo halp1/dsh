@@ -10,7 +10,6 @@ import {
 import type { Translator } from '../hooks/useTranslation.ts';
 import { h } from '../react.ts';
 import type { CatalogModelView, StatusPayload } from '../status.ts';
-import { S } from '../styles.ts';
 import { Row, rowCaption } from '../ui/Row.ts';
 import { Select } from '../ui/Select.ts';
 
@@ -84,13 +83,12 @@ export function renderOrchestratorRows(
 		return h(Row, {
 			key: spec.role,
 			left: rowCaption(t(spec.titleKey), t(spec.descKey)),
-			right: h('div', { style: S.cfgRowRight },
+			right: h('div', { className: 'agy-inline' },
 				h(Select, {
 					ariaLabel: t(spec.modelAriaKey),
 					disabled: busy,
 					value: currentModel,
 					options: translateModelOptions(currentModel, roleCatalog, autoLabel),
-					style: { maxWidth: '100%' },
 					onChange: (e: { target?: { value?: string } }) => void onModelChange(spec, e?.target?.value ?? '', currentEffort),
 				}),
 				h(Select, {

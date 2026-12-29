@@ -12,7 +12,6 @@
 //     so a ticked-but-invisible model is never a silent mystery.
 
 import { h } from '../react.ts';
-import { S } from '../styles.ts';
 import { Button } from '../ui/Button.ts';
 import type { Translator } from '../hooks/useTranslation.ts';
 import { effortLabel } from '../../common/reasoning.ts';
@@ -104,12 +103,12 @@ export function ModelsPanel({ t, catalogModels, hiddenModelSet, selectedModelSet
 		})();
 	};
 
-	return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px' } },
-		h('span', { style: { color: 'var(--agy-text-primary)', fontWeight: 600, fontSize: '12.5px' } },
+	return h('div', { className: 'agy-stack-sm' },
+		h('span', { className: 'agy-row-title' },
 			t('models.label', { selected: visibleCount, total: catalogModels.length })),
 		catalogModels.length === 0
-			? h('span', { style: S.muted }, t('models.empty'))
-			: h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '6px' } },
+			? h('span', { className: 'agy-muted' }, t('models.empty'))
+			: h('div', { className: 'agy-inline' },
 				catalogModels.map((m) => {
 					const denied = hiddenModelSet.has(m.id);
 					const ticked = isVisible(m.id);
@@ -117,18 +116,18 @@ export function ModelsPanel({ t, catalogModels, hiddenModelSet, selectedModelSet
 					// model (agy lists them as separate slugs); the tooltip names
 					// them so a single chip never looks like a missing entry.
 					const efforts = (m.efforts ?? []).map((id) => effortLabel(id));
-					const title = (efforts.length > 0 ? m.id + ' · ' + efforts.join(' / ') : m.id)
+					const title = (efforts.length > 0 ? m.id + ' (' + efforts.join(', ') + ')' : m.id)
 						+ (denied ? '\n' + t('models.deniedHint') : '');
 					return h(Button, {
 						key: m.id,
-						variant: ticked ? 'segActive' : 'seg',
+						variant: 'chip',
+						pressed: ticked,
 						title,
 						disabled: busy,
-						style: ticked ? undefined : { opacity: 0.45, textDecoration: 'line-through' },
 						onClick: () => onChipClick(m.id),
 					}, m.name);
 				}),
 			),
-		h('span', { style: S.muted }, t('models.hint')),
+		h('span', { className: 'agy-muted' }, t('models.hint')),
 	);
 }

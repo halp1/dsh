@@ -50,6 +50,8 @@ export interface ClientContext extends Context {
 	};
 }
 
+const NavIcon = (props?: unknown): unknown => agyIcon((props as { size: number }).size);
+
 export function apply(ctx: ClientContext): void {
 	setClientContext(ctx);
 	setServicesContext(ctx);
@@ -150,11 +152,7 @@ export function apply(ctx: ClientContext): void {
 		);
 		return dispose;
 	});
-	// The shell pairs an icon with its section by id.
-	ctx.slots.inject('settings.section.icon', () => ctx.slots.register(
-		{ name: 'settings.section.icon', id: 'agy-link' },
-		(props?: unknown) => agyIcon((props as { size: number }).size),
-	));
+	ctx.slots.inject('settings.section.icon', () => ctx.slots.register({ name: 'settings.section.icon', id: 'agy-link' }, NavIcon));
 
 	// Plugins page (sidebar → 插件 → dsh-agy-link): the bundle's detail panel.
 	// Directly reuses the identical Antigravity management console (AgySettingsSection),

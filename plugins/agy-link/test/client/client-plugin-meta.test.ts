@@ -102,9 +102,7 @@ test('settings row exposes translation model and effort as dropdowns', () => {
   assert.match(source, /translateModelOptions\(/)
   assert.match(source, /translateEffortOptions\(/)
   assert.match(source, /className: ["']agy-select["']/)
-  // The two selects sit in the auto-translate row, not in a separate section.
   assert.match(source, /config\.autoTranslate/)
-  assert.match(source, /cfgRowRight/)
 });
 
 

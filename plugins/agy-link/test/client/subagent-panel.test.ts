@@ -38,7 +38,6 @@ test('renderSubagentList shows ONLY live subagents (agy keeps finished descripto
 	assert.ok(html.includes('正在执行终端命令: bash ls'))
 	assert.equal(html.includes('Concept Artist'), false, 'finished rows must not render')
 	assert.equal(html.includes('subagent.finished'), false, 'no history section')
-	assert.ok(html.includes('subagent.running 1'))
 })
 
 test('renderSubagentList falls back to the empty state', () => {

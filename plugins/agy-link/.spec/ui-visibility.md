@@ -52,7 +52,7 @@
   - **内屏展开分屏（`>= 720px`）**：`.agy-account-grid` 切换为双列网格，账号卡次要操作（重命名、原位重登、代理、AI Credits 覆盖/查余、上移/下移、启停、删除）统一收口到按需展开的 `AccountOverflowMenu`（`⋯`，Esc/失焦自动关闭），卡面只留核心动作。
   - **桌面宽屏弹窗（`>= 960px`）与横屏折弯（`max-height: 720px`）**：弹窗在 `>= 960px` 扩展宽度，在矮横屏（`max-height: 720px`）压缩弹窗垂直留白并保持 `.agy-console-tabs` `position: sticky` 吸顶，悬停缩放规则仅在 `@media (hover: hover)` 启用，避免折叠屏触控粘连。
 - **面板降噪与按需请求**：Tab 1 折叠高级预热规则（`WarmupAdvancedBlock`，开启自动预热但未选模型时显示警示条）；Tab 4 将历史对话存储检查（`ConversationsStorageRow`）默认折叠且挂载期零网络请求，展开点击后再调 `/conversations/*`。
-- **验证锚点**：`test/client/zfold-responsive-and-ui-consistency.test.ts`、`test/client/console-flicker-guard.test.ts`、`test/client/client-account-card-style.test.ts`。
+- **验证锚点**：`test/client/zfold-responsive-and-ui-consistency.test.ts`、`test/client/console-flicker-guard.test.ts`。
 
 ## 验证
 

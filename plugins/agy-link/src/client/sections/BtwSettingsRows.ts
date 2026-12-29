@@ -9,7 +9,6 @@ import {
 import type { Translator } from '../hooks/useTranslation.ts';
 import { h } from '../react.ts';
 import type { CatalogModelView, StatusPayload } from '../status.ts';
-import { S } from '../styles.ts';
 import { Row, rowCaption } from '../ui/Row.ts';
 import { Select } from '../ui/Select.ts';
 
@@ -38,9 +37,8 @@ export function renderBtwRow(
 
 	return h(Row, {
 		key: 'btw-model-row',
-		style: { gap: '8px 10px' },
 		left: rowCaption(t('config.btw'), t('config.btwDesc')),
-		right: h('div', { style: S.cfgRowRight },
+		right: h('div', { className: 'agy-inline' },
 			h(Select, {
 				value: currentModel,
 				ariaLabel: t('config.btwModel'),
@@ -53,7 +51,6 @@ export function renderBtwRow(
 				value: currentEffort,
 				ariaLabel: t('config.btwEffort'),
 				title: t('config.btwEffortDesc'),
-				style: { minWidth: '78px', maxWidth: '110px' },
 				disabled: loadingAction === 'config:btwEffort',
 				onChange: (e: { target?: { value?: string } }) => void setCfg('btwEffort', e?.target?.value ?? ''),
 				options: translateEffortOptions(currentEffort, labels, currentModel, selectableModels),

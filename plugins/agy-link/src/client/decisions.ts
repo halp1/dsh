@@ -46,9 +46,8 @@ const DECISION_CSS = `
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
   user-select: none;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
   text-align: left;
   max-width: 100%;
 }
@@ -56,23 +55,15 @@ const DECISION_CSS = `
 .agy-decision-chip:hover {
   background: var(--dsw-alias-bg-hover, rgba(127, 127, 127, 0.18));
   border-color: var(--dsw-alias-border-l4, rgba(127, 127, 127, 0.5));
-  transform: translateY(-1px);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
-}
-
-.agy-decision-chip:active {
-  transform: translateY(0);
 }
 
 .agy-decision-chip.selected {
-  background: rgba(16, 185, 129, 0.15);
-  border-color: #10b981;
-  color: #10b981;
+  background: var(--dsw-alias-button-ghost-active-fill);
+  border-color: var(--dsw-alias-button-ghost-active-border);
 }
 
 .agy-decision-chip-num {
-  font-weight: 700;
-  opacity: 0.8;
+  color: var(--dsw-alias-label-tertiary);
 }
 
 .agy-decision-chip-text {
@@ -269,7 +260,8 @@ export function scanAndEnhanceDecisions(): void {
 
         const numSpan = document.createElement('span');
         numSpan.className = 'agy-decision-chip-num';
-        numSpan.textContent = opt.num ?? '👉';
+        numSpan.textContent = opt.num ?? '';
+        numSpan.hidden = opt.num === undefined || opt.num === null;
 
         const textSpan = document.createElement('span');
         textSpan.className = 'agy-decision-chip-text';
@@ -317,7 +309,7 @@ function scheduleDecisionScan(delayMs = 100): void {
 
 /** Chip copy: localized through the shared bridge (issue #153). */
 const COPY = {
-  quickFill: () => translateOr('decision.quickFill', '💬 Click an option to fill it in:'),
+  quickFill: () => translateOr('decision.quickFill', 'Click an option to fill it in'),
   insertTooltip: (text: string) => translateOr('decision.insertTooltip', 'Insert: {text}', { text }),
   insertPayload: (choice: string) => translateOr('decision.insertPayload', 'I choose {choice}', { choice }),
 }

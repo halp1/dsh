@@ -108,12 +108,12 @@ test('the rendered badge no longer announces another family\'s account for a ses
     agyModalStore.setOpen(false)
     publishStatusSnapshot({ pool } as never)
     const scoped = renderBadge({ sessionId: 'session-1' })
-    assert.equal(/AGY · dao/.test(scoped), false, 'an unresolved session must not print the google account')
+    assert.equal(/AGY dao/.test(scoped), false, 'an unresolved session must not print the google account')
     assert.match(scoped, /AGY \(2\)/, 'it falls back to the account count only')
     assert.equal(/98%/.test(scoped), false, 'and prints no percentage it cannot attribute')
 
     const unscoped = renderBadge()
-    assert.match(unscoped, /AGY · dao/, 'the session-less preview still reads the google pointer')
+    assert.match(unscoped, /AGY dao/, 'the session-less preview still reads the google pointer')
     assert.match(unscoped, /98%/)
   } finally {
     agyModalStore.setOpen(prevOpen)

@@ -2,12 +2,12 @@
 // OS terminal sandbox (--sandbox), execution transport (cli/acp), in-chat agy_image tool,
 // multi-account customization sync, and default custom agent (--agent).
 import { h, useEffect, useState } from '../react.ts';
-import { S } from '../styles.ts';
 import type { Translator } from '../hooks/useTranslation.ts';
 import type { StatusPayload } from '../status.ts';
 import { Button } from '../ui/Button.ts';
 import { Row, rowCaption } from '../ui/Row.ts';
 import { segGroup } from '../ui/SegGroup.ts';
+import { Switch } from '../ui/Switch.ts';
 
 export interface RuntimeControlsProps {
 	t: Translator;
@@ -32,20 +32,12 @@ export function renderBoolConfigRow(opts: {
 	return h(Row, {
 		key: 'cfg-' + opts.cfgKey,
 		left: rowCaption(opts.title, opts.desc),
-		right: segGroup([
-			h(Button, {
-				key: 'on',
-				variant: opts.value ? 'segActive' : 'seg',
-				disabled: opts.loadingAction === 'config:' + opts.cfgKey,
-				onClick: () => void opts.setCfg(opts.cfgKey, true),
-			}, opts.t('config.on')),
-			h(Button, {
-				key: 'off',
-				variant: !opts.value ? 'segActive' : 'seg',
-				disabled: opts.loadingAction === 'config:' + opts.cfgKey,
-				onClick: () => void opts.setCfg(opts.cfgKey, false),
-			}, opts.t('config.off')),
-		]),
+		right: h(Switch, {
+			checked: opts.value,
+			label: opts.title,
+			disabled: opts.loadingAction === 'config:' + opts.cfgKey,
+			onChange: (next: boolean) => void opts.setCfg(opts.cfgKey, next),
+		}),
 	});
 }
 
@@ -61,12 +53,11 @@ function renderPermissionModeRow(props: RuntimeControlsProps): unknown {
 		{ id: 'plan', label: t('config.modePlan') },
 	];
 	return h(Row, {
-		style: { gap: '10px', flexWrap: 'wrap' },
 		left: rowCaption(t('config.permissionMode'), t('config.permissionModeDesc')),
 		right: segGroup(
 			modes.map((m) => h(Button, {
 				key: m.id,
-				variant: cur === m.id ? 'segActive' : 'seg',
+				variant: 'seg', pressed: cur === m.id,
 				disabled: loadingAction === 'config:permissionMode',
 				onClick: () => void setCfg('permissionMode', m.id),
 			}, m.label)),
@@ -93,24 +84,23 @@ function renderTransportRow(props: RuntimeControlsProps): unknown {
 	}
 	const statsLabel = acpInfo === undefined || acpInfo === null
 		? ''
-		: t('config.acpStats', { procs: procTotal, sessions: acpInfo.sessions }) + (notes.length > 0 ? ' ' + notes.join(' ') : '');
+		: t('config.acpStats', { procs: procTotal, sessions: acpInfo.sessions }) + (notes.length > 0 ? ', ' + notes.join(', ') : '');
 	return h(Row, {
-		style: { gap: '10px', flexWrap: 'wrap' },
 		left: rowCaption(t('config.transport'), t('config.transportDesc')),
-		right: h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
+		right: h('div', { className: 'agy-inline' },
 			transport === 'acp' && acpInfo
-				? h('span', { style: S.badgeTag, title: t('config.acpStatsHint') }, statsLabel)
+				? h('span', { className: 'agy-muted', title: t('config.acpStatsHint') }, statsLabel)
 				: null,
 			segGroup([
 				h(Button, {
 					key: 'cli',
-					variant: transport === 'cli' ? 'segActive' : 'seg',
+					variant: 'seg', pressed: transport === 'cli',
 					disabled: loadingAction === 'config:transport',
 					onClick: () => void setCfg('transport', 'cli'),
 				}, t('config.transportCli')),
 				h(Button, {
 					key: 'acp',
-					variant: transport === 'acp' ? 'segActive' : 'seg',
+					variant: 'seg', pressed: transport === 'acp',
 					disabled: loadingAction === 'config:transport',
 					onClick: () => void setCfg('transport', 'acp'),
 				}, t('config.transportAcp')),
@@ -127,21 +117,20 @@ function AutoCompactOverrideRow(props: RuntimeControlsProps): unknown {
 	const busy = loadingAction === 'config:autoCompactOverride';
 	return h(Row, {
 		left: rowCaption(t('config.autoCompact'), t('config.autoCompactDesc')),
-		right: h('div', { style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', maxWidth: '100%' } },
+		right: h('div', { className: 'agy-inline' },
 			h('input', {
-				style: { ...S.input, width: '130px', maxWidth: '100%', padding: '3px 8px', fontSize: '11.5px' },
+				className: 'agy-input',
 				value,
 				placeholder: t('config.autoCompactPlaceholder'),
 				'aria-label': t('config.autoCompact'),
 				onChange: (e: { target?: { value?: string } }) => setDraft(e?.target?.value ?? ''),
 			}),
 			h(Button, {
-				variant: 'default', size: 'sm', className: 'agy-btn',
 				disabled: busy || value.trim() === saved,
 				onClick: () => void setCfg('autoCompactOverride', value.trim()).then(() => setDraft(null)),
 			}, t('config.save')),
 			saved !== '' ? h(Button, {
-				variant: 'default', size: 'sm', className: 'agy-btn', disabled: busy,
+				disabled: busy,
 				onClick: () => void setCfg('autoCompactOverride', '').then(() => setDraft(null)),
 			}, t('config.clear')) : null,
 		),
@@ -157,26 +146,20 @@ function renderAgentRow(props: RuntimeControlsProps & {
 	const busy = loadingAction === 'config:agent';
 	return h(Row, {
 		left: rowCaption(t('config.agent'), t('config.agentDesc')),
-		right: h('div', { style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', maxWidth: '100%' } },
+		right: h('div', { className: 'agy-inline' },
 			h('input', {
-				style: { ...S.input, width: '165px', maxWidth: '100%', padding: '3px 8px', fontSize: '11.5px' },
+				className: 'agy-input',
 				value: draft,
 				placeholder: t('config.agentPlaceholder'),
 				'aria-label': t('config.agent'),
 				onChange: (e: { target?: { value?: string } }) => setDraft(e?.target?.value ?? ''),
 			}),
 			h(Button, {
-				variant: 'default',
-				size: 'sm',
-				className: 'agy-btn',
 				disabled: busy || draft.trim() === saved,
 				onClick: () => void setCfg('agent', draft.trim()),
 			}, t('config.save')),
 			saved !== ''
 				? h(Button, {
-					variant: 'default',
-					size: 'sm',
-					className: 'agy-btn',
 					disabled: busy,
 					onClick: () => void setCfg('agent', ''),
 				}, t('config.clear'))
@@ -204,26 +187,20 @@ function AddDirsRow(props: RuntimeControlsProps): unknown {
 	const busy = loadingAction === 'config:addDirs';
 	return h(Row, {
 		left: rowCaption(t('config.addDirs'), t('config.addDirsDesc')),
-		right: h('div', { style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', maxWidth: '100%' } },
+		right: h('div', { className: 'agy-inline' },
 			h('input', {
-				style: { ...S.input, width: '210px', maxWidth: '100%', padding: '3px 8px', fontSize: '11.5px' },
+				className: 'agy-input',
 				value,
 				placeholder: t('config.addDirsPlaceholder'),
 				'aria-label': t('config.addDirs'),
 				onChange: (e: { target?: { value?: string } }) => setDraft(e?.target?.value ?? ''),
 			}),
 			h(Button, {
-				variant: 'default',
-				size: 'sm',
-				className: 'agy-btn',
 				disabled: busy || !dirty,
 				onClick: () => void setCfg('addDirs', parsed).then(() => setDraft(null)),
 			}, t('config.save')),
 			savedDirs.length > 0
 				? h(Button, {
-					variant: 'default',
-					size: 'sm',
-					className: 'agy-btn',
 					disabled: busy,
 					onClick: () => void setCfg('addDirs', []).then(() => setDraft(null)),
 				}, t('config.clear'))
@@ -263,7 +240,7 @@ export function RuntimeControlsSection(props: RuntimeControlsProps): unknown {
 		setAgentDraft(status.agent ?? '');
 	}, [status.agent]);
 
-	return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '10px' } },
+	return h('div', { className: 'agy-rows' },
 		renderPermissionModeRow(props),
 		boolRow({
 			t,
@@ -300,7 +277,7 @@ export function RuntimeControlsSection(props: RuntimeControlsProps): unknown {
 			left: rowCaption(t('config.mcpBridgeScope'), t('config.mcpBridgeScopeDesc')),
 			right: segGroup((['all', 'host-only'] as const).map(scope => h(Button, {
 				key: scope,
-				variant: (status.mcpBridgeScope ?? 'all') === scope ? 'segActive' : 'seg',
+				variant: 'seg', pressed: (status.mcpBridgeScope ?? 'all') === scope,
 				disabled: loadingAction === 'config:mcpBridgeScope',
 				onClick: () => void setCfg('mcpBridgeScope', scope),
 			}, t(scope === 'all' ? 'config.mcpScopeAll' : 'config.mcpScopeHostOnly')))),

@@ -12,13 +12,7 @@ export const RESPONSIVE_CSS = `
 .agy-account-grid {
 	display: grid;
 	grid-template-columns: 1fr;
-	gap: 8px;
-	width: 100%;
-	min-width: 0;
-	box-sizing: border-box;
-}
-.agy-account-grid > .agy-card-hover {
-	margin-bottom: 0 !important;
+	gap: 12px;
 	width: 100%;
 	min-width: 0;
 	box-sizing: border-box;
@@ -28,18 +22,20 @@ export const RESPONSIVE_CSS = `
 	z-index: 25;
 	contain: style;
 }
+.agy-console-tabs {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	padding: 4px;
+	border-radius: var(--dsw-radius-lg);
+	background: var(--agy-bg-subbox);
+}
 .agy-console-tabs-wrap {
 	position: sticky;
 	top: 0;
 	z-index: 15;
 	background: var(--agy-bg-panel);
-	padding: 12px 0 10px 0;
-	margin: 0 0 6px 0;
-}
-.agy-console-tabs {
-	position: sticky;
-	top: 0;
-	z-index: 6;
+	padding: 12px 0;
+	margin: 0 0 8px 0;
 }
 .agy-toolbar {
 	display: flex;
@@ -65,12 +61,12 @@ export const RESPONSIVE_CSS = `
 	right: 0;
 	top: calc(100% + 4px);
 	z-index: 30;
-	min-width: 172px;
+	min-width: 184px;
 	max-width: calc(100vw - 24px);
-	background: var(--agy-bg-panel);
-	border: 1px solid var(--agy-border-card);
-	border-radius: 8px;
-	box-shadow: var(--agy-shadow-modal);
+	border: 0.5px solid var(--agy-border-divider);
+	background: var(--dsw-alias-bg-layer-3);
+	border-radius: var(--dsw-radius-md);
+	box-shadow: var(--dsw-elevation-panel);
 	padding: 4px;
 	display: flex;
 	flex-direction: column;
@@ -80,51 +76,40 @@ export const RESPONSIVE_CSS = `
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	gap: 8px;
+	gap: 12px;
 	width: 100%;
+	min-height: 32px;
+	padding: 0 10px;
 	border: none;
+	border-radius: var(--dsw-radius-sm);
 	background: transparent;
 	color: var(--agy-text-primary);
-	font-size: 12px;
-	font-weight: 500;
-	text-align: left;
-	padding: 6px 8px;
-	border-radius: 5px;
+	font: inherit;
+	font-size: 13px;
+	line-height: 20px;
+	text-align: start;
 	cursor: pointer;
-	font-family: inherit;
+}
+.agy-overflow-item > :nth-child(2) {
+	color: var(--agy-text-tertiary);
+	font-size: 12px;
 }
 .agy-overflow-item:disabled {
-	opacity: 0.45;
+	opacity: 0.4;
 	cursor: default;
 }
 .agy-overflow-item[data-danger="true"] {
-	color: var(--agy-danger-text);
+	color: var(--agy-status-err);
 }
 .agy-overflow-sep {
-	height: 1px;
+	height: 0.5px;
 	background: var(--agy-border-divider);
-	margin: 2px 4px;
-}
-.agy-disclosure-btn {
-	display: inline-flex;
-	align-items: center;
-	gap: 5px;
-	border: none;
-	background: transparent;
-	color: var(--agy-text-secondary);
-	font-size: 11.5px;
-	font-weight: 600;
-	cursor: pointer;
-	padding: 2px 0;
-	font-family: inherit;
+	margin: 2px 10px;
 }
 
 @media (hover: hover) {
 	.agy-overflow-item:hover:not(:disabled) {
-		background: var(--agy-bg-btn-hover);
-	}
-	.agy-disclosure-btn:hover {
-		color: var(--agy-text-primary);
+		background: var(--agy-bg-hover);
 	}
 }
 
@@ -133,28 +118,14 @@ export const RESPONSIVE_CSS = `
 @container agy-console (min-width: 720px) {
 	.agy-account-grid {
 		grid-template-columns: repeat(2, minmax(0, 1fr));
-		gap: 10px;
 		align-items: start;
 	}
-	.agy-account-grid .agy-quota-line > span:first-child {
-		width: 56px !important;
+	.agy-account-grid > :only-child {
+		grid-column: 1 / -1;
 	}
-	.agy-account-grid .agy-quota-line > div:nth-child(2) {
-		min-width: 44px;
-		margin: 0 6px !important;
-	}
-	.agy-account-grid .agy-quota-line > div:nth-child(4) {
-		width: 132px !important;
-		min-width: 132px !important;
-		max-width: 132px !important;
-	}
-}
-
-@container agy-console (min-width: 900px) {
-	.agy-account-grid .agy-quota-line > div:nth-child(4) {
-		width: 146px !important;
-		min-width: 146px !important;
-		max-width: 146px !important;
+	.agy-account-grid .agy-quota-line {
+		grid-template-columns: 52px minmax(40px, 1fr) 36px 124px;
+		gap: 8px;
 	}
 }
 
@@ -217,6 +188,9 @@ export const RESPONSIVE_CSS = `
 		padding: 12px 14px !important;
 		padding-top: max(12px, env(safe-area-inset-top)) !important;
 	}
+	.agy-modal-head {
+		scrollbar-gutter: auto;
+	}
 	.agy-modal-body {
 		scrollbar-gutter: auto;
 		padding: 0 10px calc(18px + env(safe-area-inset-bottom)) 10px !important;
@@ -227,132 +201,66 @@ export const RESPONSIVE_CSS = `
 /* Cover display / mobile layout (Z Fold cover 320-375px .. 520px) */
 @media (max-width: 520px) {
 	.agy-row {
-		flex-wrap: wrap !important;
-		flex-direction: column !important;
-		align-items: stretch !important;
-		gap: 8px !important;
+		flex-direction: column;
+		align-items: stretch;
 	}
-	.agy-row > * {
-		min-width: 0 !important;
+	.agy-row-text {
+		flex-basis: auto;
+	}
+	.agy-row:has(> .agy-switch) {
+		flex-flow: row nowrap;
+		align-items: center;
+		gap: 16px;
 	}
 	.agy-seg-group {
-		display: flex !important;
-		width: 100% !important;
-		box-sizing: border-box !important;
+		display: flex;
 	}
 	.agy-seg-group > button {
-		flex: 1 1 0 !important;
-		min-width: 0 !important;
-		padding-left: 6px !important;
-		padding-right: 6px !important;
+		flex: 1 1 0;
 	}
 	.agy-seg-group[data-count="4"],
 	.agy-seg-group[data-count="5"],
 	.agy-seg-group[data-count="6"] {
-		display: grid !important;
-		grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-		gap: 3px !important;
-	}
-	:is(.agy-console, .agy-modal-panel) input {
-		min-width: 0 !important;
-		flex: 1 1 140px !important;
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}
 	:is(.agy-console, .agy-modal-panel) .agy-select {
-		flex: 1 1 0 !important;
-		min-width: 0 !important;
-		max-width: none !important;
-		height: 34px !important;
+		flex: 1 1 0;
+		width: auto;
 	}
-	:is(.agy-console, .agy-modal-panel) .agy-btn {
-		min-height: 32px;
+	.agy-tab {
+		font-size: 13px;
 	}
-	.agy-submodel-row {
-		flex-wrap: wrap;
-		gap: 4px 8px;
-	}
-	.agy-quota-line {
-		display: grid !important;
-		grid-template-columns: auto 1fr auto auto !important;
+	.agy-account-grid .agy-quota-line {
+		grid-template-columns: auto 1fr auto;
 		grid-template-areas:
-			"label . pct reset"
-			"bar bar bar bar" !important;
-		align-items: center !important;
-		gap: 4px 6px !important;
+			"label pct reset"
+			"bar bar bar";
+		gap: 4px 8px;
+		margin-bottom: 4px;
 	}
-	.agy-quota-line > span:first-child {
-		grid-area: label;
-		width: auto !important;
-		white-space: nowrap !important;
-	}
-	.agy-quota-line > div:nth-child(2) {
-		grid-area: bar;
-		margin: 0 !important;
-		width: 100% !important;
-	}
-	.agy-quota-line > span:nth-child(3) {
-		grid-area: pct;
-	}
-	.agy-quota-line > div:nth-child(4) {
-		grid-area: reset;
-		width: auto !important;
-		min-width: 0 !important;
-		margin-left: 0 !important;
-	}
-	.agy-card-email {
-		max-width: 170px;
-	}
-	.agy-toolbar {
-		flex-direction: column !important;
-		align-items: stretch !important;
-	}
+	.agy-quota-label { grid-area: label; }
+	.agy-quota-track { grid-area: bar; }
+	.agy-quota-pct { grid-area: pct; text-align: start; }
+	.agy-quota-reset { grid-area: reset; }
 	.agy-header-actions {
-		display: grid !important;
+		display: grid;
 		grid-template-columns: 1fr 1fr;
-		gap: 6px;
 		width: 100%;
 	}
 	.agy-header-actions > button:first-child {
 		grid-column: 1 / -1;
 	}
-	.agy-header-actions > button {
-		width: 100%;
-		justify-content: center;
-	}
-	.agy-card-actions {
-		display: inline-flex !important;
-		flex-wrap: nowrap !important;
-		gap: 4px !important;
-	}
-	.agy-card-actions .agy-btn {
-		min-height: 26px !important;
-		padding: 2px 6px !important;
-		font-size: 11px !important;
-	}
 }
 
 /* Ultra-compact Z Fold cover portrait (<= 380px) */
 @media (max-width: 380px) {
-	.agy-console {
-		font-size: 12px;
-		padding: 0 2px 4px 2px;
-	}
 	.agy-modal-head {
 		padding: 8px 10px !important;
 		padding-top: max(8px, env(safe-area-inset-top)) !important;
 	}
 	.agy-modal-body {
 		padding: 0 6px calc(14px + env(safe-area-inset-bottom)) 6px !important;
-	}
-	.agy-card-email {
-		max-width: 130px;
-	}
-	.agy-console-tabs > button {
-		padding: 5px 6px !important;
-		font-size: 11px !important;
-		gap: 3px !important;
-	}
-	.agy-quota-line {
-		gap: 3px 5px !important;
 	}
 }
 `;

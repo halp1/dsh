@@ -9,9 +9,9 @@ import { isFamilyCooling, isFamilyInCooldown } from '../../common/quota-bench.ts
 import { computeQuotaPacing } from '../../common/quota-pacing.ts';
 import type { AgyLocaleKey } from '../locales.ts';
 import { h, useState } from '../react.ts';
-import { brandIcon, FAMILY_BRAND, uiIcon } from '../icons.ts';
-import { S } from '../styles.ts';
+import { brandIcon, FAMILY_BRAND } from '../icons.ts';
 import { Button } from '../ui/Button.ts';
+import { notice } from '../ui/Notice.ts';
 import { Spinner } from '../ui/Spinner.ts';
 
 export interface FamilyBarActions {
@@ -33,10 +33,11 @@ export interface FamilyBarActions {
  */
 export function formatQuotaWindow(t: (key: AgyLocaleKey) => string, resetTimeStr?: string): {
 	resetText: string;
+	countdown: string;
 	/** resetTime exists but is already in the past (window has rolled over). */
 	expired: boolean;
 } {
-	if (!resetTimeStr) return { resetText: '', expired: false };
+	if (!resetTimeStr) return { resetText: '', countdown: '', expired: false };
 	try {
 		const d = new Date(resetTimeStr);
 		const diffMs = d.getTime() - Date.now();
@@ -45,7 +46,7 @@ export function formatQuotaWindow(t: (key: AgyLocaleKey) => string, resetTimeStr
 		// back at 100%, and a countdown into the past would be nonsense. Hide
 		// the time but tell the caller so it can say "已重置" instead of a
 		// mysterious blank (2026-10-16: every full 5h row lost its ↻ note).
-		if (Number.isNaN(d.getTime()) || diffMs <= 0) return { resetText: '', expired: true };
+		if (Number.isNaN(d.getTime()) || diffMs <= 0) return { resetText: '', countdown: '', expired: true };
 
 		const totalMins = Math.ceil(diffMs / 60000);
 		const days = Math.floor(totalMins / 1440);
@@ -62,50 +63,18 @@ export function formatQuotaWindow(t: (key: AgyLocaleKey) => string, resetTimeStr
 			? `${d.getMonth() + 1}/${d.getDate()} ${hh}:${mm} (${countdown})`
 			: `${hh}:${mm} (${countdown})`;
 
-		return { resetText, expired: false };
+		return { resetText, countdown, expired: false };
 	} catch {
-		return { resetText: '', expired: true };
+		return { resetText: '', countdown: '', expired: true };
 	}
 }
 
-interface QuotaColors {
-	bar: string;
-	text: string;
-	bg: string;
-	border: string;
-}
+type QuotaLevel = 'none' | 'empty' | 'low' | 'ok';
 
-function getQuotaColors(pct: number): QuotaColors {
-	if (pct < 0) {
-		return {
-			bar: 'var(--agy-quota-none-border)',
-			text: 'var(--agy-quota-none-text)',
-			bg: 'var(--agy-quota-none-bg)',
-			border: 'var(--agy-quota-none-border)',
-		};
-	}
-	if (pct <= 20) {
-		return {
-			bar: 'linear-gradient(90deg, #dc2626, #ef4444)',
-			text: 'var(--agy-quota-low-text)',
-			bg: 'var(--agy-quota-low-bg)',
-			border: 'var(--agy-quota-low-border)',
-		};
-	}
-	if (pct <= 50) {
-		return {
-			bar: 'linear-gradient(90deg, #d97706, #f59e0b)',
-			text: 'var(--agy-quota-med-text)',
-			bg: 'var(--agy-quota-med-bg)',
-			border: 'var(--agy-quota-med-border)',
-		};
-	}
-	return {
-		bar: 'linear-gradient(90deg, #059669, #10b981)',
-		text: 'var(--agy-quota-high-text)',
-		bg: 'var(--agy-quota-high-bg)',
-		border: 'var(--agy-quota-high-border)',
-	};
+function quotaLevel(pct: number): QuotaLevel {
+	if (pct < 0) return 'none';
+	if (pct <= 20) return 'empty';
+	return pct <= 50 ? 'low' : 'ok';
 }
 
 const FIVE_H_MS = 5 * 3_600_000;
@@ -129,8 +98,8 @@ function describePacing(
 		: pacing.status === 'unactivated' ? t('quota.unactivatedTitle')
 		: '';
 	const tooltipText = typeof rawFraction === 'number'
-		? `${(rawFraction * 100).toFixed(1)}%${paceLabel ? ` · ${paceLabel}` : ''}${rawReset ? ` · reset: ${rawReset}` : ''}`
-		: resetStr ? `↻ ${resetStr}` : undefined;
+		? [`${(rawFraction * 100).toFixed(1)}%`, paceLabel, resetStr].filter(Boolean).join(', ')
+		: resetStr || undefined;
 	const fullWindowStart = typeof rawFraction === 'number' && rawFraction >= 0.999 && pacing !== null && pacing.elapsedFraction < 0.04;
 	const showTimeMarker = pacing !== null && !fullWindowStart && (pacing.status === 'surplus' || pacing.status === 'on_track' || pacing.status === 'burning_fast');
 	const markerLeftPct = showTimeMarker ? Math.max(2, Math.min(98, Math.round(pacing.timeRemainingFraction * 100))) : 0;
@@ -141,8 +110,8 @@ const renderLine = (
 	t: (key: AgyLocaleKey, vars?: Record<string, string | number>) => string,
 	windowName: string,
 	percent: number,
-	c: QuotaColors,
 	resetStr: string,
+	resetAt: string,
 	windowDurationMs: number,
 	rawFraction?: number,
 	rawReset?: string,
@@ -154,73 +123,21 @@ const renderLine = (
 	// Chromium/Electron scroll flicker across multi-account lists.
 	const isShimmer = isRefreshing;
 	const { pacing, tooltipText, showTimeMarker, markerLeftPct } = describePacing(t, windowDurationMs, resetStr, rawFraction, rawReset, unactivated);
-	return h('div', { className: 'agy-quota-line', style: { display: 'flex', alignItems: 'center', fontSize: '11.5px', margin: '2px 0', minWidth: 0 } },
-		h('span', { title: windowName, style: { width: '64px', color: 'var(--agy-text-window-label)', fontSize: '11px', fontWeight: 600, flexShrink: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, windowName),
-		h('div', {
-			className: isShimmer ? 'agy-shimmer-track' : '',
-			style: { ...S.progressBarBg, position: 'relative' },
-			title: tooltipText,
-		},
-			h('div', {
-				className: 'agy-progress-fill',
-				style: {
-					width: `${percent < 0 ? 100 : percent}%`,
-					height: '100%',
-					background: c.bar,
-					borderRadius: '3px',
-				},
-			}),
+	const note = pacing?.status === 'unactivated'
+		? { text: t('quota.unactivated'), title: t('quota.unactivatedTitle') }
+		: resetStr ? { text: resetStr, title: resetAt || resetStr } : null;
+	return h('div', { className: 'agy-quota-line', 'data-level': quotaLevel(percent) },
+		h('span', { className: 'agy-quota-label' }, windowName),
+		h('div', { className: `agy-quota-track${isShimmer ? ' agy-shimmer-track' : ''}`, title: tooltipText },
+			h('div', { className: 'agy-progress-fill', style: { width: `${Math.max(0, percent)}%` } }),
 			showTimeMarker ? h('span', {
+				className: 'agy-quota-marker',
 				title: t('quota.timeMarkerTitle'),
-				style: {
-					position: 'absolute',
-					left: `${markerLeftPct}%`,
-					top: '-1px',
-					bottom: '-1px',
-					width: '1.5px',
-					background: 'var(--agy-text-primary)',
-					opacity: 0.55,
-					pointerEvents: 'none',
-				},
+				style: { left: `${markerLeftPct}%` },
 			}) : null,
 		),
-		h('span', {
-			title: tooltipText,
-			style: {
-				padding: '1px 5px',
-				borderRadius: '4px',
-				background: c.bg,
-				color: c.text,
-				border: `1px solid ${c.border}`,
-				fontWeight: 700,
-				fontSize: '11px',
-				lineHeight: 1.2,
-				cursor: tooltipText ? 'help' : 'default',
-				minWidth: '38px',
-				boxSizing: 'border-box',
-				fontVariantNumeric: 'tabular-nums',
-				textAlign: 'center',
-				flexShrink: 0,
-			},
-		}, percent < 0 ? '—' : `${percent}%`),
-		h('div', {
-			style: {
-				display: 'inline-flex',
-				alignItems: 'center',
-				justifyContent: 'flex-end',
-				width: '150px',
-				minWidth: '150px',
-				flexShrink: 0,
-				marginLeft: '6px',
-				overflow: 'hidden',
-			},
-		},
-			pacing?.status === 'unactivated'
-				? h('span', { title: t('quota.unactivatedTitle'), style: { color: 'var(--agy-text-tertiary)', fontSize: '10px', fontWeight: 500, whiteSpace: 'nowrap', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis' } }, t('quota.unactivated'))
-				: resetStr
-					? h('span', { title: resetStr, style: { color: 'var(--agy-text-secondary)', fontSize: '10.5px', fontWeight: 500, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis' } }, `↻ ${resetStr}`)
-					: null,
-		),
+		h('span', { className: 'agy-quota-pct', title: tooltipText }, percent < 0 ? '-' : `${percent}%`),
+		h('span', { className: 'agy-quota-reset', title: note?.title }, note?.text),
 	);
 };
 
@@ -236,7 +153,7 @@ function formatCooldownCountdown(
 		const hours = Math.floor(mins / 60);
 		const rem = mins % 60;
 		const left = hours > 0 ? `${hours}${t('duration.hour')}${rem}${t('duration.minute')}` : `${mins}${t('duration.minute')}`;
-		return { badge: `${t('status.cooldown')} · ${left}`, tip: `${cd.reason} · ${left}` };
+		return { badge: `${t('status.cooldown')} (${left})`, tip: `${cd.reason} (${left})` };
 	}
 	return { badge: t('status.cooldown'), tip: t('status.cooldown') };
 }
@@ -248,67 +165,25 @@ function renderFamilyHeaderActions(
 	familyActions?: FamilyBarActions,
 ): unknown {
 	if (cooling) {
-	return h('div', { style: { display: 'inline-flex', alignItems: 'center', gap: '4px', flexShrink: 0 } },
-			h('span', {
-				key: 'cd-badge',
-				title: cooldownText.tip,
-				style: {
-					...S.badgeTag!,
-					background: 'rgba(245, 158, 11, 0.15)',
-					color: '#f59e0b',
-					border: '1px solid rgba(245, 158, 11, 0.4)',
-					gap: '3px',
-					fontSize: '10px',
-					padding: '1px 5px',
-					fontWeight: 700,
-					whiteSpace: 'nowrap',
-				},
-			}, uiIcon('alert', 10, '#f59e0b'), cooldownText.badge),
+		return h('div', { className: 'agy-inline' },
+			h('span', { key: 'cd-badge', className: 'agy-meta agy-muted', 'data-tone': 'warn', title: cooldownText.tip }, cooldownText.badge),
 			familyActions?.onClearCooldown ? h(Button, {
 				key: 'clear-cd',
-				variant: 'default',
-				size: 'sm',
-				className: 'agy-btn',
-				style: {
-					color: 'var(--agy-warn-btn-text)',
-					border: '1px solid var(--agy-warn-btn-border)',
-					background: 'var(--agy-warn-btn-bg)',
-					gap: '3px',
-					fontSize: '10.5px',
-					padding: '1px 6px',
-					height: '20px',
-				},
 				disabled: familyActions.clearingCooldown,
 				onClick: familyActions.onClearCooldown,
-			}, ...(familyActions.clearingCooldown
-				? [Spinner(), t('account.clearCooldown')]
-				: [uiIcon('zap', 10, 'var(--agy-warn-btn-text)'), ` ${t('account.clearCooldown')}`])) : null,
+			}, familyActions.clearingCooldown ? Spinner() : null, t('account.clearCooldown')) : null,
 		);
 	}
 	if (familyActions?.isActive) {
-		// A family with no real pin resolves to "who WOULD be picked". Calling that
-		// "当前使用" is what made the panel contradict the running session; the
-		// predicted case says so explicitly, and offers the pin so it can be made real.
+		// A family with no real pin resolves to "who WOULD be picked", so say it is
+		// predicted and offer the pin that makes it real.
 		const predicted = familyActions.predicted === true;
-		const label = predicted ? t('account.predictedInUse') : t('status.inUse');
-		const badge = h('span', {
-			key: 'fam-active',
-			title: label,
-			style: {
-				...S.badgeTag!,
-				background: familyActions.predicted ? 'rgba(148, 163, 184, 0.14)' : 'rgba(16, 185, 129, 0.12)',
-				color: familyActions.predicted ? 'var(--agy-text-secondary)' : '#10b981',
-				border: `1px solid ${familyActions.predicted ? 'var(--agy-border-box)' : 'rgba(16, 185, 129, 0.45)'}`,
-				gap: '3px',
-				fontSize: '10px',
-				padding: '1px 5px',
-				fontWeight: 700,
-				whiteSpace: 'nowrap',
-				flexShrink: 0,
-			},
-		}, uiIcon('zap', 10, predicted ? 'var(--agy-text-secondary)' : '#10b981'), label);
+		const badge = h('span', { key: 'fam-active', className: 'agy-status' },
+			predicted ? null : h('span', { className: 'agy-pulse-dot', style: { background: 'var(--agy-status-ok)' } }),
+			predicted ? t('account.predictedInUse') : t('status.inUse'),
+		);
 		if (!predicted) return badge;
-	return h('div', { key: 'fam-predicted', style: { display: 'inline-flex', alignItems: 'center', gap: '4px', flexShrink: 0 } },
+		return h('div', { key: 'fam-predicted', className: 'agy-inline' },
 			badge,
 			familyActions.canSetActive && familyActions.onSetActive ? setActiveButton(t, familyActions) : null,
 		);
@@ -326,16 +201,9 @@ function setActiveButton(
 ): unknown {
 	return h(Button, {
 		key: 'fam-set-active',
-		variant: 'default',
-		size: 'sm',
-		className: 'agy-btn',
-		style: { gap: '3px', fontSize: '10.5px', padding: '1px 6px', height: '20px', flexShrink: 0 },
-		title: t('account.setActive'),
 		disabled: familyActions.settingActive,
 		onClick: familyActions.onSetActive,
-	}, ...(familyActions.settingActive
-		? [Spinner(), t('account.settingActive')]
-		: [uiIcon('zap', 10), ` ${t('account.setActive')}`]));
+	}, familyActions.settingActive ? Spinner() : null, familyActions.settingActive ? t('account.settingActive') : t('account.setActive'));
 }
 
 /**
@@ -369,56 +237,24 @@ export function renderFamilyQuotaBar(
 	const pctWeekly = hasWeekly ? Math.max(0, Math.min(100, Math.round(info!.weeklyFraction! * 100))) : -1;
 	const wWeekly = formatQuotaWindow(t, info?.weeklyResetTime);
 
-	const c5h = getQuotaColors(pct5h);
-	const cWeekly = getQuotaColors(pctWeekly);
-
-	const note5h = w5h.resetText ? w5h.resetText : staleResetNote(t, w5h.expired, has5h, pct5h, info?.updatedAt);
-	const noteWeekly = wWeekly.resetText ? wWeekly.resetText : staleResetNote(t, wWeekly.expired, hasWeekly, pctWeekly, info?.updatedAt);
-	const isActive = Boolean(!cooling && familyActions?.isActive);
-	const borderColor = isActive
-		? 'var(--dsw-alias-state-business-primary, #3b82f6)'
-		: cooling
-			? 'rgba(245, 158, 11, 0.45)'
-			: 'var(--agy-border-box)';
-
+	const note5h = w5h.resetText ? t('quota.resets', { time: w5h.countdown }) : staleResetNote(t, w5h.expired, has5h, pct5h, info?.updatedAt);
+	const noteWeekly = wWeekly.resetText ? t('quota.resets', { time: wWeekly.countdown }) : staleResetNote(t, wWeekly.expired, hasWeekly, pctWeekly, info?.updatedAt);
 	const unactivated5h = Boolean(familyActions?.unactivated5h);
 	const unactivatedWeekly = Boolean(familyActions?.unactivatedWeekly);
 	return h('div', {
 		// Stable hook: tests and diagnostics need to count rendered buckets without
 		// matching localized label text.
 		'data-family': familyKey,
-		style: {
-			margin: '3px 0',
-			padding: '5px 7px',
-			background: 'var(--agy-bg-subbox)',
-			borderRadius: '6px',
-			border: `1px solid ${borderColor}`,
-		},
+		className: 'agy-quota',
 	},
-		h('div', {
-			style: {
-				display: 'flex',
-				alignItems: 'center',
-				justifyContent: 'space-between',
-				flexWrap: 'wrap',
-				gap: '6px',
-				minWidth: 0,
-				fontWeight: 700,
-				fontSize: '12px',
-				marginBottom: '3px',
-				color: 'var(--agy-text-primary)',
-			},
-		},
-			h('div', { style: { display: 'flex', alignItems: 'center', gap: '5px', minWidth: 0 } },
-				brandIcon(FAMILY_BRAND[familyKey], 13),
-				h('span', null, label),
-			),
+		h('div', { className: 'agy-quota-head' },
+			h('span', { className: 'agy-quota-name' }, brandIcon(FAMILY_BRAND[familyKey], 14), label),
 			renderFamilyHeaderActions(t, cooling, cooldownText, familyActions),
 		),
 		// Hide the 5-hour row when a family is weekly-only (e.g. Free-tier Gemini or
 		// dedicated Argon weekly bucket) so the card reflects the real quota structure.
-		(has5h || (!hasWeekly && familyKey !== 'argon')) ? renderLine(t, t('quota.fiveHour'), pct5h, c5h, note5h, FIVE_H_MS, info?.remainingFraction, info?.resetTime, isRefreshing, unactivated5h) : null,
-		renderLine(t, t('quota.weekly'), pctWeekly, cWeekly, noteWeekly, SEVEN_D_MS, info?.weeklyFraction, info?.weeklyResetTime, isRefreshing, unactivatedWeekly),
+		(has5h || (!hasWeekly && familyKey !== 'argon')) ? renderLine(t, t('quota.fiveHour'), pct5h, note5h, w5h.resetText, FIVE_H_MS, info?.remainingFraction, info?.resetTime, isRefreshing, unactivated5h) : null,
+		renderLine(t, t('quota.weekly'), pctWeekly, noteWeekly, wWeekly.resetText, SEVEN_D_MS, info?.weeklyFraction, info?.weeklyResetTime, isRefreshing, unactivatedWeekly),
 		renderModelPauses(t, acc, familyKey, now),
 	);
 }
@@ -438,10 +274,9 @@ function renderModelPauses(
 		.sort(([a], [b]) => a.localeCompare(b));
 	if (paused.length === 0) return null;
 	const label = paused
-		.map(([model, cd]) => `${model} → ${new Date(cd.cooldownUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`)
-		.join(' · ');
-	return h('div', { style: { marginTop: '2px', fontSize: '10px', fontWeight: 600, color: '#f59e0b', wordBreak: 'break-word' } },
-		`${t('quota.modelPaused')}: ${label}`);
+		.map(([model, cd]) => `${model} (${new Date(cd.cooldownUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})`)
+		.join(', ');
+	return h('div', { className: 'agy-meta agy-muted', 'data-tone': 'warn' }, `${t('quota.modelPaused')}: ${label}`);
 }
 
 /**
@@ -489,9 +324,8 @@ function formatSnapshotStamp(ms: number): string {
 function CopyVerifyLinkButton(props: {
 	t: (key: AgyLocaleKey, vars?: Record<string, string | number>) => string;
 	url: string;
-	toneText: string;
 }): unknown {
-	const { t, url, toneText } = props;
+	const { t, url } = props;
 	const [copied, setCopied] = useState(false);
 	const copy = () => {
 		const clip = (globalThis as { navigator?: { clipboard?: { writeText(text: string): Promise<void> } } }).navigator?.clipboard;
@@ -501,22 +335,7 @@ function CopyVerifyLinkButton(props: {
 			setTimeout(() => setCopied(false), 1800);
 		}).catch(() => undefined);
 	};
-	return h('button', {
-		type: 'button',
-		onClick: copy,
-		title: t('quota.copyVerifyLink'),
-		style: {
-			background: 'transparent',
-			border: `1px solid ${toneText}`,
-			borderRadius: '4px',
-			color: toneText,
-			cursor: 'pointer',
-			fontSize: '10px',
-			fontWeight: 600,
-			lineHeight: 1.2,
-			padding: '1px 5px',
-		},
-	}, copied ? t('quota.verifyLinkCopied') : t('quota.copyVerifyLink'));
+	return h(Button, { onClick: copy }, copied ? t('quota.verifyLinkCopied') : t('quota.copyVerifyLink'));
 }
 
 export function renderQuotaUnavailableNote(
@@ -544,43 +363,16 @@ export function renderQuotaUnavailableNote(
 		: `quota.unavailable.${state.reason}`;
 	const reason = t(reasonKey as AgyLocaleKey);
 	const isCritical = state.reason === 'validation_required' || state.reason === 'tos_violation';
-	const toneText = isCritical ? 'var(--agy-quota-low-text)' : 'var(--agy-quota-med-text)';
-	const toneBg = isCritical ? 'var(--agy-quota-low-bg)' : 'var(--agy-quota-med-bg)';
-	const toneBorder = isCritical ? 'var(--agy-quota-low-border)' : 'var(--agy-quota-med-border)';
 	const rawActionUrl = typeof state.actionUrl === 'string' && state.actionUrl.startsWith('https://') ? state.actionUrl : undefined;
 	const actionUrl = rawActionUrl ? bindVerificationAccountHint(rawActionUrl, acc.email) : undefined;
-	return h('div', {
-		key: 'agy-quota-unavailable',
-		style: {
-			display: 'flex',
-			alignItems: 'center',
-			flexWrap: 'wrap',
-			gap: '5px',
-			margin: '2px 0 5px 0',
-			padding: '3px 7px',
-			borderRadius: '6px',
-			fontSize: '11px',
-			fontWeight: 600,
-			color: toneText,
-			background: toneBg,
-			border: `1px solid ${toneBorder}`,
-		},
-	},
-		uiIcon('alert', 10, toneText),
-		h('span', null, `${t('quota.unavailableTitle')} · ${reason}`),
+	return notice(isCritical ? 'error' : 'warn', [
+		h('span', { key: 'reason' }, `${t('quota.unavailableTitle')}: ${reason}`),
 		actionUrl
-			? h('a', {
-				href: actionUrl,
-				target: '_blank',
-				rel: 'noopener noreferrer',
-				style: { color: toneText, textDecoration: 'underline', fontWeight: 700 },
-			}, t('quota.verifyNow'))
+			? h('a', { key: 'verify', href: actionUrl, target: '_blank', rel: 'noopener noreferrer' }, t('quota.verifyNow'))
 			: null,
-		actionUrl
-			? h(CopyVerifyLinkButton, { t, url: actionUrl, toneText })
-			: null,
+		actionUrl ? h(CopyVerifyLinkButton, { key: 'copy', t, url: actionUrl }) : null,
 		oldest > 0
-			? h('span', { style: { fontWeight: 500, opacity: 0.85 } }, t('quota.unavailableSince', { time: formatSnapshotStamp(oldest) }))
+			? h('span', { key: 'since', className: 'agy-muted' }, t('quota.unavailableSince', { time: formatSnapshotStamp(oldest) }))
 			: null,
-	);
+	], { key: 'agy-quota-unavailable' });
 }

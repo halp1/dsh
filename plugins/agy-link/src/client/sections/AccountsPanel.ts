@@ -15,7 +15,6 @@ import { resolveFamilyActiveIds, resolveFamilyPinnedIds } from './active-account
 import { accountDisplayAlias as aliasOf, type AliasTranslator } from './account-alias.ts';
 import { resolveAccountPlanTier } from '../../common/plan-tier.ts';
 import {
-	QUOTA_FAMILIES,
 	accountAuthState,
 	isAccountFullyCooling,
 	isFamilyCooling,
@@ -23,11 +22,11 @@ import {
 	type QuotaFamily,
 } from '../../common/quota-bench.ts';
 import type { WarmupStatusSnapshot } from '../../common/warmup-types.ts';
+import type { AgyLocaleKey } from '../locales.ts';
 import type { CatalogModelView } from '../status.ts';
 import { h } from '../react.ts';
-import { S } from '../styles.ts';
 import { uiIcon } from '../icons.ts';
-import { Button } from '../ui/Button.ts';
+import { DisclosureButton } from '../ui/Disclosure.ts';
 import type { Translator } from '../hooks/useTranslation.ts';
 import { renderFamilyQuotaBar, renderQuotaUnavailableNote } from './QuotaPanel.ts';
 import {
@@ -153,7 +152,6 @@ function renderOAuthAccountCard(params: {
 		editingAliasId, setEditingAliasId, expandedModels, toggleExpand, handlers,
 	} = props;
 	const accountActionBusy = (target: ManagedAccount, action: string): boolean => loadingAction === `${action}:${target.id}`;
-	const isPrimary = acc.id === pool?.primaryAccountId;
 	const authState = accountAuthState(acc);
 	const isAuthRequired = authState !== 'healthy';
 	const isFullyCooling = isAccountFullyCooling(acc, now, lowQuotaCooldown);
@@ -162,57 +160,38 @@ function renderOAuthAccountCard(params: {
 	const hasClaude = accountHasFamilyAccess(acc, 'anthropic', accountModels?.[acc.id], now);
 	const hasOpenAi = accountHasFamilyAccess(acc, 'openai', accountModels?.[acc.id], now);
 	const hasArgon = accountHasArgon(acc, undefined, accountModels?.[acc.id] !== undefined ? { source: 'discovered', models: accountModels[acc.id] } : undefined);
-	const frameFamilies = QUOTA_FAMILIES.filter((fam) =>
-		(fam !== 'argon' || (!argonSharesGoogleGroup(acc) && acc.quotas.argon !== undefined)) &&
-		(fam !== 'anthropic' || hasClaude) &&
-		(fam !== 'openai' || hasOpenAi) &&
-		acc.enabled && !isAuthRequired && !isFamilyCooling(acc, fam, now, lowQuotaCooldown) && activeIds[fam] === acc.id,
-	);
-	const hasPinnedFamily = !inactiveInStrategy && frameFamilies.some((fam) => pinnedIds[fam] === acc.id);
-	const dotColor = accountDotColor(acc.enabled, authState, isAuthRequired, isFullyCooling);
+	const dot = accountDot(acc.enabled, authState, isAuthRequired, isFullyCooling);
 	const isEditingProxy = editingProxyId === acc.id;
 	const isEditingAlias = editingAliasId === acc.id;
 	const isExpanded = expandedModels[acc.id] ?? false;
 
-	const cardStyle = {
-		...S.card!,
-		cursor: 'default',
-		padding: '10px 14px',
-		marginBottom: '8px',
-		...(hasPinnedFamily ? {
-			border: '1px solid var(--dsw-alias-state-business-primary, #3b82f6)',
-			boxShadow: 'var(--agy-shadow-card-primary)',
-		} : {}),
-		...((!acc.enabled || inactiveInStrategy) ? { opacity: 0.72 } : {}),
-	};
 	const displayAlias = accountDisplayAlias(acc, accIndex, t);
 	const childModels = buildAccountModelRows(acc, accountModels?.[acc.id]);
 	const canExpand = hasClaude || hasOpenAi || childModels.length > 0;
 	const renderQuotaBar = (label: string, familyKey: QuotaFamily): unknown =>
 		renderFamilyBar({ t, label, familyKey, acc, isSyncing, now, authRequired: isAuthRequired, activeIds, pinnedIds, loadingAction, unactivated, handlers, lowQuotaCooldown });
 
-	return h('div', { key: acc.id, className: 'agy-card-hover', style: cardStyle },
+	return h('div', { key: acc.id, className: 'agy-card agy-account agy-card-hover', 'data-off': !acc.enabled || inactiveInStrategy },
 		renderCardHeader(t, acc, {
-			isPrimary, isAuthRequired, authState, dotColor, isEditingProxy, isSyncing, isWarming, isWarmupQueued, isEditingAlias,
+			isAuthRequired, authState, dot, isEditingProxy, isSyncing, isWarming, isWarmupQueued, isEditingAlias,
 			inactiveInStrategy, displayAlias, accountModelIds: accountModels?.[acc.id]?.map((m) => m.id),
 			accIndex, unifiedIndex, unifiedTotal, accounts, pool, loadingAction, accountActionBusy, handlers, setEditingProxyId, setEditingAliasId,
 		}),
-		h('div', { key: 'agy-body', style: S.quotaBox },
+		h('div', { key: 'agy-body', className: 'agy-card-body' },
 			renderQuotaUnavailableNote(t, acc),
 			renderCardWarmupNote(t, accWarmup),
 			renderBankedResetsBar(t, acc, loadingAction, handlers),
 			renderQuotaBar('Gemini', 'google'),
 			(!argonSharesGoogleGroup(acc) && hasArgon) ? renderQuotaBar('Argon', 'argon') : null,
-			canExpand ? h(Button, {
-				variant: 'dashed',
-				style: { color: isExpanded ? 'var(--dsw-alias-state-business-primary, #3b82f6)' : 'var(--agy-text-secondary)', padding: '3px 8px', fontSize: '11px', margin: '4px 0 2px 0', gap: '4px' },
-				onClick: () => toggleExpand(acc.id),
-			},
-				uiIcon(isExpanded ? 'chevronUp' : 'chevronDown', 10),
-				h('span', null, t((hasClaude || hasOpenAi) ? (isExpanded ? 'account.collapseOthers' : 'account.expandOthers') : (isExpanded ? 'account.collapseModels' : 'account.expandModels'))),
-				...renderCollapsedHints({ t, acc, hasClaude, hasOpenAi, isExpanded, now, lowQuotaCooldown: props.lowQuotaCooldown !== false }),
-			) : null,
-			canExpand && isExpanded ? h('div', { key: 'expanded-details' },
+			canExpand ? h(DisclosureButton, {
+				open: isExpanded,
+				label: [
+					t((hasClaude || hasOpenAi) ? (isExpanded ? 'account.collapseOthers' : 'account.expandOthers') : (isExpanded ? 'account.collapseModels' : 'account.expandModels')),
+					...renderCollapsedHints({ t, acc, hasClaude, hasOpenAi, isExpanded, now, lowQuotaCooldown: props.lowQuotaCooldown !== false }),
+				],
+				onToggle: () => toggleExpand(acc.id),
+			}) : null,
+			canExpand && isExpanded ? h('div', { key: 'expanded-details', className: 'agy-card-body', style: { marginTop: 0 } },
 				hasClaude ? renderQuotaBar('Claude', 'anthropic') : null,
 				hasOpenAi ? renderQuotaBar('GPT-OSS', 'openai') : null,
 				childModels.length > 0 ? renderChildModels(t, childModels) : null,
@@ -300,12 +279,12 @@ export function AccountsPanel(props: AccountsPanelProps): unknown {
 	}));
 }
 
-/** Theme-tokenized status dot color for an account card. */
-function accountDotColor(enabled: boolean, authState: AccountAuthState, isAuthRequired: boolean, isFullyCooling: boolean): string {
-	if (!enabled) return 'var(--agy-status-muted, #64748b)';
-	if (authState === 'review' || isFullyCooling) return 'var(--agy-status-warn, #f59e0b)';
-	if (isAuthRequired) return 'var(--agy-status-err, #ef4444)';
-	return 'var(--agy-status-ok, #10b981)';
+function accountDot(enabled: boolean, authState: AccountAuthState, isAuthRequired: boolean, isFullyCooling: boolean): { color: string; label: AgyLocaleKey } {
+	if (!enabled) return { color: 'var(--agy-status-muted)', label: 'status.disabled' };
+	if (authState === 'review') return { color: 'var(--agy-status-warn)', label: 'status.authReview' };
+	if (isFullyCooling) return { color: 'var(--agy-status-warn)', label: 'status.cooldown' };
+	if (isAuthRequired) return { color: 'var(--agy-status-err)', label: 'status.authRequired' };
+	return { color: 'var(--agy-status-ok)', label: 'status.ready' };
 }
 
 /** Card label: a generated default alias is re-rendered in the active locale. */
@@ -314,10 +293,9 @@ function accountDisplayAlias(acc: ManagedAccount, accIndex: number, t: Translato
 }
 
 interface CardHeaderCtx {
-	isPrimary: boolean;
 	isAuthRequired: boolean;
 	authState: AccountAuthState;
-	dotColor: string;
+	dot: { color: string; label: AgyLocaleKey };
 	isEditingProxy: boolean;
 	isEditingAlias: boolean;
 	isSyncing: boolean;
@@ -340,31 +318,7 @@ interface CardHeaderCtx {
 
 function renderPlanTierBadge(t: Translator, tier: AccountPlanTier | undefined): unknown {
 	if (!tier || tier === 'unknown') return null;
-	const palette: Record<Exclude<AccountPlanTier, 'unknown'>, { bg: string; text: string; border: string }> = {
-		ultra: { bg: 'rgba(139, 92, 246, 0.14)', text: '#8b5cf6', border: 'rgba(139, 92, 246, 0.4)' },
-		pro: { bg: 'rgba(59, 130, 246, 0.14)', text: '#3b82f6', border: 'rgba(59, 130, 246, 0.4)' },
-		'pro-trial': { bg: 'rgba(245, 158, 11, 0.14)', text: '#d97706', border: 'rgba(245, 158, 11, 0.4)' },
-		plus: { bg: 'rgba(6, 182, 212, 0.14)', text: '#0891b2', border: 'rgba(6, 182, 212, 0.4)' },
-		free: { bg: 'var(--agy-bg-subbox)', text: 'var(--agy-text-secondary)', border: 'var(--agy-border-subbox)' },
-		enterprise: { bg: 'rgba(16, 185, 129, 0.14)', text: '#10b981', border: 'rgba(16, 185, 129, 0.4)' },
-	};
-	const c = palette[tier];
-	const label = t(`plan.${tier}` as never);
-	return h('span', {
-		className: `agy-plan-badge agy-plan-${tier}`,
-		title: label,
-		style: {
-			...S.badgeTag!,
-			background: c.bg,
-			color: c.text,
-			border: `1px solid ${c.border}`,
-			fontSize: '10px',
-			fontWeight: 700,
-			padding: '1px 6px',
-			letterSpacing: '0.02em',
-			whiteSpace: 'nowrap',
-		},
-	}, label);
+	return h('span', { key: 'plan', className: `agy-plan-badge agy-plan-${tier}` }, t(`plan.${tier}` as never));
 }
 
 function renderStatusBadges(t: Translator, acc: ManagedAccount, ctx: CardHeaderCtx): unknown[] {
@@ -380,144 +334,51 @@ function renderStatusBadges(t: Translator, acc: ManagedAccount, ctx: CardHeaderC
 			: authState === 'review'
 				? t('status.authReview')
 				: t('status.authRequired');
-	const authColor = authState === 'review'
-		? { color: 'var(--agy-auth-review-text, #b45309)', borderColor: 'var(--agy-auth-review-border, #fcd34d)', bg: 'var(--agy-auth-review-bg, rgba(245, 158, 11, 0.14))' }
-		: { color: 'var(--agy-status-err, #ef4444)', borderColor: 'var(--agy-auth-err-border, #fca5a5)', bg: 'var(--agy-badge-email-bg)' };
 	const authTitle = authState === 'review'
-		? `${acc.authError || authLabel} · ${t('status.authReviewHint')}`
+		? `${acc.authError || authLabel}. ${t('status.authReviewHint')}`
 		: (acc.authError || authLabel);
 	const actionUrl = isAuthRequired ? resolveAccountVerificationUrl(acc) : undefined;
 	return [
+		acc.email ? h('span', { key: 'email', className: 'agy-card-email', title: acc.email }, acc.email) : null,
 		renderPlanTierBadge(t, planTier),
-		acc.email ? h('span', {
-			className: 'agy-card-email',
-			style: {
-				...S.badgeTag!,
-				background: 'var(--agy-badge-email-bg)',
-				color: 'var(--agy-badge-email-text)',
-				border: '1px solid var(--agy-badge-email-border)',
-				gap: '4px',
-				fontSize: '11px',
-				padding: '1px 6px',
-				whiteSpace: 'nowrap',
-			},
-			title: acc.email,
-		}, uiIcon('mail', 10, 'var(--agy-badge-email-text)'), acc.email) : null,
-		(acc.aiCreditsBalance !== undefined || acc.useG1Credits === true) ? h('span', {
-			style: {
-				...S.badgeTag!,
-				background: 'rgba(139, 92, 246, 0.12)',
-				color: '#8b5cf6',
-				border: '1px solid rgba(139, 92, 246, 0.35)',
-				fontSize: '10px',
-				padding: '1px 5px',
-				whiteSpace: 'nowrap',
-			},
-			title: t('account.creditsOverride'),
-		}, acc.aiCreditsBalance !== undefined
-			? t('account.creditsBadgeBalance', { count: acc.aiCreditsBalance })
-			: t('account.creditsBadgeOn')) : null,
+		(acc.aiCreditsBalance !== undefined || acc.useG1Credits === true) ? h('span', { key: 'credits', title: t('account.creditsOverride') },
+			acc.aiCreditsBalance !== undefined
+				? t('account.creditsBadgeBalance', { count: acc.aiCreditsBalance })
+				: t('account.creditsBadgeOn')) : null,
 		(typeof acc.creditsCooldown?.cooldownUntil === 'number' && acc.creditsCooldown.cooldownUntil > Date.now()) ? h('span', {
-			style: {
-				...S.badgeTag!,
-				background: 'var(--agy-warn-bg)',
-				color: 'var(--agy-warn-text)',
-				border: '1px solid var(--agy-warn-border)',
-				fontSize: '10px',
-				padding: '1px 5px',
-				whiteSpace: 'nowrap',
-			},
+			key: 'credits-cooling',
+			className: 'agy-meta',
+			'data-tone': 'warn',
 			title: acc.creditsCooldown.reason || t('account.creditsCooling'),
-		}, `${t('account.creditsCooling')} ${Math.max(1, Math.ceil((acc.creditsCooldown.cooldownUntil - Date.now()) / 60_000))}m`) : null,
-		// Only render the dedicated-proxy pill when this account overrides the global proxy.
-		acc.proxyUrl ? h('span', {
-			style: {
-				...S.badgeTag!,
-				background: 'var(--agy-badge-proxy-bg)',
-				color: 'var(--agy-badge-proxy-text)',
-				border: '1px solid var(--agy-badge-proxy-border)',
-				gap: '4px',
-				fontSize: '10px',
-				padding: '1px 5px',
-			},
-			title: acc.proxyUrl,
-		}, uiIcon('globe', 10, 'var(--agy-badge-proxy-text)'), t('status.proxy')) : null,
+		}, `${t('account.creditsCooling')} (${Math.max(1, Math.ceil((acc.creditsCooldown.cooldownUntil - Date.now()) / 60_000))}m)`) : null,
+		// Shown only when this account overrides the global proxy.
+		acc.proxyUrl ? h('span', { key: 'proxy', title: acc.proxyUrl }, t('status.proxy')) : null,
 		isAuthRequired ? h(actionUrl ? 'a' : 'span', {
+			key: 'auth',
+			className: 'agy-meta',
+			'data-tone': authState === 'review' ? 'warn' : 'error',
 			...(actionUrl ? { href: actionUrl, target: '_blank', rel: 'noopener noreferrer' } : {}),
 			title: authTitle,
-			style: {
-				...S.badgeTag!,
-				background: authColor.bg,
-				color: authColor.color,
-				border: `1px solid ${authColor.borderColor}`,
-				gap: '3px',
-				fontSize: '10px',
-				padding: '1px 5px',
-				fontWeight: 700,
-				whiteSpace: 'nowrap',
-				flexShrink: 0,
-				textDecoration: actionUrl ? 'underline' : 'none',
-			},
-		}, uiIcon('alert', 10, authColor.color), authLabel) : null,
-		!acc.enabled ? h('span', {
-			style: {
-				...S.badgeTag!,
-				background: 'var(--agy-bg-subbox)',
-				color: 'var(--agy-text-secondary)',
-				border: '1px solid var(--agy-border-subbox)',
-				gap: '3px',
-				fontSize: '10px',
-				padding: '1px 5px',
-				fontWeight: 700,
-			},
-			title: t('status.disabled'),
-		}, uiIcon('power', 10, 'var(--agy-status-muted, #64748b)'), t('status.disabled')) : null,
-		ctx.inactiveInStrategy ? h('span', {
-			style: { ...S.badgeTag!, fontSize: '10px', padding: '1px 5px' },
-		}, t('credential.inactiveInStrategy')) : null,
+		}, uiIcon('alert', 14), authLabel) : null,
+		!acc.enabled ? h('span', { key: 'disabled' }, t('status.disabled')) : null,
+		ctx.inactiveInStrategy ? h('span', { key: 'inactive' }, t('credential.inactiveInStrategy')) : null,
 		renderDuplicateBadge(t, acc, ctx.accounts),
 	];
 }
 
 function renderHeaderBadges(t: Translator, acc: ManagedAccount, ctx: CardHeaderCtx): unknown {
-	const { isPrimary, dotColor, displayAlias, unifiedIndex, isEditingAlias, setEditingAliasId } = ctx;
+	const { dot, displayAlias, unifiedIndex, unifiedTotal, isEditingAlias, setEditingAliasId } = ctx;
 	const priorityNum = unifiedIndex + 1;
-	return h('div', { className: 'agy-card-title-cluster', style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', minWidth: 0 } },
-		h('span', {
-			style: {
-				...S.badgeTag!,
-				fontWeight: 700,
-				fontSize: '10.5px',
-				padding: '1px 5px',
-				background: isPrimary ? 'var(--agy-badge-primary-bg)' : 'var(--agy-badge-tag-bg)',
-				color: isPrimary ? 'var(--agy-badge-primary-text)' : 'var(--agy-badge-tag-text)',
-				border: `1px solid ${isPrimary ? 'var(--agy-badge-primary-border)' : 'var(--agy-badge-tag-border)'}`,
-			},
+	return h('div', { className: 'agy-card-title-cluster' },
+		unifiedTotal > 1 ? h('span', {
+			className: 'agy-card-rank',
 			title: t('account.priorityTitle', { num: priorityNum }),
-		}, `#${priorityNum}`),
-		h('span', {
-			className: 'agy-pulse-dot',
-			style: { color: dotColor, background: dotColor, boxShadow: '0 0 0 2px color-mix(in srgb, currentColor 22%, transparent)', marginLeft: '1px' },
-		}),
+		}, priorityNum) : null,
+		h('span', { className: 'agy-pulse-dot', role: 'img', 'aria-label': t(dot.label), title: t(dot.label), style: { background: dot.color } }),
 		h('span', {
 			className: 'agy-card-alias',
-			style: {
-				fontWeight: 700,
-				fontSize: '13px',
-				color: 'var(--agy-text-primary)',
-				whiteSpace: 'nowrap',
-				overflow: 'hidden',
-				textOverflow: 'ellipsis',
-				maxWidth: '100%',
-				cursor: 'text',
-				borderRadius: '4px',
-				padding: '0 3px',
-				margin: '0 -3px',
-				borderBottom: isEditingAlias ? '1px dashed var(--agy-text-secondary)' : '1px dashed transparent',
-			},
-			title: `${t('account.renameTitle')} · ${displayAlias}`,
-			// Inline rename: clicking the name itself opens the editor. No separate
-			// button — the label IS the affordance.
+			title: t('account.renameTitle'),
+			// Inline rename: the label is the affordance, with no separate button.
 			onClick: () => setEditingAliasId(isEditingAlias ? null : acc.id),
 			onKeyDown: (e: { key?: string; preventDefault?: () => void }) => {
 				if (e.key === 'Enter' || e.key === ' ') {
@@ -534,43 +395,15 @@ function renderHeaderBadges(t: Translator, acc: ManagedAccount, ctx: CardHeaderC
 function renderMetaRow(t: Translator, acc: ManagedAccount, ctx: CardHeaderCtx): unknown {
 	const badges = renderStatusBadges(t, acc, ctx).filter(Boolean);
 	if (badges.length === 0) return null;
-	return h('div', {
-		className: 'agy-card-meta',
-		style: {
-			display: 'flex',
-			alignItems: 'center',
-			gap: '5px',
-			flexWrap: 'wrap',
-			minWidth: 0,
-			paddingLeft: '1px',
-		},
-	}, ...badges);
+	return h('div', { className: 'agy-card-meta' }, ...badges);
 }
 
 function renderCardHeader(t: Translator, acc: ManagedAccount, ctx: CardHeaderCtx): unknown {
 	const {
 		isEditingProxy, isEditingAlias, isAuthRequired, isSyncing, isWarming, isWarmupQueued, displayAlias, accIndex, unifiedIndex, unifiedTotal, accounts, pool, loadingAction, accountActionBusy, handlers, setEditingProxyId, setEditingAliasId,
 	} = ctx;
-	return h('div', {
-		className: 'agy-card-header',
-		style: {
-			display: 'flex',
-			flexDirection: 'column',
-			gap: '5px',
-			userSelect: 'none',
-			marginBottom: '8px',
-		},
-	},
-		h('div', {
-			className: 'agy-card-head',
-			style: {
-				display: 'flex',
-				alignItems: 'center',
-				justifyContent: 'space-between',
-				gap: '8px',
-				flexWrap: 'wrap',
-			},
-		},
+	return h('div', { className: 'agy-card-header' },
+		h('div', { className: 'agy-card-head' },
 			renderHeaderBadges(t, acc, ctx),
 			renderActionButtons(t, acc, {
 				accIndex, unifiedIndex, unifiedTotal, accounts, isEditingProxy, isEditingAlias, isAuthRequired, isSyncing, isWarming, isWarmupQueued, displayAlias,

@@ -5,9 +5,10 @@ import type { EcosystemSnapshot } from '../../common/ecosystem-types.ts';
 import { getJson, postJson } from '../api.ts';
 import type { Translator } from '../hooks/useTranslation.ts';
 import { h, useEffect, useState } from '../react.ts';
-import { S } from '../styles.ts';
 import { uiIcon } from '../icons.ts';
 import { Button } from '../ui/Button.ts';
+import { rowCaption } from '../ui/Row.ts';
+import { Switch } from '../ui/Switch.ts';
 import type { ToastType } from '../ui/Toast.ts';
 
 export interface EcosystemPanelProps {
@@ -19,19 +20,15 @@ export interface EcosystemPanelProps {
 	defaultExpanded?: boolean;
 }
 
-function summaryBadge(key: string, text: string): unknown {
-	return h('span', { key, style: S.badgeTag }, text);
+function groupHeading(text: string): unknown {
+	return h('div', { className: 'agy-muted' }, text);
 }
 
-/** One row shape for every ecosystem group, so lists read as one surface. */
-const listRowStyle = {
-	display: 'flex', alignItems: 'baseline', gap: '8px', minWidth: 0,
-	padding: '4px 8px', borderRadius: '6px',
-	background: 'var(--agy-bg-subbox)', border: '1px solid var(--agy-border-subbox)',
-};
-
-function groupHeading(text: string): unknown {
-	return h('div', { style: { fontWeight: 600, fontSize: '11.5px', color: 'var(--agy-text-secondary)' } }, text);
+function entryLabel(name: string, source: string, description?: string): unknown {
+	return h('div', null,
+		h('div', { className: 'agy-truncate', title: `${name} (${source})` }, name),
+		description ? h('div', { className: 'agy-muted agy-truncate', title: description }, description) : null,
+	);
 }
 
 function renderPluginsGroup(
@@ -41,30 +38,17 @@ function renderPluginsGroup(
 	onToggle: (id: string, enabled: boolean) => void,
 ): unknown {
 	if (snap.plugins.length === 0) return null;
-	return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '4px' } },
+	return h('div', { className: 'agy-list' },
 		groupHeading(t('eco.plugins', { count: snap.plugins.length })),
-		...snap.plugins.map((p) =>
-			h('div', {
-				key: 'pl-' + p.id,
-				style: { ...listRowStyle, alignItems: 'center', justifyContent: 'space-between' },
-			},
-				h('div', { style: { minWidth: 0, flex: '1 1 0' } },
-					h('div', { style: { fontSize: '12px', fontWeight: 600, color: 'var(--agy-text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, title: `${p.name} (${p.source})` },
-						`${p.name} (${p.source})`,
-					),
-					p.description
-						? h('div', { style: { ...S.muted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, p.description)
-						: null,
-				),
-				h(Button, {
-					variant: p.enabled ? 'primary' : 'default',
-					size: 'sm',
-					className: 'agy-btn',
-					disabled: busyId === p.id,
-					onClick: () => onToggle(p.id, !p.enabled),
-				}, p.enabled ? t('config.on') : t('config.off')),
-			),
-		),
+		...snap.plugins.map((p) => h('div', { key: 'pl-' + p.id, className: 'agy-list-row' },
+			entryLabel(p.name, p.source, p.description),
+			h(Switch, {
+				checked: p.enabled,
+				label: p.name,
+				disabled: busyId === p.id,
+				onChange: (next: boolean) => onToggle(p.id, next),
+			}),
+		)),
 	);
 }
 
@@ -76,22 +60,15 @@ function renderAgentsGroup(
 	setCfg: (key: string, value: unknown) => Promise<void>,
 ): unknown {
 	if (snap.agents.length === 0) return null;
-	return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '4px' } },
+	return h('div', { className: 'agy-list' },
 		groupHeading(t('eco.agents', { count: snap.agents.length })),
 		...snap.agents.map((a) => {
 			const active = currentAgent.trim() === a.name;
-			return h('div', {
-				key: 'ag-' + a.name + ':' + a.source,
-				style: { ...listRowStyle, alignItems: 'center', justifyContent: 'space-between' },
-			},
-				h('div', { style: { minWidth: 0, flex: '1 1 0' } },
-					h('div', { style: { fontSize: '12px', fontWeight: 600, color: 'var(--agy-text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, title: `${a.name} (${a.source})` }, `${a.name} (${a.source})`),
-					a.description ? h('div', { style: S.mutedLine, title: a.description }, a.description) : null,
-				),
+			return h('div', { key: 'ag-' + a.name + ':' + a.source, className: 'agy-list-row' },
+				entryLabel(a.name, a.source, a.description),
 				h(Button, {
-					variant: active ? 'primary' : 'default',
-					size: 'sm',
-					className: 'agy-btn',
+					variant: 'chip',
+					pressed: active,
 					disabled: loadingAction === 'config:agent',
 					onClick: () => void setCfg('agent', active ? '' : a.name),
 				}, active ? t('eco.activeAgent') : t('eco.useAgent')),
@@ -106,9 +83,9 @@ function renderCompactSummaryList(
 ): unknown {
 	const items: unknown[] = [];
 	const row = (key: string, label: string, names: readonly string[]): unknown =>
-		h('div', { key, style: listRowStyle },
-			h('span', { style: { fontSize: '11.5px', fontWeight: 600, color: 'var(--agy-text-primary)', flexShrink: 0 } }, label),
-			h('span', { style: { ...S.muted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, names.join(', ')),
+		h('div', { key, className: 'agy-list-row' },
+			h('span', null, label),
+			h('span', { className: 'agy-muted agy-truncate', title: names.join(', ') }, names.join(', ')),
 		);
 	if (snap.mcpServers.length > 0) {
 		items.push(row('mcp', t('eco.mcp', { count: snap.mcpServers.length }), snap.mcpServers.map((m) => m.name)));
@@ -120,9 +97,9 @@ function renderCompactSummaryList(
 		items.push(row('rules', t('eco.rules', { count: snap.rules.length }), snap.rules.map((r) => r.name)));
 	}
 	if (items.length === 0 && snap.plugins.length === 0 && snap.agents.length === 0) {
-		items.push(h('div', { key: 'empty', style: S.muted }, t('eco.empty')));
+		items.push(h('div', { key: 'empty', className: 'agy-muted' }, t('eco.empty')));
 	}
-	return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '3px' } }, ...items);
+	return h('div', { className: 'agy-list' }, ...items);
 }
 
 export function EcosystemPanel(props: EcosystemPanelProps): unknown {
@@ -178,50 +155,32 @@ export function EcosystemPanel(props: EcosystemPanelProps): unknown {
 		}
 	};
 
-	const badges = snap ? [
-		summaryBadge('pl', t('eco.plugins', { count: snap.plugins.length })),
-		summaryBadge('mcp', t('eco.mcp', { count: snap.mcpServers.length })),
-		summaryBadge('ag', t('eco.agents', { count: snap.agents.length })),
-		summaryBadge('sk', t('eco.skills', { count: snap.skills.length })),
-		summaryBadge('rl', t('eco.rules', { count: snap.rules.length })),
-	] : [];
+	const summary = snap ? [
+		t('eco.plugins', { count: snap.plugins.length }),
+		t('eco.mcp', { count: snap.mcpServers.length }),
+		t('eco.agents', { count: snap.agents.length }),
+		t('eco.skills', { count: snap.skills.length }),
+		t('eco.rules', { count: snap.rules.length }),
+	].join(', ') : t('eco.desc');
 
-	return h('div', { style: { borderTop: '1px solid var(--agy-border-divider)', paddingTop: '8px', display: 'flex', flexDirection: 'column', gap: '8px' } },
-		h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap', minWidth: 0 } },
-			h('div', { style: { display: 'flex', flexDirection: 'column', minWidth: 0, flex: '1 1 180px' } },
-				h('span', { style: { color: 'var(--agy-text-primary)', fontWeight: 600, fontSize: '12.5px' } }, t('eco.heading')),
-				h('span', { style: S.mutedLine, title: t('eco.desc') }, t('eco.desc')),
-			),
-			h('div', { style: { display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 } },
+	return h('div', { className: 'agy-stack-sm' },
+		h('div', { className: 'agy-row' },
+			rowCaption(t('eco.heading'), summary),
+			h('div', { className: 'agy-inline' },
+				h(Button, { disabled: syncing, onClick: () => void handleSync() }, syncing ? t('eco.syncing') : t('eco.syncNow')),
 				h(Button, {
-					variant: 'primary',
-					size: 'sm',
-					className: 'agy-btn',
-					disabled: syncing,
-					onClick: () => void handleSync(),
-				}, syncing ? t('eco.syncing') : t('eco.syncNow')),
-				// Same collapse affordance as the account cards: dashed row + chevron.
-				h(Button, {
-					variant: 'dashed',
-					size: 'sm',
-					style: {
-						gap: '4px',
-						color: expanded ? 'var(--dsw-alias-state-business-primary, #3b82f6)' : 'var(--agy-text-secondary)',
-					},
+					variant: 'ghost',
+					'aria-expanded': expanded,
 					onClick: () => {
 						const next = !expanded;
 						setExpanded(next);
 						if (next && !snap) void loadSnapshot();
 					},
-				},
-					uiIcon(expanded ? 'chevronUp' : 'chevronDown', 10),
-					h('span', null, expanded ? t('eco.collapse') : t('eco.expand')),
-				),
+				}, expanded ? t('eco.collapse') : t('eco.expand'), uiIcon(expanded ? 'chevronUp' : 'chevronDown', 14)),
 			),
 		),
-		badges.length > 0 ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '6px' } }, ...badges) : null,
 		expanded && snap
-			? h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px', paddingTop: '4px', borderTop: '1px solid var(--agy-border-divider)' } },
+			? h('div', { className: 'agy-stack-sm agy-stack-md' },
 				renderPluginsGroup(t, snap, togglingPlugin, (id, en) => void handleTogglePlugin(id, en)),
 				renderAgentsGroup(t, snap, currentAgent, loadingAction, setCfg),
 				renderCompactSummaryList(t, snap),

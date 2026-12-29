@@ -8,6 +8,7 @@ import type { StatusPayload } from '../status.ts';
 import { Button } from '../ui/Button.ts';
 import { Row, rowCaption } from '../ui/Row.ts';
 import { segGroup } from '../ui/SegGroup.ts';
+import { renderBoolConfigRow } from './RuntimeControlsRows.ts';
 
 interface VisibilityRowOptions {
 	t: Translator;
@@ -20,21 +21,14 @@ interface VisibilityRowOptions {
 }
 
 function visibilityRow(o: VisibilityRowOptions): unknown {
-	return h(Row, {
-		key: 'vis-' + o.key,
-		left: rowCaption(o.t(o.label), o.t(o.desc)),
-		right: segGroup([
-			h(Button, {
-				variant: o.visible ? 'segActive' : 'seg',
-				disabled: o.loadingAction === 'config:' + o.key,
-				onClick: () => void o.setCfg(o.key, true),
-			}, o.t('config.on')),
-			h(Button, {
-				variant: !o.visible ? 'segActive' : 'seg',
-				disabled: o.loadingAction === 'config:' + o.key,
-				onClick: () => void o.setCfg(o.key, false),
-			}, o.t('config.off')),
-		]),
+	return renderBoolConfigRow({
+		t: o.t,
+		title: o.t(o.label),
+		desc: o.t(o.desc),
+		cfgKey: o.key,
+		value: o.visible,
+		loadingAction: o.loadingAction,
+		setCfg: o.setCfg,
 	});
 }
 
@@ -51,12 +45,14 @@ function translateDisplayRow(o: {
 		left: rowCaption(o.t('config.translateDisplay'), o.t('config.translateDisplayDesc')),
 		right: segGroup([
 			h(Button, {
-				variant: o.mode === 'card' ? 'segActive' : 'seg',
+				variant: 'seg',
+				pressed: o.mode === 'card',
 				disabled: busy,
 				onClick: () => void o.setCfg('translateDisplay', 'card'),
 			}, o.t('config.translateDisplayCard')),
 			h(Button, {
-				variant: o.mode === 'replace' ? 'segActive' : 'seg',
+				variant: 'seg',
+				pressed: o.mode === 'replace',
 				disabled: busy,
 				onClick: () => void o.setCfg('translateDisplay', 'replace'),
 			}, o.t('config.translateDisplayReplace')),

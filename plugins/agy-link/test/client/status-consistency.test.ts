@@ -28,6 +28,9 @@ const noopHandlers = {
   clearCooldown: async () => {},
 }
 
+/** Accessible status announced by the first account card's dot. */
+const cardDot = (tree: string): string | undefined => /"className":"agy-pulse-dot","role":"img","aria-label":"([^"]+)"/.exec(tree)?.[1]
+
 test('per-family cooling isolates card dot color, renders unified cooldown actions, and preserves healthy family controls', () => {
   const t = ((k: string) => k) as never
   const now = Date.now()
@@ -76,8 +79,7 @@ test('per-family cooling isolates card dot color, renders unified cooldown actio
   }))
 
   // Google is cooling, but Argon is 100% healthy -> card remains available (green), not amber.
-  assert.ok(tree.includes('#10b981'), 'account with healthy Argon stays green even when Gemini is cooling')
-  assert.equal(tree.includes('#f59e0b') && !tree.includes('rgba(245, 158, 11'), false)
+  assert.equal(cardDot(tree), 'status.ready', 'account with healthy Argon stays green even when Gemini is cooling')
   assert.ok(tree.includes('status.cooldown'), 'cooling family renders unified cooldown badge')
   assert.ok(tree.includes('account.clearCooldown'), 'cooling family exposes clear-cooldown action')
   assert.ok(tree.includes('account.setActive'), 'healthy Argon family still exposes per-family setActive')
@@ -115,7 +117,7 @@ test('per-family cooling isolates card dot color, renders unified cooldown actio
     warmupState: null,
     handlers: noopHandlers,
   }))
-  assert.ok(fullTree.includes('#f59e0b'), 'account where ALL known families are cooling renders amber dot')
+  assert.equal(cardDot(fullTree), 'status.cooldown', 'account where ALL known families are cooling renders amber dot')
   assert.equal(fullTree.includes('account.setActive'), false, 'setActive hidden across all cooling families')
 
   const barTree = JSON.stringify(renderFamilyQuotaBar(t, 'Gemini', 'google', benchedAcc as never, false, {
@@ -154,7 +156,7 @@ test('per-family cooling isolates card dot color, renders unified cooldown actio
     warmupState: null,
     handlers: noopHandlers,
   }))
-  assert.ok(clearedTree.includes('#10b981'), 'cleared quota gate restores green dot')
+  assert.equal(cardDot(clearedTree), 'status.ready', 'cleared quota gate restores green dot')
   assert.equal(clearedTree.includes('status.cooldown'), false)
   assert.ok(clearedTree.includes('account.setActive'), 'setActive returns once quota gate is cleared')
 })
@@ -191,7 +193,7 @@ test('SessionStatus turns amber when google/all accounts are cooling, and stays 
       },
     } as never)
     const html = renderToStaticMarkup(R.createElement(Badge, null) as never)
-    assert.ok(html.includes('#f59e0b'), 'header badge dot must turn amber when pool is quota-benched')
+    assert.ok(html.includes('--agy-status-warn'), 'header badge dot must turn amber when pool is quota-benched')
 
     publishStatusSnapshot({
       pool: {
@@ -222,8 +224,8 @@ test('SessionStatus turns amber when google/all accounts are cooling, and stays 
       },
     } as never)
     const healthyGoogleHtml = renderToStaticMarkup(R.createElement(Badge, null) as never)
-    assert.ok(healthyGoogleHtml.includes('#10b981'), 'header badge dot stays green when google is healthy and only anthropic cools')
-    assert.equal(healthyGoogleHtml.includes('#f59e0b'), false)
+    assert.ok(healthyGoogleHtml.includes('--agy-status-ok'), 'header badge dot stays green when google is healthy and only anthropic cools')
+    assert.equal(healthyGoogleHtml.includes('--agy-status-warn'), false)
   } finally {
     agyModalStore.setOpen(prevOpen)
     modalHostManager.activeId = prevActive

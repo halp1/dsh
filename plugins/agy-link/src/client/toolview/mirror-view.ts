@@ -18,22 +18,15 @@ function badgeNodes(badges: readonly CardBadge[] | undefined): unknown[] {
 	const h = hx;
 	return badges.map((badge, i) => {
 		const tone = badge.tone ?? 'neutral';
-		const color = tone === 'ok' ? '#10b981' : tone === 'warn' ? '#f59e0b' : tone === 'accent' ? '#3b82f6' : '#94a3b8';
+		const color = tone === 'ok' ? 'var(--dsw-alias-state-success-primary)' : tone === 'warn' ? 'var(--dsw-alias-state-warn-label)' : 'var(--dsw-alias-label-tertiary)';
 		return h('span', {
 			key: 'badge-' + i,
 			className: 'agy-tv-badge',
 			style: {
-				display: 'inline-flex',
-				alignItems: 'center',
-				height: '15px',
-				padding: '0 5px',
-				borderRadius: '7px',
-				fontSize: '9.5px',
-				fontWeight: 700,
-				lineHeight: '15px',
+				fontSize: '11px',
+				lineHeight: '16px',
 				flexShrink: 0,
 				color,
-				border: '1px solid ' + color,
 				whiteSpace: 'nowrap',
 			},
 		}, badge.label);
@@ -93,24 +86,15 @@ export function AgyMirrorToolView(props: AgyToolViewProps): unknown {
 		? null
 		: h('span', {
 			className: 'agy-tv-seat',
-			title: (seat.seat === 'planner' ? 'planner' : 'executor') + (seat.model !== undefined ? ' · ' + seat.model : ''),
+			title: (seat.seat === 'planner' ? 'planner' : 'executor') + (seat.model !== undefined ? ': ' + seat.model : ''),
 			style: {
-				display: 'inline-flex',
-				alignItems: 'center',
-				height: '15px',
-				padding: '0 5px',
-				borderRadius: '7px',
-				fontSize: '9.5px',
-				fontWeight: 700,
-				lineHeight: '15px',
-				letterSpacing: '0.02em',
+				fontSize: '11px',
+				lineHeight: '16px',
 				flexShrink: 0,
-				color: seat.seat === 'planner' ? '#8b5cf6' : '#10b981',
-				border: '1px solid ' + (seat.seat === 'planner' ? '#8b5cf6' : '#10b981'),
-				opacity: 0.9,
+				color: 'var(--dsw-alias-label-tertiary)',
 				whiteSpace: 'nowrap',
 			},
-		}, seat.seat === 'planner' ? 'PLN' : 'EXE');
+		}, seat.seat === 'planner' ? 'Planner' : 'Executor');
 
 	const onFileClick = (e: { stopPropagation: () => void }) => {
 		e.stopPropagation();

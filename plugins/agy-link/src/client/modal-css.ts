@@ -55,8 +55,7 @@ html.agy-modal-open body {
 	max-height: min(820px, calc(100vh - 68px));
 	box-sizing: border-box;
 	background: var(--agy-bg-panel);
-	border: 1px solid var(--agy-border-card);
-	border-radius: 14px;
+	border-radius: var(--dsw-radius-panel);
 	box-shadow: var(--agy-shadow-modal);
 	display: flex;
 	flex-direction: column;
@@ -71,6 +70,8 @@ html.agy-modal-open body {
 	   it worse (big fixed layer + shadow re-composited per frame). A 640px panel
 	   needs neither hint; plain overflow: hidden already clips it. */
 }
+/* Same gutter as the body, so the title lines up with the content below it. */
+.agy-modal-head { overflow: hidden; scrollbar-gutter: stable both-edges; }
 .agy-modal-body { scrollbar-gutter: stable both-edges; overflow-anchor: none; box-sizing: border-box; }
 /* While a scroll gesture is in flight (scroll-guard toggles html.agy-scrolling
    only when a console/overlay is open), pause every animated/transitioned class

@@ -46,6 +46,8 @@ test('isUiVisible is opt-out: only an explicit false hides an affordance', () =>
 	assert.equal(isUiVisible({ nativeSubagents: false }, 'nativeSubagents'), false)
 })
 
+type SwitchProps = { checked: boolean; disabled: boolean; onChange: (next: boolean) => void }
+
 test('orchestration visibility rows render showOrchestration and nativeSubagents switches (#258)', () => {
 	const written: Array<[string, unknown]> = []
 	const rows = renderOrchestrationVisibilityRows({
@@ -53,13 +55,14 @@ test('orchestration visibility rows render showOrchestration and nativeSubagents
 		status: { showOrchestration: false, nativeSubagents: true },
 		loadingAction: 'config:showOrchestration',
 		setCfg: async (key, value) => { written.push([key, value]) },
-	}) as Array<{ props: { right: { props: { children: Array<{ props: { onClick: () => void; disabled: boolean; variant: string } }> } } } }>
+	}) as Array<{ props: { right: { props: SwitchProps } } }>
 	assert.equal(rows.length, 2)
 	const html = renderToStaticMarkup(createElement('div', null, ...rows))
 	assert.match(html, /config\.showOrchestration/)
 	assert.match(html, /config\.nativeSubagents/)
+	assert.deepEqual(rows.map((row) => row.props.right.props.checked), [false, true])
 	for (const row of rows) {
-		for (const button of row.props.right.props.children) button.props.onClick()
+		for (const next of [true, false]) row.props.right.props.onChange(next)
 	}
 	assert.deepEqual(written, [
 		['showOrchestration', true], ['showOrchestration', false],
@@ -74,30 +77,27 @@ test('visibility rows: both switches render and write the correct config keys', 
 		status: { showHeaderBadge: false, showTranslateAction: true },
 		loadingAction: 'config:showHeaderBadge',
 		setCfg: async (key, value) => { written.push([key, value]) },
-	}) as Array<{ props: { right: { props: { children: Array<{ props: { onClick: () => void; disabled: boolean; variant: string } }> } } } }>
+	}) as Array<{ props: { right: { props: SwitchProps & { children: Array<{ props: { onClick: () => void; pressed: boolean } }> } } } }>
 	assert.equal(rows.length, 3)
 	const html = renderToStaticMarkup(createElement('div', null, ...rows))
 	assert.match(html, /config\.showHeaderBadge/)
 	assert.match(html, /config\.showTranslateAction/)
 	assert.match(html, /config\.translateDisplay/)
 
-	// The hidden row marks "off" active and disables its buttons while a write
-	// is in flight; the visible row marks "on" active.
-	const headerButtons = rows[0]!.props.right.props.children
-	assert.equal(headerButtons[0]!.props.variant, 'seg')
-	assert.equal(headerButtons[1]!.props.variant, 'segActive')
-	assert.equal(headerButtons[0]!.props.disabled, true)
-	const translateButtons = rows[1]!.props.right.props.children
-	assert.equal(translateButtons[0]!.props.variant, 'segActive')
-	assert.equal(translateButtons[0]!.props.disabled, false)
+	const header = rows[0]!.props.right.props
+	assert.equal(header.checked, false)
+	assert.equal(header.disabled, true, 'a write in flight disables the control')
+	const translate = rows[1]!.props.right.props
+	assert.equal(translate.checked, true)
+	assert.equal(translate.disabled, false)
 	// Display mode defaults to the card when the status omits it.
-	const displayButtons = rows[2]!.props.right.props.children
-	assert.equal(displayButtons[0]!.props.variant, 'segActive')
-	assert.equal(displayButtons[1]!.props.variant, 'seg')
+	const display = rows[2]!.props.right.props.children
+	assert.deepEqual(display.map((button) => button.props.pressed), [true, false])
 
-	for (const row of rows) {
-		for (const button of row.props.right.props.children) button.props.onClick()
+	for (const control of [header, translate]) {
+		for (const next of [true, false]) control.onChange(next)
 	}
+	for (const button of display) button.props.onClick()
 	assert.deepEqual(written, [
 		['showHeaderBadge', true], ['showHeaderBadge', false],
 		['showTranslateAction', true], ['showTranslateAction', false],

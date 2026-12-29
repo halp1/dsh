@@ -3,8 +3,8 @@
 import { getJson, postJson } from '../api.ts';
 import type { Translator } from '../hooks/useTranslation.ts';
 import { h, useState } from '../react.ts';
-import { S } from '../styles.ts';
 import { Button } from '../ui/Button.ts';
+import { DisclosureButton } from '../ui/Disclosure.ts';
 import { Spinner } from '../ui/Spinner.ts';
 import type { ToastType } from '../ui/Toast.ts';
 
@@ -56,28 +56,15 @@ function renderStorageBody(t: Translator, data: ConvListRes | null, preview: Cle
 	const items = data?.items ?? [];
 	const totalCount = data?.totalCount ?? items.length;
 	const totalSize = data?.totalSize && data.totalSize.trim() !== '' ? data.totalSize : '0 B';
-	return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '4px' } },
-		data?.ok ? h('span', { style: S.muted }, totalCount > 0 || items.length > 0
+	return h('div', { className: 'agy-stack-sm' },
+		data?.ok ? h('span', { className: 'agy-muted' }, totalCount > 0 || items.length > 0
 			? t('convs.summary', { count: totalCount, size: totalSize })
 			: t('convs.empty')) : null,
-		...(data?.ok ? items.slice(0, 5).map((it) => h('div', {
-			key: it.id,
-			style: {
-				display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px',
-				padding: '3px 7px', borderRadius: '5px', background: 'var(--agy-bg-subbox)', fontSize: '11px',
-			},
-		},
-			h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--agy-text-primary)' }, title: it.id }, it.title || it.id),
-			h('span', { style: { color: 'var(--agy-text-secondary)', fontFamily: 'ui-monospace, monospace', flexShrink: 0 } }, it.size || '0 B'),
-		)) : []),
-		preview ? h('pre', {
-			style: {
-				margin: '2px 0 0', padding: '6px 8px', borderRadius: '5px',
-				background: 'var(--agy-bg-subbox)', color: 'var(--agy-text-secondary)',
-				fontFamily: 'ui-monospace, monospace', fontSize: '10.5px', lineHeight: 1.35,
-				maxHeight: '110px', overflowY: 'auto', whiteSpace: 'pre-wrap', wordBreak: 'break-word',
-			},
-		}, preview.text) : null,
+		data?.ok && items.length > 0 ? h('div', { className: 'agy-list' }, ...items.slice(0, 5).map((it) => h('div', { key: it.id, className: 'agy-list-row' },
+			h('span', { className: 'agy-truncate', title: it.id }, it.title || it.id),
+			h('span', { className: 'agy-list-aside' }, it.size || '0 B'),
+		))) : null,
+		preview ? h('pre', { className: 'agy-pre' }, preview.text) : null,
 	);
 }
 
@@ -150,18 +137,16 @@ export function ConversationsStorageRow(props: {
 		}
 	};
 
-	return h('div', { style: { borderTop: '1px solid var(--agy-border-divider)', paddingTop: '8px', display: 'flex', flexDirection: 'column', gap: '6px' } },
-		h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' } },
-			h('button', { type: 'button', className: 'agy-disclosure-btn', onClick: () => setOpen((v) => !v) }, `${t('convs.heading')} ${open ? '▾' : '▸'}`),
-			open ? h('div', { style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' } },
-				h(Button, { variant: 'default', size: 'sm', className: 'agy-btn', disabled: busy !== null, onClick: () => void scan() },
+	return h('div', { className: 'agy-stack-sm' },
+		h('div', { className: 'agy-card-head' },
+			h(DisclosureButton, { open, label: t('convs.heading'), onToggle: () => setOpen((v) => !v) }),
+			open ? h('div', { className: 'agy-inline' },
+				h(Button, { disabled: busy !== null, onClick: () => void scan() },
 					...(busy === 'scan' ? [Spinner(), t('convs.scanning')] : [t('convs.scan')])),
-				h(Button, { variant: 'default', size: 'sm', className: 'agy-btn', disabled: busy !== null, onClick: () => void previewClean() },
-					t('convs.previewClean')),
-				preview ? h(Button, { variant: 'danger', size: 'sm', className: 'agy-btn', disabled: busy !== null, onClick: () => void runClean() },
+				h(Button, { disabled: busy !== null, onClick: () => void previewClean() }, t('convs.previewClean')),
+				preview ? h(Button, { variant: 'danger', disabled: busy !== null, onClick: () => void runClean() },
 					t('convs.confirmClean', { count: preview.count })) : null,
-				h(Button, { variant: 'default', size: 'sm', className: 'agy-btn', disabled: busy !== null, onClick: () => void runCompact() },
-					t('convs.compact')),
+				h(Button, { disabled: busy !== null, onClick: () => void runCompact() }, t('convs.compact')),
 			) : null,
 		),
 		open ? renderStorageBody(t, data, preview) : null,

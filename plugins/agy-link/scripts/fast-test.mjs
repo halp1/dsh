@@ -138,7 +138,7 @@ const PREFIX_TEST_MAP = [
   ['src/host/commands/', ['test/integration/commands.test.ts', 'test/host/commands-gemini-and-extras.test.ts', 'test/features/translation/tsl-command.test.ts', 'test/features/image/slash-bridge-and-image-tool.test.ts', 'test/features/ecosystem/ecosystem.test.ts']],
   ['src/client/images/', ['test/client/client-dom.test.ts', 'test/transport/media-route.test.ts']],
   ['src/client/toolview/', ['test/client/toolview.test.ts', 'test/client/run-code-view.test.ts']],
-  ['src/client/sections/', ['test/client/client-render.test.ts', 'test/client/client-account-card-style.test.ts', 'test/client/catalog-rows.test.ts', 'test/client/orchestration-header.test.ts', 'test/client/subagent-panel.test.ts', 'test/client/session-badge.test.ts']],
+  ['src/client/sections/', ['test/client/client-render.test.ts', 'test/client/catalog-rows.test.ts', 'test/client/orchestration-header.test.ts', 'test/client/subagent-panel.test.ts', 'test/client/session-badge.test.ts']],
   ['src/client/orchestration/', ['test/client/orchestration-header.test.ts', 'test/client/orchestration-seats.test.ts']],
   ['src/transport/http/routes/orchestration.ts', ['test/transport/http-contract-orchestration-toggle.test.ts', 'test/transport/http-contract-surface.test.ts']],
   ['src/transport/http/routes/tool-seats.ts', ['test/transport/http-contract-orchestration-toggle.test.ts', 'test/client/orchestration-seats.test.ts']],

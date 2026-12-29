@@ -125,8 +125,8 @@ export function QuestionCardBody({ model }: { model: MirrorCardModel }): unknown
 				},
 			},
 				inserted
-					? translateOr('question.inserted', '✓ Inserted into the chat')
-					: translateOr('question.insert', '💬 Insert into the chat')
+					? translateOr('question.inserted', 'Inserted into the chat')
+					: translateOr('question.insert', 'Insert into the chat')
 			),
 			model.output ? h('div', { className: 'agy-tv-q-answered' }, translateOr('question.recorded', 'Recorded: {value}', { value: String(model.output) })) : null
 		)

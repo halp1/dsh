@@ -16,9 +16,6 @@ import { isUiVisible, useAgyStatus } from '../status.ts'
 import { useOrchestration } from '../orchestration/data.ts'
 import { canOpenOrchestrationTab, openOrchestrationTab } from '../orchestration/tab.ts'
 
-const PLANNER = '#8b5cf6'
-const EXECUTOR = '#10b981'
-
 const LABEL: Record<string, string> = { planner: 'Planner', executor: 'Executor', unknown: 'Model' }
 
 export interface OrchestrationButtonProps {
@@ -45,12 +42,12 @@ export function OrchestrationButton(props: OrchestrationButtonProps): unknown {
   const { snapshot, unavailable } = useOrchestration(sessionId, visible)
   if (!visible) return null
   const liveRunning = Math.max(0, Math.floor(props.liveRunning ?? 0))
-  const style = { padding: '2px 8px', fontSize: '11px', gap: '4px' } as const
   const open = (): void => {
     openOrchestrationTab()
   }
-  const count = (n: number): unknown =>
-    h('span', { style: { color: EXECUTOR, fontSize: '10.5px', fontWeight: 700 } }, String(n))
+  const count = (n: number): unknown => h('span', null, String(n))
+  const dot = (active: boolean): unknown =>
+    h('span', { className: 'agy-pulse-dot', style: { background: active ? 'var(--agy-status-ok)' : 'var(--agy-status-muted)' } })
   const orchLabel = (() => {
     const v = props.t('orch.btn');
     return v === 'orch.btn' ? 'Orch' : v;
@@ -63,12 +60,11 @@ export function OrchestrationButton(props: OrchestrationButtonProps): unknown {
         title: unavailable
           ? 'Open orchestration (no data from the host, DSH may need a restart)'
           : liveRunning > 0 ? `Open orchestration (${liveRunning} subagents or background tasks running)` : 'Open orchestration (no data for this turn yet)',
-        className: 'agy-btn agy-orchestration-btn',
-        style,
+        className: 'agy-orchestration-btn',
         onClick: open,
       },
-      h('span', { style: { color: liveRunning > 0 ? EXECUTOR : 'var(--agy-text-secondary)', fontSize: '11px' } }, liveRunning > 0 ? '◐' : '◈'),
-      h('span', { style: { color: 'var(--agy-text-secondary)', fontSize: '10.5px' } }, orchLabel),
+      dot(liveRunning > 0),
+      h('span', null, orchLabel),
       liveRunning > 0 ? count(liveRunning) : null,
     )
   }
@@ -77,7 +73,6 @@ export function OrchestrationButton(props: OrchestrationButtonProps): unknown {
   const active = live
     ? seats.find((s) => s.role === 'executor') ?? seats.find((s) => s.role === 'planner') ?? seats[0]
     : seats[0]
-  const color = active === undefined ? 'var(--agy-text-secondary)' : active.role === 'planner' ? PLANNER : active.role === 'executor' ? EXECUTOR : 'var(--agy-text-secondary)'
   const title = active === undefined
     ? 'Open orchestration'
     : `${LABEL[active.role] ?? 'Model'}: ${active.model}, ${active.calls} calls, ${active.inputTokens}→${active.outputTokens} tokens this turn`
@@ -89,15 +84,12 @@ export function OrchestrationButton(props: OrchestrationButtonProps): unknown {
     {
       variant: 'pill',
       title,
-      className: 'agy-btn agy-orchestration-btn',
-      style,
+      className: 'agy-orchestration-btn',
       onClick: open,
     },
-    h('span', { style: { color, fontSize: '11px' }, title: live ? 'Turn in progress' : 'Last turn finished' }, live ? '◐' : '◈'),
-    h('span', { style: { color: 'var(--agy-text-secondary)', fontSize: '10.5px' } }, active === undefined ? orchLabel : LABEL[active.role] ?? orchLabel),
-    active !== undefined && active.short !== ''
-      ? h('span', { style: { color, fontWeight: 700, fontSize: '10.5px' } }, active.short)
-      : null,
+    dot(live),
+    h('span', null, active === undefined ? orchLabel : LABEL[active.role] ?? orchLabel),
+    active !== undefined && active.short !== '' ? h('span', { className: 'agy-muted' }, active.short) : null,
     running > 0 ? count(running) : null,
   )
 }

@@ -8,6 +8,7 @@
 // planned, the agent's own checklist, the subagents (merged out of the header
 // popover), the tool flow stamped with its seat, and the real context window.
 
+import { agyIcon, uiIcon } from '../icons.ts'
 import { renderInline, renderMarkdown } from '../markdown.ts'
 import { h, useEffect, useState } from '../react.ts'
 import { useOrchestration } from './data.ts'
@@ -27,80 +28,39 @@ const TEXT = 'var(--agy-text-primary)'
 const MUTED = 'var(--agy-text-secondary)'
 const CARD = 'var(--agy-bg-card)'
 const BORDER = 'var(--agy-border-card)'
-const PLANNER = '#8b5cf6'
-const EXECUTOR = '#10b981'
+const ACTIVE = 'var(--agy-status-ok)'
+const WARN = 'var(--agy-warn-text)'
+const ERROR = 'var(--agy-status-err)'
 
-const label: Record<SeatRole, string> = { planner: 'planner', executor: 'executor', unknown: 'seat' }
+const label: Record<SeatRole, string> = { planner: 'Planner', executor: 'Executor', unknown: 'Model' }
 
-function seatColor(role: SeatRole): string {
-  if (role === 'planner') return PLANNER
-  if (role === 'executor') return EXECUTOR
-  return MUTED
+function dot(color: string, title: string): unknown {
+  return h('span', { className: 'agy-pulse-dot', style: { background: color, width: '6px', height: '6px' }, role: 'img', 'aria-label': title, title })
 }
 
 function section(title: string, extra: unknown, children: unknown[]): unknown {
   return h(
     'section',
-    { style: { display: 'flex', flexDirection: 'column', gap: '6px', padding: '10px 12px', borderBottom: '1px solid ' + BORDER } },
+    { style: { display: 'flex', flexDirection: 'column', gap: '8px', padding: '12px', borderBottom: '0.5px solid ' + BORDER } },
     h(
       'div',
-      { style: { display: 'flex', alignItems: 'center', gap: '8px', fontSize: '11px', letterSpacing: '0.06em', textTransform: 'uppercase', color: MUTED } },
-      h('span', { style: { fontWeight: 600 } }, title),
+      { style: { display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', color: MUTED } },
+      h('span', { style: { fontWeight: 500, color: TEXT } }, title),
       extra === undefined || extra === null ? null : h('span', { style: { marginLeft: 'auto' } }, extra),
     ),
     ...children,
   )
 }
 
-function chip(text: string, color: string, filled = false): unknown {
-  return h(
-    'span',
-    {
-      style: {
-        display: 'inline-flex',
-        alignItems: 'center',
-        gap: '4px',
-        padding: '0 6px',
-        height: '16px',
-        borderRadius: '8px',
-        fontSize: '10px',
-        fontWeight: 600,
-        lineHeight: '16px',
-        whiteSpace: 'nowrap',
-        color: filled ? '#fff' : color,
-        background: filled ? color : 'transparent',
-        border: '1px solid ' + (filled ? color : color),
-        opacity: filled ? 1 : 0.9,
-      },
-      title: text,
-    },
-    text,
-  )
-}
-
 function seatRow(seat: OrchestrationSeat): unknown {
-  const color = seatColor(seat.role)
-  const seatRowStyle = {
-        display: 'flex',
-        alignItems: 'center',
-        flexWrap: 'wrap',
-        gap: '6px 8px',
-        padding: '6px 8px',
-        borderRadius: '6px',
-        background: CARD,
-        border: '1px solid ' + BORDER,
-        borderLeft: '3px solid ' + color,
-      }
   return h(
     'div',
-    {
-      style: seatRowStyle,
-    },
-    chip(label[seat.role], color, true),
-    h('span', { style: { color: TEXT, fontSize: '12px', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, title: seat.model }, seat.short || seat.model || '—'),
+    { style: { display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', gap: '4px 8px', fontSize: '12px', color: MUTED } },
+    h('span', null, label[seat.role]),
+    h('span', { style: { color: TEXT, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, title: seat.model }, seat.short || seat.model || '-'),
     h(
       'span',
-      { style: { marginLeft: 'auto', display: 'flex', gap: '8px', fontSize: '11px', color: MUTED, whiteSpace: 'nowrap' } },
+      { style: { marginLeft: 'auto', display: 'flex', gap: '8px', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } },
       h('span', { title: 'calls this turn' }, String(seat.calls) + '×'),
       h('span', { title: 'last prompt tokens (cache read)' }, formatTokens(seat.contextTokens) + (seat.cacheReadTokens !== undefined ? ' (' + formatTokens(seat.cacheReadTokens) + ' cache)' : '')),
       h('span', { title: 'Total tokens this turn (input ↑ / output ↓), not current context usage' }, '↑' + formatTokens(seat.inputTokens) + ' ↓' + formatTokens(seat.outputTokens)),
@@ -108,36 +68,32 @@ function seatRow(seat: OrchestrationSeat): unknown {
   )
 }
 
-function todoGlyph(state: OrchestrationTodo['state']): { glyph: string; color: string } {
-  if (state === 'done') return { glyph: '✓', color: EXECUTOR }
-  if (state === 'in_progress') return { glyph: '▶', color: PLANNER }
-  return { glyph: '○', color: MUTED }
+function todoMark(state: OrchestrationTodo['state']): unknown {
+  if (state === 'done') return uiIcon('check', 12)
+  return dot(state === 'in_progress' ? ACTIVE : BORDER, state === 'in_progress' ? 'in progress' : 'pending')
 }
 
 function todoRow(todo: OrchestrationTodo): unknown {
-  const { glyph, color } = todoGlyph(todo.state)
   return h(
     'div',
     { style: { display: 'flex', gap: '6px', fontSize: '12px', alignItems: 'baseline', color: todo.state === 'done' ? MUTED : TEXT } },
-    h('span', { style: { color, width: '12px', flex: '0 0 12px' } }, glyph),
-    h('span', { style: { textDecoration: todo.state === 'done' ? 'line-through' : 'none', minWidth: 0 } }, renderInline(todo.text)),
+    h('span', { style: { display: 'inline-flex', justifyContent: 'center', width: '12px', flex: '0 0 12px' } }, todoMark(todo.state)),
+    h('span', { style: { minWidth: 0 } }, renderInline(todo.text)),
   )
 }
 
 function subagentRow(item: SubagentItem, now: number): unknown {
-  const color = item.running ? EXECUTOR : MUTED
   return h(
     'div',
     { style: { display: 'flex', gap: '6px', fontSize: '12px', alignItems: 'baseline', color: TEXT } },
-    h('span', { style: { color, width: '12px', flex: '0 0 12px' }, title: item.running ? 'running' : (item.state ?? 'done') }, item.running ? '●' : '○'),
-    h('span', { style: { fontWeight: 600 } }, item.role || item.typeName || 'subagent'),
+    h('span', { style: { display: 'inline-flex', justifyContent: 'center', width: '12px', flex: '0 0 12px' } }, dot(item.running ? ACTIVE : BORDER, item.running ? 'running' : (item.state ?? 'done'))),
+    h('span', null, item.role || item.typeName || 'subagent'),
     h('span', { style: { color: MUTED, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }, title: item.lastAction }, item.lastAction),
     h('span', { style: { color: MUTED, whiteSpace: 'nowrap', fontSize: '11px' } }, formatDuration(Math.max(0, (item.running ? now : item.lastAt) - item.startedAt))),
   )
 }
 
 function stepRow(step: OrchestrationStep, now: number, last: boolean): unknown {
-  const color = seatColor(step.seat)
   const active = step.state === 'ACTIVE'
   const failed = step.state === 'ERROR'
   const end = step.endedAt ?? (active ? now : undefined)
@@ -149,13 +105,13 @@ function stepRow(step: OrchestrationStep, now: number, last: boolean): unknown {
         gap: '6px',
         alignItems: 'baseline',
         fontSize: '12px',
-        padding: '2px 0',
-        borderBottom: last ? 'none' : '1px dashed ' + BORDER,
+        padding: '4px 0',
+        borderBottom: last ? 'none' : '0.5px solid ' + BORDER,
         opacity: step.state === 'CANCELED' ? 0.5 : 1,
       },
     },
-    h('span', { style: { color, width: '6px', flex: '0 0 6px' }, title: label[step.seat] + (step.model !== undefined ? ' · ' + step.model : '') }, active ? '◐' : failed ? '✕' : '•'),
-    h('span', { style: { fontFamily: 'ui-monospace, monospace', fontSize: '11px', color: failed ? '#ef4444' : TEXT, whiteSpace: 'nowrap' } }, step.tool),
+    h('span', { style: { display: 'inline-flex', justifyContent: 'center', width: '12px', flex: '0 0 12px' } }, dot(active ? ACTIVE : failed ? ERROR : BORDER, label[step.seat] + (step.model !== undefined ? ': ' + step.model : ''))),
+    h('span', { style: { fontFamily: 'var(--ds-font-family-code)', fontSize: '11px', color: failed ? ERROR : TEXT, whiteSpace: 'nowrap' } }, step.tool),
     h('span', { style: { color: MUTED, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }, title: step.brief }, step.brief),
     end === undefined ? null : h('span', { style: { color: MUTED, fontSize: '11px', whiteSpace: 'nowrap' } }, formatDuration(end - step.startedAt)),
   )
@@ -169,18 +125,17 @@ function backgroundRow(task: BackgroundTaskItem): unknown {
     h(
       'div',
       { style: { display: 'flex', alignItems: 'baseline', gap: '6px', fontSize: '12px' } },
-      h('span', { style: { color: MUTED } }, '⌁'),
-      h('span', { style: { fontFamily: 'ui-monospace, monospace', fontSize: '11px', color: TEXT } }, task.taskId),
+      h('span', { style: { fontFamily: 'var(--ds-font-family-code)', fontSize: '11px', color: TEXT } }, task.taskId),
       task.skipped > 0
-        ? h('span', { style: { fontSize: '10px', color: MUTED } }, '(' + task.skipped + ' lines skipped)')
+        ? h('span', { style: { fontSize: '11px', color: MUTED } }, '(' + task.skipped + ' lines skipped)')
         : null,
-      h('span', { style: { marginLeft: 'auto', fontSize: '10px', color: MUTED } }, task.lines.length + (task.lines.length === 1 ? ' line' : ' lines')),
+      h('span', { style: { marginLeft: 'auto', fontSize: '11px', color: MUTED } }, task.lines.length + (task.lines.length === 1 ? ' line' : ' lines')),
     ),
     h(
       'div',
       {
         style: {
-          fontFamily: 'ui-monospace, monospace',
+          fontFamily: 'var(--ds-font-family-code)',
           fontSize: '11px',
           color: MUTED,
           whiteSpace: 'pre',
@@ -209,7 +164,7 @@ function contextBar(context: OrchestrationContext, seats: OrchestrationSeat[]): 
     .map(seat => h(
       'div',
       { style: { display: 'flex', alignItems: 'baseline', gap: '6px', fontSize: '11px', color: MUTED } },
-      h('span', { style: { color: seatColor(seat.role), fontWeight: 600 } }, label[seat.role]),
+      h('span', { style: { color: TEXT } }, label[seat.role]),
       h('span', null, formatTokens(seat.contextTokens) + (seat.cacheReadTokens !== undefined && seat.cacheReadTokens > 0 ? ' (' + formatTokens(seat.cacheReadTokens) + ' cached)' : '')),
       h('span', { style: { marginLeft: 'auto' } }, seat.short),
     ))
@@ -220,13 +175,13 @@ function contextBar(context: OrchestrationContext, seats: OrchestrationSeat[]): 
       'div',
       { style: { display: 'flex', alignItems: 'baseline', gap: '6px', fontSize: '12px', color: TEXT } },
       h('span', null, formatTokens(used) + ' / ' + formatTokens(size)),
-      pct === undefined ? null : h('span', { style: { color: hot ? '#f59e0b' : MUTED } }, pct.toFixed(0) + '%'),
+      pct === undefined ? null : h('span', { style: { color: hot ? WARN : MUTED } }, pct.toFixed(0) + '%'),
       h('span', { style: { marginLeft: 'auto', fontSize: '11px', color: MUTED } }, 'agy usage_update'),
     ),
     h(
       'div',
       { style: { height: '4px', borderRadius: '2px', background: BORDER, overflow: 'hidden' } },
-      h('div', { style: { width: (pct ?? 0) + '%', height: '100%', background: hot ? '#f59e0b' : EXECUTOR } }),
+      h('div', { style: { width: (pct ?? 0) + '%', height: '100%', background: hot ? 'var(--agy-status-warn)' : MUTED } }),
     ),
     h('div', { style: { fontSize: '11px', color: MUTED } }, owner),
     ...rows,
@@ -253,7 +208,7 @@ function PlanText(props: { plan: string }): unknown {
           padding: '6px 8px',
           borderRadius: '6px',
           background: CARD,
-          border: '1px solid ' + BORDER,
+          border: '0.5px solid ' + BORDER,
           // Collapsed shows the plan's first lines the way it will read when
           // open; expanding only lifts the clip.
           maxHeight: open ? '440px' : '72px',
@@ -294,8 +249,7 @@ export function OrchestrationUnavailable(props: { onRetry?: () => void } = {}): 
       : h('div', { style: { marginTop: '10px' } },
           h('button', {
             type: 'button',
-            className: 'agy-btn',
-            style: { fontSize: '11px', padding: '2px 10px', cursor: 'pointer' },
+            className: 'agy-btn agy-btn-default',
             onClick: props.onRetry,
           }, 'Retry'),
         ),
@@ -322,15 +276,15 @@ export function OrchestrationPanel(props: OrchestrationPanelProps): unknown {
 
   const header = h(
     'div',
-    { style: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '6px 8px', padding: '10px 12px', borderBottom: '1px solid ' + BORDER } },
-    h('span', { style: { color: live ? EXECUTOR : MUTED, fontSize: '12px' }, title: live ? 'turn streaming' : 'idle' }, live ? '●' : '○'),
-    h('span', { style: { color: TEXT, fontSize: '13px', fontWeight: 600 } }, 'Orchestration'),
-    snap?.mode !== undefined ? chip(snap.mode, PLANNER) : null,
+    { style: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '6px 8px', padding: '10px 12px', borderBottom: '0.5px solid ' + BORDER } },
+    dot(live ? ACTIVE : BORDER, live ? 'turn streaming' : 'idle'),
+    h('span', { style: { color: TEXT, fontSize: '13px', fontWeight: 500 } }, 'Orchestration'),
+    snap?.mode !== undefined ? h('span', { style: { color: MUTED, fontSize: '12px' } }, snap.mode) : null,
     snap?.title !== undefined ? h('span', { style: { color: MUTED, fontSize: '11px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, snap.title) : null,
     h(
       'span',
       { style: { marginLeft: 'auto', color: MUTED, fontSize: '11px', display: 'flex', gap: '8px' } },
-      running.length > 0 ? h('span', { style: { color: PLANNER } }, running.length + ' running') : null,
+      running.length > 0 ? h('span', null, running.length + ' running') : null,
       subagentsRunning > 0 ? h('span', null, subagentsRunning + (subagentsRunning === 1 ? ' subagent' : ' subagents')) : null,
     ),
   )
@@ -355,20 +309,20 @@ export function OrchestrationPanel(props: OrchestrationPanelProps): unknown {
     { style: { display: 'flex', flexDirection: 'column', height: '100%', overflowY: 'auto', fontFamily: 'var(--agy-font-family, inherit)' } },
     header,
     hasSeats
-      ? section('Seats', h('span', { style: { fontSize: '10px' } }, String(snap.seats.length)), snap.seats.map(seatRow))
+      ? section('Seats', h('span', { style: { fontSize: '11px' } }, String(snap.seats.length)), snap.seats.map(seatRow))
       : section('Seats', undefined, [
           h('div', { style: { color: MUTED, fontSize: '12px', lineHeight: 1.6 } }, 'This session uses a single model, so there are no seats to switch between.'),
         ]),
     snap.plan !== undefined ? section('Plan', undefined, [h(PlanText, { plan: snap.plan.text })]) : null,
     snap.todos.length > 0
-      ? section('To-dos', h('span', { style: { fontSize: '10px' } }, snap.todos.filter((x) => x.state === 'done').length + '/' + snap.todos.length), snap.todos.map(todoRow))
+      ? section('To-dos', h('span', { style: { fontSize: '11px' } }, snap.todos.filter((x) => x.state === 'done').length + '/' + snap.todos.length), snap.todos.map(todoRow))
       : null,
-    snap.subagents.length > 0 ? section('Subagents', h('span', { style: { fontSize: '10px' } }, String(snap.subagents.length)), snap.subagents.map((s) => subagentRow(s, now))) : null,
+    snap.subagents.length > 0 ? section('Subagents', h('span', { style: { fontSize: '11px' } }, String(snap.subagents.length)), snap.subagents.map((s) => subagentRow(s, now))) : null,
     snap.background.length > 0
-      ? section('Background tasks', h('span', { style: { fontSize: '10px' } }, String(snap.background.length)), snap.background.map((b) => backgroundRow(b)))
+      ? section('Background tasks', h('span', { style: { fontSize: '11px' } }, String(snap.background.length)), snap.background.map((b) => backgroundRow(b)))
       : null,
     steps.length > 0
-      ? section('Steps', h('span', { style: { fontSize: '10px' } }, String(steps.length)), steps.map((s, i) => stepRow(s, now, i === steps.length - 1)))
+      ? section('Steps', h('span', { style: { fontSize: '11px' } }, String(steps.length)), steps.map((s, i) => stepRow(s, now, i === steps.length - 1)))
       : null,
     section('Usage this turn', undefined, [
       contextBar(snap.context, snap.seats),
@@ -378,6 +332,6 @@ export function OrchestrationPanel(props: OrchestrationPanelProps): unknown {
 
 /** The tab's title row (rendered by the Sidebar's tab strip). */
 export function OrchestrationTabTitle(): unknown {
-  return h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px' } }, h('span', { style: { color: PLANNER } }, '◈'), h('span', null, 'Orchestration'))
+  return h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px' } }, agyIcon(14), h('span', null, 'Orchestration'))
 }
 

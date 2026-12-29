@@ -2,6 +2,8 @@
 import type { Translator } from '../hooks/useTranslation.ts';
 import { h, useState } from '../react.ts';
 import type { StatusPayload } from '../status.ts';
+import { DisclosureButton } from '../ui/Disclosure.ts';
+import { notice } from '../ui/Notice.ts';
 import { renderBoolConfigRow } from './RuntimeControlsRows.ts';
 import { warmupConfigRows } from './WarmupConfigRows.ts';
 
@@ -21,22 +23,12 @@ function WarmupAdvancedBlock(props: {
 	const { t, status, loadingAction, setCfg } = props;
 	const [open, setOpen] = useState(false);
 	const emptyModels = (status.warmupModels ?? []).length === 0;
-	return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } },
-		!open && status.autoWarmup === true && emptyModels ? h('div', {
-			style: {
-				padding: '6px 9px', borderRadius: '6px',
-				background: 'var(--agy-warn-bg)', color: 'var(--agy-warn-text)',
-				border: '1px solid var(--agy-warn-border)', fontSize: '11.5px', fontWeight: 600,
-			},
-		}, t('warmup.emptyModelsWarn')) : null,
-		h('button', {
-			type: 'button',
-			className: 'agy-disclosure-btn',
-			onClick: () => setOpen((v) => !v),
-		}, `${t('config.warmupAdvanced')} ${open ? '▾' : '▸'}`),
-		open ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: '10px', paddingTop: '4px' } },
-			...warmupConfigRows({ t, status, loadingAction, setCfg }),
-		) : null,
+	return h('div', { className: 'agy-rows' },
+		status.autoWarmup === true && emptyModels
+			? h('div', { key: 'empty-warn' }, notice('warn', [h('span', { key: 'text' }, t('warmup.emptyModelsWarn'))]))
+			: null,
+		h('div', { key: 'toggle' }, h(DisclosureButton, { open, label: t('config.warmupAdvanced'), onToggle: () => setOpen((v) => !v) })),
+		...(open ? warmupConfigRows({ t, status, loadingAction, setCfg }) : []),
 	);
 }
 
