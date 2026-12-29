@@ -9,3 +9,7 @@
         clientId: dsh
         clientSecretKeychain: dsh-remote-pocketid
         allowedGroups: [admins]
+        # Signing certificate of apps/android, which lets it show DSH without browser controls.
+        androidApp:
+          sha256:
+            - 9F:DF:BD:01:BA:CD:82:BB:28:EB:9A:D1:4E:BA:9F:2C:06:05:91:DC:82:2C:F0:12:6D:BC:6F:F5:6F:A1:F4:34

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createServer, request } from 'node:http';
 import { connect } from 'node:net';
 import * as client from 'openid-client';
+import { createDeviceStore } from '../src/devices.js';
 import { createGate, LOGIN_COOKIE, parseCookies, SESSION_COOKIE } from '../src/gate.js';
 import { createInnerAuth } from '../src/inner-auth.js';
 import { createOidc, safeReturnPath } from '../src/oidc.js';
@@ -120,6 +121,8 @@ before(async () => {
       discover: (url, id, auth) => client.discovery(url, id, undefined, auth, { execute: [client.allowInsecureRequests] }),
     }),
     innerAuth: createInnerAuth({ origin: () => upstreamOrigin, authenticatedUrl: (base) => `${base}?token=launch` }),
+    devices: createDeviceStore({ maxIdleMs: 60_000 }),
+    androidApp: { package: 'dev.haelp.dsh', sha256: [] },
     hostMode: true,
     manifestColor: '#151517',
     sessionMaxAgeMs: 60_000,

@@ -1,14 +1,21 @@
 /**
  * The public-facing listener. Every request must name the public host; signed-in
  * requests are re-issued to the loopback DSH listener with the gate's own DSH
- * browser cookie, and everything else is sent through the OIDC sign-in.
+ * browser cookie, and everything else is sent through the OIDC sign-in. Paired
+ * native devices use a bearer token that reaches only the paths in its scopes.
  */
 import { request as httpRequest } from 'node:http';
+import { plainPage } from './pages.js';
+import { bearerToken, createPairing, deviceMay, sendJson } from './pairing.js';
 
 export const SESSION_COOKIE = '__Host-dsh-remote';
 export const LOGIN_COOKIE = '__Host-dsh-oidc';
 
 const MANIFEST_PATH = '/manifest.webmanifest';
+const ASSET_LINKS_PATH = '/.well-known/assetlinks.json';
+
+/** Tells DSH which paired device sent a request. Client-supplied copies are dropped. */
+export const DEVICE_HEADER = 'x-dsh-device';
 
 /**
  * Files browsers fetch without cookies or after the session expired (install
@@ -33,7 +40,7 @@ const HOP_BY_HOP = new Set([
 ]);
 
 const STRIPPED_REQUEST_HEADERS = new Set([
-  'host', 'cookie', 'origin', 'referer', 'forwarded', 'x-real-ip', 'true-client-ip', 'cdn-loop',
+  'host', 'cookie', 'origin', 'referer', 'forwarded', 'x-real-ip', 'true-client-ip', 'cdn-loop', DEVICE_HEADER,
 ]);
 
 const HOST_MODE_SCRIPT = '<script>window.__DSH_TRANSPORT__=Object.assign(window.__DSH_TRANSPORT__||{},{ownsHost:true})</script>';
@@ -86,14 +93,6 @@ function isAppLaunch(req) {
     && new URL(req.url ?? '/', 'http://gate').pathname === '/';
 }
 
-function plainPage(res, status, title, linkHref, linkText) {
-  const body = `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title>`
-    + '<body style="font:16px/1.5 system-ui,sans-serif;margin:0;min-height:100dvh;display:grid;place-content:center;gap:12px;text-align:center">'
-    + `<h1 style="font-size:20px;margin:0">${title}</h1><a href="${linkHref}">${linkText}</a></body>`;
-  res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-  res.end(body);
-}
-
 /**
  * @param {{
  *   publicUrl: string,
@@ -101,13 +100,16 @@ function plainPage(res, status, title, linkHref, linkText) {
  *   sessions: ReturnType<import('./sessions.js').createSessionStore>,
  *   oidc: ReturnType<import('./oidc.js').createOidc>,
  *   innerAuth: ReturnType<import('./inner-auth.js').createInnerAuth>,
+ *   devices: ReturnType<import('./devices.js').createDeviceStore>,
+ *   androidApp: { package: string, sha256: string[] },
  *   hostMode: boolean,
  *   manifestColor?: string,
  *   sessionMaxAgeMs: number,
+ *   now?: () => number,
  *   logger?: { info(...a: unknown[]): void, warn(...a: unknown[]): void },
  * }} options
  */
-export function createGate({ publicUrl, upstream, sessions, oidc, innerAuth, hostMode, manifestColor, sessionMaxAgeMs, logger = console }) {
+export function createGate({ publicUrl, upstream, sessions, oidc, innerAuth, devices, androidApp, hostMode, manifestColor, sessionMaxAgeMs, now = Date.now, logger = console }) {
   const publicOrigin = new URL(publicUrl).origin;
   const publicHost = new URL(publicUrl).host.toLowerCase();
 
@@ -124,7 +126,14 @@ export function createGate({ publicUrl, upstream, sessions, oidc, innerAuth, hos
 
   const sessionOf = (req) => sessions.lookup(parseCookies(req.headers.cookie).get(SESSION_COOKIE));
 
-  const upstreamHeaders = async (req) => {
+  const pairing = createPairing({ publicOrigin, sessionOf, devices, scheme: androidApp.package, now, logger });
+
+  const assetLinks = androidApp.sha256.length === 0 ? undefined : [{
+    relation: ['delegate_permission/common.handle_all_urls'],
+    target: { namespace: 'android_app', package_name: androidApp.package, sha256_cert_fingerprints: androidApp.sha256 },
+  }];
+
+  const upstreamHeaders = async (req, device) => {
     const target = new URL(upstream());
     const connectionTokens = new Set(String(req.headers.connection ?? '').toLowerCase().split(',').map((t) => t.trim()).filter(Boolean));
     const headers = {};
@@ -134,7 +143,11 @@ export function createGate({ publicUrl, upstream, sessions, oidc, innerAuth, hos
       if (name.startsWith('x-forwarded-') || name.startsWith('cf-')) continue;
       headers[name] = value;
     }
-    const passthrough = [...parseCookies(req.headers.cookie)]
+    if (device !== undefined) {
+      delete headers.authorization;
+      headers[DEVICE_HEADER] = device.id;
+    }
+    const passthrough = device !== undefined ? [] : [...parseCookies(req.headers.cookie)]
       .filter(([name]) => name !== SESSION_COOKIE && name !== LOGIN_COOKIE && !name.startsWith('dsh-auth-'))
       .map(([name, value]) => `${name}=${value}`);
     headers.cookie = [...passthrough, await innerAuth.cookie()].join('; ');
@@ -145,8 +158,8 @@ export function createGate({ publicUrl, upstream, sessions, oidc, innerAuth, hos
     return { target, headers };
   };
 
-  const forward = async (req, res, { retried = false } = {}) => {
-    const { target, headers } = await upstreamHeaders(req);
+  const forward = async (req, res, { retried = false, device } = {}) => {
+    const { target, headers } = await upstreamHeaders(req, device);
     const wantsHtml = isNavigation(req) || String(req.headers.accept ?? '').includes('text/html');
     const manifest = manifestColor !== undefined && new URL(req.url ?? '/', publicOrigin).pathname === MANIFEST_PATH;
     if ((hostMode && wantsHtml) || manifest) headers['accept-encoding'] = 'identity';
@@ -165,7 +178,7 @@ export function createGate({ publicUrl, upstream, sessions, oidc, innerAuth, hos
           innerAuth.invalidate();
           if (bodyless) {
             upstreamRes.resume();
-            forward(req, res, { retried: true }).then(resolve, (error) => {
+            forward(req, res, { retried: true, device }).then(resolve, (error) => {
               logger.warn('pocketid-remote: retry failed', error);
               if (!res.headersSent) res.writeHead(502);
               res.end();
@@ -173,6 +186,13 @@ export function createGate({ publicUrl, upstream, sessions, oidc, innerAuth, hos
             });
             return;
           }
+        }
+        if (upstreamRes.statusCode === 401 && device !== undefined) {
+          // The gate's own DSH cookie was refused. A 401 would tell the app its token is dead.
+          upstreamRes.resume();
+          sendJson(res, 503, { error: 'dsh-signin-pending' });
+          resolve();
+          return;
         }
         const responseHeaders = { ...upstreamRes.headers };
         for (const name of Object.keys(responseHeaders)) if (HOP_BY_HOP.has(name)) delete responseHeaders[name];
@@ -222,6 +242,13 @@ export function createGate({ publicUrl, upstream, sessions, oidc, innerAuth, hos
     });
   };
 
+  const handleDevice = (req, res, token) => {
+    const device = devices.lookup(token);
+    if (device === undefined) return sendJson(res, 401, { error: 'device-unknown' });
+    if (!originAllowed(req, { navigation: false }) || !deviceMay(device, req)) return sendJson(res, 403, { error: 'forbidden' });
+    return forward(req, res, { device });
+  };
+
   const handleAuth = async (req, res, url) => {
     if (url.pathname === '/auth/login') {
       if (req.method !== 'GET') return plainPage(res, 405, 'Method not allowed', '/', 'Back');
@@ -258,7 +285,9 @@ export function createGate({ publicUrl, upstream, sessions, oidc, innerAuth, hos
       if (url.searchParams.get('all') === '1') {
         if (sessionOf(req) === undefined) return plainPage(res, 401, 'Sign in first', '/auth/login', 'Sign in');
         sessions.revokeAll();
-        logger.info('pocketid-remote: every session revoked');
+        devices.revokeAll();
+        pairing.clear();
+        logger.info('pocketid-remote: every session and device revoked');
       } else {
         sessions.revoke(parseCookies(req.headers.cookie).get(SESSION_COOKIE));
       }
@@ -269,6 +298,7 @@ export function createGate({ publicUrl, upstream, sessions, oidc, innerAuth, hos
       });
       return res.end();
     }
+    if (await pairing.handle(req, res, url)) return undefined;
     return plainPage(res, 404, 'Not found', '/', 'Back');
   };
 
@@ -279,8 +309,13 @@ export function createGate({ publicUrl, upstream, sessions, oidc, innerAuth, hos
         return res.end('misdirected request\n');
       }
       const url = new URL(req.url ?? '/', publicOrigin);
+      const token = bearerToken(req);
+      if (token !== undefined && url.pathname !== '/auth/device/revoke') return handleDevice(req, res, token);
       const navigation = isNavigation(req);
       if (url.pathname.startsWith('/auth/')) return handleAuth(req, res, url);
+      if (url.pathname === ASSET_LINKS_PATH && req.method === 'GET') {
+        return assetLinks === undefined ? sendJson(res, 404, { error: 'not-found' }) : sendJson(res, 200, assetLinks);
+      }
       if (!originAllowed(req, { navigation })) {
         res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' });
         return res.end('forbidden\n');
@@ -305,7 +340,7 @@ export function createGate({ publicUrl, upstream, sessions, oidc, innerAuth, hos
       };
       if (!hostMatches(req)) return refuse(421, 'Misdirected Request');
       if (req.headers.origin !== publicOrigin) return refuse(403, 'Forbidden');
-      if (sessionOf(req) === undefined) return refuse(401, 'Unauthorized');
+      if (bearerToken(req) !== undefined || sessionOf(req) === undefined) return refuse(401, 'Unauthorized');
       const { target, headers } = await upstreamHeaders(req);
       headers.connection = 'Upgrade';
       headers.upgrade = req.headers.upgrade;

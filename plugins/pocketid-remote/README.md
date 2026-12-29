@@ -36,6 +36,30 @@ Swipes that start inside a horizontally scrolling block, such as code or a table
 
 The CSS keys on DSH's `data-sidebar-drawer`, `data-shell-bottom`, `data-sidebar-scrollport`, and `data-sidebar-list-area` attributes. The composer padding also matches the `_composerSeat` class suffix, which a DSH rename could break, so check it after DSH updates.
 
+## Paired devices
+
+The Android app does not use a browser session. It pairs once and gets its own token, which reaches only the paths below.
+
+1. The app opens `/auth/device?challenge=…&state=…&name=…` in a browser, where `challenge` is a PKCE S256 challenge. After sign-in, a consent page names the device, the account, and what the device may do.
+2. Approving redirects to `dev.haelp.dsh:/pair?code=…&state=…`. Cancel redirects to `dev.haelp.dsh:/pair?error=access_denied&state=…`.
+3. The app sends `{ code, verifier }` as JSON to `POST /auth/device/token`, without an `Authorization` header, and receives `{ token, id, scopes }`. A code lasts two minutes and any attempt uses it up.
+
+The app then sends `Authorization: Bearer dshd_…`. An unknown token gets 401, and any other path gets 403.
+
+| Scope | Requests |
+| --- | --- |
+| `status` | `GET /notify/state`, `/notify/app/summary`, `/notify/app/transcript`, and `POST /notify/subscribe`, `/unsubscribe`, `/test`, `/settings` |
+| `approve` | `POST /notify/app/answer`, `/notify/app/stop`, `/notify/app/pause` |
+| `prompt` | `POST /notify/app/prompt` |
+
+Pairing grants all three. `prompt` and `approve` let the phone run work on this computer, so treat a paired phone like a signed-in browser.
+
+Requests from a device reach DSH with its id in `x-dsh-device`, without the token or any browser cookies. Copies of that header sent by clients are dropped. If DSH refuses the gate's own cookie, the device gets 503 instead of 401 and should retry.
+
+A device expires after `deviceDays` without use. To remove one sooner, use `/auth/devices` in a signed-in browser, or let the app call `POST /auth/device/revoke` with its token. Each removal, including expiry, emits `pocketid-remote/device-revoked` with `{ id }` on the host context, so other plugins can drop what they stored for it. Expired devices are removed within ten minutes while DSH runs. The store at `$DSH_HOME/pocketid-remote/devices.json` (mode 0600) holds only SHA-256 hashes of tokens.
+
+`/.well-known/assetlinks.json` links the domain to the app's signing certificate, which lets the app open DSH without a browser bar. It answers 404 until `androidApp.sha256` is set.
+
 ## Setup
 
 1. Create a confidential OIDC client in Pocket ID with PKCE enabled.
@@ -64,6 +88,10 @@ The CSS keys on DSH's `data-sidebar-drawer`, `data-shell-bottom`, `data-sidebar-
     allowedGroups: [admins]
     listen: { host: 127.0.0.1, port: 3081 }
     sessionDays: 30
+    deviceDays: 90                          # days without use before a paired device expires
+    androidApp:
+      package: dev.haelp.dsh                # also the URL scheme that receives the pairing code
+      sha256: []                            # signing certificate fingerprints, AA:BB:…
     hostMode: true
     mobile: true
     manifestColor: '#151517'                # or false to serve DSH's manifest unchanged
@@ -74,9 +102,9 @@ A same-id patch replaces the whole `config`, so restate `publicUrl` in any overr
 ## Signing out
 
 - `/auth/logout` ends this browser's session and the Pocket ID session.
-- `/auth/logout?all=1` ends every remote session. It requires a signed-in browser.
+- `/auth/logout?all=1` ends every remote session and revokes every paired device. It requires a signed-in browser.
 
-Removing a user from the allowed group blocks new sign-ins. Sessions that already exist keep working until they expire or you sign out everywhere.
+Removing a user from the allowed group blocks new sign-ins. Sessions and paired devices that already exist keep working until they expire or you sign out everywhere.
 
 ## Test
 

@@ -9,6 +9,7 @@ import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { createDeviceStore } from './devices.js';
 import { createGate } from './gate.js';
 import { createInnerAuth, launchUrl } from './inner-auth.js';
 import { mobileRows } from './mobile.js';
@@ -19,6 +20,7 @@ export const name = 'pocketid-remote';
 export const inject = ['webServer', 'connection'];
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const DEVICE_SWEEP_MS = 10 * 60 * 1000;
 
 const DEFAULTS = {
   listen: { host: '127.0.0.1', port: 3081 },
@@ -27,6 +29,8 @@ const DEFAULTS = {
   clientSecretKeychain: 'dsh-remote-pocketid',
   allowedGroups: ['admins'],
   sessionDays: 30,
+  deviceDays: 90,
+  androidApp: { package: 'dev.haelp.dsh', sha256: [] },
   hostMode: true,
   mobile: true,
   manifestColor: '#151517',
@@ -34,7 +38,7 @@ const DEFAULTS = {
 
 /** Validate the row config, filling defaults. Throws on anything unusable. */
 export function resolveConfig(config = {}) {
-  const merged = { ...DEFAULTS, ...config, listen: { ...DEFAULTS.listen, ...config.listen } };
+  const merged = { ...DEFAULTS, ...config, listen: { ...DEFAULTS.listen, ...config.listen }, androidApp: { ...DEFAULTS.androidApp, ...config.androidApp } };
   const fail = (message) => { throw new Error(`pocketid-remote: ${message}`); };
   let publicUrl;
   try {
@@ -54,6 +58,12 @@ export function resolveConfig(config = {}) {
   }
   if (!Number.isInteger(merged.listen.port) || merged.listen.port < 1 || merged.listen.port > 65535) fail('listen.port must be a TCP port');
   if (!(Number.isFinite(merged.sessionDays) && merged.sessionDays > 0 && merged.sessionDays <= 365)) fail('sessionDays must be between 0 and 365');
+  if (!(Number.isFinite(merged.deviceDays) && merged.deviceDays >= 1 && merged.deviceDays <= 365)) fail('deviceDays must be between 1 and 365');
+  // The package name doubles as the app's URL scheme, which is lowercase and has no underscores.
+  if (!/^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)+$/.test(String(merged.androidApp.package))) fail('androidApp.package must be lowercase letters, digits, and dots');
+  if (!Array.isArray(merged.androidApp.sha256) || !merged.androidApp.sha256.every((f) => /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(String(f)))) {
+    fail('androidApp.sha256 must list colon-separated uppercase SHA-256 fingerprints');
+  }
   for (const key of ['hostMode', 'mobile']) if (typeof merged[key] !== 'boolean') fail(`${key} must be true or false`);
   if (merged.manifestColor !== false && !/^#[0-9a-f]{6}$/i.test(String(merged.manifestColor))) fail('manifestColor must be a #rrggbb color or false');
   return { ...merged, publicUrl: publicUrl.origin };
@@ -89,6 +99,28 @@ export function apply(ctx, rawConfig) {
     file: join(dshHome(), 'pocketid-remote', 'sessions.json'),
     maxAgeMs: config.sessionDays * DAY_MS,
   });
+  const devices = createDeviceStore({
+    file: join(dshHome(), 'pocketid-remote', 'devices.json'),
+    maxIdleMs: config.deviceDays * DAY_MS,
+    onRemoved: (id) => {
+      try {
+        ctx.emit('pocketid-remote/device-revoked', { id });
+      } catch (error) {
+        logger.warn('pocketid-remote: a device-revoked listener failed', error);
+      }
+    },
+  });
+  ctx.effect(() => {
+    const timer = setInterval(() => {
+      try {
+        devices.prune();
+      } catch (error) {
+        logger.warn('pocketid-remote: could not remove expired devices', error);
+      }
+    }, DEVICE_SWEEP_MS);
+    timer.unref();
+    return () => clearInterval(timer);
+  }, 'pocketid-remote: expired device sweep');
   const upstream = () => ctx.webServer.getOrigin();
   const gate = createGate({
     publicUrl: config.publicUrl,
@@ -103,6 +135,8 @@ export function apply(ctx, rawConfig) {
       allowedGroups: config.allowedGroups,
     }),
     innerAuth: createInnerAuth({ origin: upstream, authenticatedUrl: (base) => launchUrl(ctx, base) }),
+    devices,
+    androidApp: config.androidApp,
     hostMode: config.hostMode,
     manifestColor: config.manifestColor === false ? undefined : config.manifestColor,
     sessionMaxAgeMs: config.sessionDays * DAY_MS,
