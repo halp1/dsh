@@ -34,6 +34,11 @@ Plugins for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness),
 | [wco](plugins/wco) | none |
 | [workspace-recency](plugins/workspace-recency) | tsdown |
 
+| App | What it is |
+| --- | --- |
+| [android](apps/android) | Native Android app |
+| [heartbeat](apps/heartbeat) | Cloudflare Worker that alerts when the Mac drops off mid-run |
+
 ## Develop
 
 ```sh
