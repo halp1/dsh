@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:icon="@drawable/ic_shortcut_prompt"
+        android:shortcutDisabledMessage="@string/shortcut_disabled"
+        android:shortcutId="prompt"
+        android:shortcutShortLabel="@string/shortcut_prompt">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="dev.haelp.dsh.ui.PromptActivity"
+            android:targetPackage="dev.haelp.dsh" />
+    </shortcut>
+    <shortcut
+        android:icon="@drawable/ic_shortcut_sessions"
+        android:shortcutDisabledMessage="@string/shortcut_disabled"
+        android:shortcutId="sessions"
+        android:shortcutShortLabel="@string/shortcut_sessions">
+        <intent
+            android:action="android.intent.action.MAIN"
+            android:targetClass="dev.haelp.dsh.ui.HomeActivity"
+            android:targetPackage="dev.haelp.dsh" />
+    </shortcut>
+</shortcuts>

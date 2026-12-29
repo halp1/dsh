@@ -1,0 +1,29 @@
+[versions]
+agp = "9.5.3"
+kotlin = "2.5.0"
+composeBom = "2026.12.00"
+
+[libraries]
+activity-compose = "androidx.activity:activity-compose:1.13.1"
+android-browser-helper = "com.google.androidbrowserhelper:androidbrowserhelper:2.8.0"
+biometric = "androidx.biometric:biometric:1.4.0"
+browser = "androidx.browser:browser:1.10.0"
+compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
+compose-material3 = { module = "androidx.compose.material3:material3" }
+core-ktx = "androidx.core:core-ktx:1.20.0"
+core-splashscreen = "androidx.core:core-splashscreen:1.2.0"
+glance-appwidget = "androidx.glance:glance-appwidget:1.2.0"
+glance-material3 = "androidx.glance:glance-material3:1.2.0"
+junit = "junit:junit:4.13.2"
+lifecycle-runtime-compose = "androidx.lifecycle:lifecycle-runtime-compose:2.11.1"
+okhttp = "com.squareup.okhttp3:okhttp:5.5.1"
+serialization-json = "org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0"
+unifiedpush-connector = "org.unifiedpush.android:connector:3.3.6"
+unifiedpush-fcm = "org.unifiedpush.android:embedded-fcm-distributor:3.1.0"
+work-runtime = "androidx.work:work-runtime:2.12.0"
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }

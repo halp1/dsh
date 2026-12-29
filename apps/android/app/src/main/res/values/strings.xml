@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DSH</string>
+    <string name="prompt_label">DSH prompt</string>
+    <string name="shortcut_prompt">New prompt</string>
+    <string name="shortcut_sessions">Sessions</string>
+    <string name="shortcut_disabled">Not available</string>
+    <string name="tile_mode">DSH alerts</string>
+    <string name="tile_pause">Pause agents</string>
+    <string name="widget_label">DSH sessions</string>
+</resources>
