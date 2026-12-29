@@ -1,0 +1,22 @@
+{
+  "name": "dsh-heartbeat",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "cf dev",
+    "test": "vitest run",
+    "typecheck": "cf workers types && tsc",
+    "deploy:check": "cf deploy --dry-run"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.0.0",
+    "@cloudflare/vitest-plugin": "^1.8.3",
+    "cf": "^1.0.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.0.0",
+    "vitest": "^5.0.5"
+  },
+  "engines": {
+    "node": "^22.23.0 || ^24.22.0 || ^26.12.0"
+  }
+}

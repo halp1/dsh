@@ -1,0 +1,7 @@
+# Makes this folder its own pnpm root, separate from the repo workspace.
+packages:
+  - "."
+
+allowBuilds:
+  esbuild: true
+  workerd: true
