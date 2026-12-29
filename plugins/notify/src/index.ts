@@ -419,7 +419,7 @@ export function apply(ctx: Context, rawConfig?: unknown): void {
   const appRoute = (
     path: string,
     method: 'GET' | 'POST',
-    run: (input: { url: URL, body: Record<string, unknown>, signal: AbortSignal }) => unknown,
+    run: (input: { body: Record<string, unknown>, signal: AbortSignal }) => unknown,
     maxBytes?: number,
   ): Route => ({
     kind: 'exact',
@@ -431,7 +431,7 @@ export function apply(ctx: Context, rawConfig?: unknown): void {
       const abort = new AbortController()
       res.once('close', () => abort.abort())
       try {
-        const value = await run({ url: new URL(req.url ?? '/', 'http://dsh.internal'), body, signal: abort.signal })
+        const value = await run({ body, signal: abort.signal })
         if (!res.destroyed) sendJson(res, 200, value)
       } catch (error) {
         if (res.destroyed) return
@@ -443,7 +443,6 @@ export function apply(ctx: Context, rawConfig?: unknown): void {
 
   const routes: Route[] = [
     appRoute(APP_PATHS.summary, 'GET', async ({ signal }) => ({ ...await app.summary(signal), ...await stateBody() })),
-    appRoute(APP_PATHS.transcript, 'GET', ({ url, signal }) => app.transcript(url.searchParams.get('session'), signal)),
     appRoute(APP_PATHS.answer, 'POST', ({ body }) => app.answer(body)),
     appRoute(APP_PATHS.stop, 'POST', ({ body }) => app.stop(body)),
     appRoute(APP_PATHS.pause, 'POST', ({ body }) => {

@@ -48,7 +48,7 @@ The app then sends `Authorization: Bearer dshd_…`. An unknown token gets 401, 
 
 | Scope | Requests |
 | --- | --- |
-| `status` | `GET /notify/state`, `/notify/app/summary`, `/notify/app/transcript`, and `POST /notify/subscribe`, `/unsubscribe`, `/test`, `/settings` |
+| `status` | `GET /notify/state`, `/notify/app/summary`, and `POST /notify/subscribe`, `/unsubscribe`, `/test`, `/settings` |
 | `approve` | `POST /notify/app/answer`, `/notify/app/stop`, `/notify/app/pause` |
 | `prompt` | `POST /notify/app/prompt` |
 

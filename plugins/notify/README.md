@@ -112,7 +112,6 @@ All of these sit behind the `connection` Host/Origin check and browser login, ex
 | `POST /notify/unsubscribe` | `{ id }` or `{ endpoint }` |
 | `POST /notify/test` | `{ id? }`, ignores the mode |
 | `GET /notify/app/summary` | running, waiting, and recent sessions, workspaces, and the state above |
-| `GET /notify/app/transcript?session=` | the latest messages as plain text |
 | `POST /notify/app/answer` | `{ id, decision }`, `{ id, text }`, or `{ id, answers }` |
 | `POST /notify/app/stop` | `{ sessionId }` |
 | `POST /notify/app/pause` | `{ paused, sessionId? }`, every running session without an id. Needs `dsh-plugin-pause` |

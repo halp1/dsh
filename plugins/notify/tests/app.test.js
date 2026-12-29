@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { createAppService, transcriptMessages } from '../src/app.ts'
+import { createAppService } from '../src/app.ts'
 import { callDetail, clampBytes } from '../src/detail.ts'
 import { createHeartbeat } from '../src/heartbeat.ts'
 import { createInteractions, questionOutcome } from '../src/interactions.ts'
@@ -93,8 +93,8 @@ test('failures no retry can fix are told apart from ones it can', async () => {
   assert.throws(() => app.pause({ paused: true }), { status: 501 })
 })
 
-test('the summary lists real sessions with a position that moves on every event', async () => {
-  const row = (sessionId, extra) => ({ sessionId, updatedAt: 1, running: false, blank: false, projections: { asOfSeq: 9, values: { title: 'T' } }, ...extra })
+test('the summary lists real sessions', async () => {
+  const row = (sessionId, extra) => ({ sessionId, updatedAt: 1, running: false, blank: false, projections: { values: { title: 'T' } }, ...extra })
   const app = createAppService({
     interactions: createInteractions(),
     status: { list: () => [], ids: () => [] },
@@ -103,22 +103,8 @@ test('the summary lists real sessions with a position that moves on every event'
     pauser: () => undefined,
   })
   const summary = await app.summary(new AbortController().signal)
-  assert.deepEqual(summary.recent.map(({ sessionId, title, revision }) => [sessionId, title, revision]), [['a', 'T', 9], ['e', 'Work', undefined]])
+  assert.deepEqual(summary.recent.map(({ sessionId, title }) => [sessionId, title]), [['a', 'T'], ['e', 'Work']])
   assert.deepEqual(summary.workspaces, [{ id: 'w', title: 'Work' }])
-})
-
-test('transcripts keep the newest words and drop everything else', () => {
-  const event = (seq, type, data) => ({ event: { seq, time: seq, type, data } })
-  const messages = transcriptMessages([
-    event(1, 'user/message', { source: { kind: 'user' }, content: [{ type: 'text', text: 'question' }] }),
-    event(2, 'user/message', { source: { kind: 'reminder' }, content: [{ type: 'text', text: 'hidden' }] }),
-    event(3, 'assistant/message', { message: { content: [{ type: 'reasoning', text: 'secret' }, { type: 'tool-call', id: 'x' }] } }),
-    ...Array.from({ length: 30 }, (_, i) => event(i + 4, 'assistant/message', { message: { content: [{ type: 'text', text: 'y'.repeat(20_000) }] } })),
-  ])
-  assert.equal(messages.at(-1).seq, 33)
-  assert.equal(messages.at(-1).truncated, true)
-  assert.ok(Buffer.byteLength(messages.map(m => m.text).join('')) <= 200_000)
-  assert.ok(!JSON.stringify(messages).includes('hidden'))
 })
 
 test('status tracks a run and spaces out its pushes', async () => {

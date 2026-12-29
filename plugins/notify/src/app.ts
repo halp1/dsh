@@ -1,15 +1,13 @@
 /**
- * What the Android app asks the host for: a summary, a readable transcript,
- * and the actions behind its buttons.
+ * What the Android app asks the host for: a summary, and the actions behind its
+ * buttons.
  * @module dsh-plugin-notify/app
  */
-import { clampBytes } from './detail.ts'
 import { parseAnswer, type Interactions, type InteractionView } from './interactions.ts'
 import type { RunningSession, StatusTracker } from './status.ts'
 
 export const APP_PATHS = {
   summary: '/notify/app/summary',
-  transcript: '/notify/app/transcript',
   answer: '/notify/app/answer',
   stop: '/notify/app/stop',
   pause: '/notify/app/pause',
@@ -17,9 +15,6 @@ export const APP_PATHS = {
 } as const
 
 const RECENT_SESSIONS = 30
-const TRANSCRIPT_MESSAGES = 60
-const MESSAGE_BYTES = 12_000
-const TRANSCRIPT_BYTES = 200_000
 const MAX_ATTACHMENTS = 10
 const PROMPT_TIMEOUT_MS = 60_000
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -36,16 +31,12 @@ interface SummaryRow {
   readonly running: boolean
   readonly blank: boolean
   readonly origin?: string
-  readonly projections?: { readonly asOfSeq?: number, readonly values?: { readonly title?: unknown } }
+  readonly projections?: { readonly values?: { readonly title?: unknown } }
 }
 
 /** The slice of the host's Session Controller this module calls. */
 export interface SessionControllerLike {
   list(request: object, signal: AbortSignal): Promise<{ items: readonly SummaryRow[] }>
-  events(request: { address: { kind: 'session', sessionId: string }, maxMessages: number }, signal: AbortSignal): Promise<{
-    records: readonly { event: { type: string, seq: number, time: number, data: any } }[]
-    hasMore: boolean
-  }>
   create(request: { sessionId: string, workspaceId?: string }): Promise<{ sessionId: string }>
   prompt(request: {
     requestId: string, sessionId: string, mode: 'queue' | 'steer', content: readonly PromptPart[], clientTimeZone?: string
@@ -85,37 +76,11 @@ export interface AppSummary {
     sessionId: string
     title: string
     workspaceId?: string
-    /** Last user activity. Replies do not move it. */
     updatedAt: number
-    /** Log position, which any new event moves. */
-    revision?: number
     running: boolean
   }[]
   readonly workspaces: readonly { id: string, title: string }[]
   readonly canPause: boolean
-}
-
-const textOf = (content: unknown): string => {
-  if (typeof content === 'string') return content
-  if (!Array.isArray(content)) return ''
-  return content.flatMap(part => part?.type === 'text' && typeof part.text === 'string' ? [part.text] : []).join('\n').trim()
-}
-
-/** The person's and the model's words, newest last, within a byte budget. */
-export function transcriptMessages(records: readonly { event: { type: string, seq: number, time: number, data: any } }[]) {
-  const messages: { seq: number, role: 'user' | 'assistant', text: string, at: number, truncated?: true }[] = []
-  let budget = TRANSCRIPT_BYTES
-  for (const { event } of [...records].reverse()) {
-    const fromUser = event.type === 'user/message' && event.data?.source?.kind === 'user'
-    if (!fromUser && event.type !== 'assistant/message') continue
-    const full = textOf(fromUser ? event.data.content : event.data?.message?.content)
-    if (full === '') continue
-    const { text, truncated } = clampBytes(full, Math.min(MESSAGE_BYTES, budget))
-    if (text === '') break
-    budget -= Buffer.byteLength(text, 'utf8')
-    messages.push({ seq: event.seq, role: fromUser ? 'user' : 'assistant', text, at: event.time, ...(truncated ? { truncated } : {}) })
-  }
-  return messages.reverse()
 }
 
 const PERMANENT = new Map([
@@ -218,19 +183,12 @@ export function createAppService(deps: AppDeps) {
               title: typeof title === 'string' && title !== '' ? title : workspace?.title ?? 'Untitled',
               ...(workspace === undefined ? {} : { workspaceId: workspace.id }),
               updatedAt: row.updatedAt,
-              ...(row.projections?.asOfSeq === undefined ? {} : { revision: row.projections.asOfSeq }),
               running: row.running,
             }
           }),
         workspaces: workspaces.map(({ id, title }) => ({ id, title })),
         canPause: deps.pauser() !== undefined,
       }
-    }),
-
-    transcript: (sessionId: string | null, signal: AbortSignal) => attempt(async () => {
-      if (sessionId === null || sessionId === '') throw new AppError(400, 'name a session')
-      const page = await controller().events({ address: { kind: 'session', sessionId }, maxMessages: TRANSCRIPT_MESSAGES }, signal)
-      return { sessionId, messages: transcriptMessages(page.records), hasMore: page.hasMore }
     }),
 
     answer(body: Record<string, unknown>): { status: 'answered' | 'gone' } {

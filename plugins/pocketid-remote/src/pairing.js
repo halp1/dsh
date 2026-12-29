@@ -14,7 +14,7 @@ const MAX_NAME = 80;
 
 /** What each scope lets a device do, as the consent page states it. */
 const SCOPE_LABELS = {
-  status: 'See sessions and transcripts, and manage notifications',
+  status: 'See what sessions are doing, and manage notifications',
   approve: 'Answer approvals and questions, and stop or pause agents',
   prompt: 'Send prompts that run on this computer',
 };
@@ -24,7 +24,6 @@ export const SCOPES = Object.keys(SCOPE_LABELS);
 const SCOPED_ROUTES = new Map([
   ['GET /notify/state', 'status'],
   ['GET /notify/app/summary', 'status'],
-  ['GET /notify/app/transcript', 'status'],
   ['POST /notify/subscribe', 'status'],
   ['POST /notify/unsubscribe', 'status'],
   ['POST /notify/test', 'status'],
