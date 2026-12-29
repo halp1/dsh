@@ -105,10 +105,24 @@ Override from the profile's `cordis.patch.yml`:
     # baseManifest: /path/to/manifest.webmanifest   # override the auto-located one
 ```
 
+## Contributing manifest fields
+
+Other host plugins can edit the manifest on each request, for example to add
+shortcuts or a share target:
+
+```js
+ctx.on('wco/manifest', (manifest) => {
+  (manifest.shortcuts ??= []).push({ name: 'New chat', url: '/?new=1' });
+});
+```
+
+Listeners must be synchronous. The manifest is served without a login, so never
+add private data such as session titles or workspace names.
+
 ## Development
 
 ```bash
-node --test test/*.test.js   # 31 tests, no DOM dependency
+node --test test/*.test.js   # no DOM dependency
 ```
 
 No build step: the node half is plain ESM, and the page runtime is serialized

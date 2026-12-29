@@ -106,6 +106,8 @@ export function apply(ctx, rawConfig = {}) {
       basePath,
       displayOverride: config.displayOverride,
       manifest: config.manifestFields,
+      contribute: (manifest) => { ctx.emit('wco/manifest', manifest); },
+      warn: (message) => { logger.warn(message); },
     });
     ctx.effect(
       () => ctx.webServer.register({ kind: 'exact', path: MANIFEST_PATH, auth: 'anonymous', handler }),

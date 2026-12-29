@@ -79,6 +79,34 @@ test('handler answers HEAD without a body and rejects other methods', async () =
   assert.equal(post.status, 405);
 });
 
+test('contributors edit a fresh manifest per request and cannot break the route', async () => {
+  const warnings = [];
+  const fields = { shortcuts: [{ name: 'New chat', url: '/' }] };
+  let contribute = (manifest) => {
+    manifest.shortcuts.push({ name: 'Work', url: '/w' });
+    throw new Error('late failure');
+  };
+  const handler = createManifestHandler({
+    basePath: undefined,
+    displayOverride: ['standalone'],
+    manifest: fields,
+    contribute: (manifest) => contribute(manifest),
+    warn: (message) => warnings.push(message),
+  });
+  const read = async () => {
+    const res = fakeRes();
+    await handler({ method: 'GET' }, res);
+    assert.equal(res.status, 200);
+    return JSON.parse(res.body);
+  };
+  assert.equal((await read()).shortcuts.length, 2);
+  assert.equal((await read()).shortcuts.length, 2, 'edits do not accumulate');
+  assert.match(warnings[0], /late failure/);
+
+  contribute = (manifest) => { manifest.self = manifest; };
+  assert.deepEqual((await read()).shortcuts, fields.shortcuts, 'unserialisable edits are dropped');
+});
+
 test('locateBaseManifest honours an explicit path', () => {
   assert.equal(locateBaseManifest('/x/m.webmanifest'), '/x/m.webmanifest');
 });

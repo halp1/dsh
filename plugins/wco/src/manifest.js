@@ -120,21 +120,36 @@ export function patchManifest(base, { displayOverride, manifest = {} }) {
 
 /**
  * Build the node:http handler for {@link MANIFEST_PATH}.
- * @param options - manifest path, display chain and field overrides.
+ * @param options - manifest path, display chain, field overrides, and an
+ *   optional synchronous `contribute` that edits a fresh copy per request.
+ *   When it throws, `warn` is told and the route still answers.
  * @returns a route handler.
  */
-export function createManifestHandler({ basePath, displayOverride, manifest }) {
+export function createManifestHandler({ basePath, displayOverride, manifest, contribute, warn = () => {} }) {
   return async (req, res) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.writeHead(405, { allow: 'GET, HEAD' });
       res.end();
       return;
     }
-    const body = JSON.stringify(
+    let body = JSON.stringify(
       patchManifest(await readBaseManifest(basePath), { displayOverride, manifest }),
       null,
       2,
     );
+    if (contribute !== undefined) {
+      const draft = JSON.parse(body);
+      try {
+        contribute(draft);
+      } catch (error) {
+        warn(`wco: a manifest contributor failed: ${error?.errors?.[0]?.message ?? error?.message ?? error}`);
+      }
+      try {
+        body = JSON.stringify(draft, null, 2);
+      } catch (error) {
+        warn(`wco: ignoring contributed manifest fields that are not JSON: ${error.message}`);
+      }
+    }
     res.writeHead(200, {
       'content-type': 'application/manifest+json',
       // Chromium compares the fetched manifest against the installed copy on
