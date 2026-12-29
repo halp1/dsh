@@ -26,6 +26,10 @@ function startUpstream() {
   const server = createServer((req, res) => {
     const url = new URL(req.url, 'http://upstream');
     seen.push({ path: url.pathname, headers: req.headers });
+    if (req.headers['sec-fetch-site'] === 'cross-site') {
+      res.writeHead(403);
+      return res.end('forbidden');
+    }
     if (url.searchParams.get('token') === 'launch') {
       res.writeHead(303, { location: './', 'set-cookie': `${DSH_COOKIE}=good; Path=/; Max-Age=2592000; HttpOnly` });
       return res.end();
@@ -206,6 +210,19 @@ test('a signed-in browser reaches DSH with the gate cookie, host mode, and no DS
   assert.equal(crossOrigin.status, 403);
   const crossSite = await send('/api/echo', { method: 'POST', body: 'x', headers: { cookie, 'sec-fetch-site': 'cross-site' } });
   assert.equal(crossSite.status, 403);
+});
+
+test('a cross-site launch opens the app page and nothing else', async () => {
+  const { session } = await signIn();
+  const launch = { cookie: `${SESSION_COOKIE}=${session}`, 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate' };
+  for (const [path, method, status] of [
+    ['/', 'GET', 200],
+    ['/?session=42', 'GET', 200],
+    ['/', 'POST', 403],
+    ['/api/echo', 'GET', 403],
+  ]) {
+    assert.equal((await send(path, { method, headers: launch })).status, status, `${method} ${path}`);
+  }
 });
 
 test('the install manifest is public and paints the system bars with the dark base', async () => {

@@ -80,6 +80,12 @@ function isNavigation(req) {
   return (req.method === 'GET' || req.method === 'HEAD') && String(req.headers.accept ?? '').includes('text/html');
 }
 
+/** A page load of the app itself, the only request another site or app may start. */
+function isAppLaunch(req) {
+  return (req.method === 'GET' || req.method === 'HEAD') && isNavigation(req)
+    && new URL(req.url ?? '/', 'http://gate').pathname === '/';
+}
+
 function plainPage(res, status, title, linkHref, linkText) {
   const body = `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title>`
     + '<body style="font:16px/1.5 system-ui,sans-serif;margin:0;min-height:100dvh;display:grid;place-content:center;gap:12px;text-align:center">'
@@ -134,6 +140,8 @@ export function createGate({ publicUrl, upstream, sessions, oidc, innerAuth, hos
     headers.cookie = [...passthrough, await innerAuth.cookie()].join('; ');
     headers.host = target.host;
     if (req.headers.origin !== undefined) headers.origin = target.origin;
+    // DSH refuses every cross-site request, including a launch from another app or a link.
+    if (isAppLaunch(req)) delete headers['sec-fetch-site'];
     return { target, headers };
   };
 
