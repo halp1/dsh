@@ -21,6 +21,10 @@ A pause ends when the session goes idle or DSH restarts. With a draft in the
 composer, DSH replaces Stop with Send, so Pause hides until the draft is sent
 or cleared. Resume stays visible beside Send.
 
+Host plugins can use the same controls through the `sessionPause` service:
+`isPaused(id)`, `pause(id)`, which returns false when the session is not
+running, and `resume(id)`.
+
 ## Placement
 
 The composer offers no slot beside Stop. The plugin finds Stop as the toolbar

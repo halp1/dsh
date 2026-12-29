@@ -7,6 +7,7 @@ function harness() {
   const listeners = {};
   const routes = {};
   const cleanups = [];
+  const services = {};
   const agents = new Map();
   const ctx = {
     agents,
@@ -14,6 +15,7 @@ function harness() {
     on: (event, listener) => { listeners[event] = listener; },
     effect: (setup) => { cleanups.push(setup()); },
     inject: (_services, setup) => setup(ctx),
+    provide: (name, value) => { services[name] = value; },
   };
   apply(ctx);
   const add = (id, header = {}) => agents.set(id, { id, status: 'running', session: { header } });
@@ -32,6 +34,7 @@ function harness() {
   return {
     listeners,
     agents,
+    service: services.sessionPause,
     unload: () => cleanups.forEach(cleanup => cleanup?.()),
     stream: (options, source) => read(listeners['llm/stream'](options, () => source)),
     set: (sessionId, paused) => routes[SET_PATH](new Request(`http://dsh${SET_PATH}`, {
@@ -142,9 +145,11 @@ test('a pause ends with its turn, cannot start on an idle session, and lifts on 
   h.listeners['agent/status']({ agent: root, status: 'idle' });
   assert.equal(await h.paused('root'), false);
   assert.equal((await h.set('root', true)).status, 409);
+  assert.equal(h.service.pause('root'), false);
 
   root.status = 'running';
-  await h.set('root', true);
+  assert.equal(h.service.pause('root'), true);
+  assert.equal(await h.paused('child'), true);
   h.unload();
   assert.equal(await h.paused('root'), false);
 });

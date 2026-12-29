@@ -21,25 +21,23 @@ function json(body, status = 200) {
   return Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
 }
 
-export function handleState(request, { gate }) {
+export function handleState(request, sessionPause) {
   const sessionId = new URL(request.url).searchParams.get('sessionId');
   if (!sessionId) return json({ error: 'sessionId is required' }, 400);
-  return json({ paused: gate.isPaused(sessionId) });
+  return json({ paused: sessionPause.isPaused(sessionId) });
 }
 
-export async function handleSet(request, { gate, isRunning }) {
+export async function handleSet(request, sessionPause) {
   const body = await request.json().catch(() => undefined);
   if (typeof body?.sessionId !== 'string' || typeof body.paused !== 'boolean') {
     return json({ error: 'expected { sessionId, paused }' }, 400);
   }
   if (!body.paused) {
-    gate.resume(body.sessionId);
-  } else if (isRunning(body.sessionId)) {
-    gate.pause(body.sessionId);
-  } else {
+    sessionPause.resume(body.sessionId);
+  } else if (!sessionPause.pause(body.sessionId)) {
     return json({ error: 'the session is not running' }, 409);
   }
-  return json({ paused: gate.isPaused(body.sessionId) });
+  return json({ paused: sessionPause.isPaused(body.sessionId) });
 }
 
 export function apply(ctx) {
@@ -47,7 +45,17 @@ export function apply(ctx) {
     const header = ctx.agents.get(sessionId)?.session.header;
     return header?.origin === 'subagent' ? header.parentSession : undefined;
   });
-  const isRunning = sessionId => ctx.agents.get(sessionId)?.status === 'running';
+  const sessionPause = {
+    isPaused: sessionId => gate.isPaused(sessionId),
+    /** Returns false, and holds nothing, when the Session is not running. */
+    pause(sessionId) {
+      if (ctx.agents.get(sessionId)?.status !== 'running') return false;
+      gate.pause(sessionId);
+      return true;
+    },
+    resume: sessionId => gate.resume(sessionId),
+  };
+  ctx.provide('sessionPause', sessionPause);
 
   ctx.effect(() => () => gate.releaseAll(), 'pause: release on unload');
 
@@ -76,12 +84,11 @@ export function apply(ctx) {
   ctx.on('agent/disposed', ({ agent }) => gate.release(agent.id));
 
   ctx.inject(['connection'], (ctx) => {
-    const deps = { gate, isRunning };
     const route = (path, method, handler) => ctx.effect(() => ctx.connection.fetch.register({
       path,
       methods: [method],
       requestBody: 'buffered',
-      fetch: async request => handler(request, deps),
+      fetch: async request => handler(request, sessionPause),
     }), `pause: ${path}`);
     route(STATE_PATH, 'GET', handleState);
     route(SET_PATH, 'POST', handleSet);
