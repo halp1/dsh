@@ -59,6 +59,42 @@ const ready = (store: Snapshot<{ readonly phase: string }>): Promise<void> => ne
   const off = store.subscribe(() => { if (check()) off() })
 })
 
+/**
+ * Open sessions once the page knows them. A launch names its session before the
+ * session list has arrived, and DSH throws on a session it does not list.
+ * Only the latest request is kept.
+ *
+ * DSH restores the last session from inside a list update. Opening there would
+ * be overwritten when the restore finishes, so opening waits for the update to end.
+ */
+export function createSessionOpener(
+  list: LaunchServices['sessions']['list'],
+  open: (sessionId: string) => void,
+): { open(sessionId: string): void, dispose(): void } {
+  let wanted: string | undefined
+  const listed = () => wanted !== undefined && list.getSnapshot().byId[wanted] !== undefined
+  const attempt = () => {
+    if (!listed()) return
+    queueMicrotask(() => {
+      if (wanted === undefined || !listed()) return
+      const sessionId = wanted
+      wanted = undefined
+      open(sessionId)
+    })
+  }
+  const unsubscribe = list.subscribe(attempt)
+  return {
+    open(sessionId) {
+      wanted = sessionId
+      attempt()
+    },
+    dispose() {
+      wanted = undefined
+      unsubscribe()
+    },
+  }
+}
+
 /** The workspace with the latest activity, which is where New session starts too. */
 export function latestWorkspace(rows: readonly WorkspaceRow[], updatedAt: (sessionId: string) => number | undefined): string | undefined {
   let best: { id: string, at: number } | undefined
