@@ -89,9 +89,9 @@ window.__ModuleLoader__.load({ id: 'dsh-plugin-open-in-editor', factory: (requir
     };
   }
 
-  /** Whether this page is served from the host machine itself. */
-  function isLocalPage() {
-    return typeof location !== 'undefined' && LOOPBACK.has(location.hostname);
+  /** Whether this page is served from the host machine itself. DSH Desktop serves its window from `dsh-app://app`. */
+  function isLocalPage(page = globalThis.location) {
+    return page !== undefined && (page.protocol === 'dsh-app:' || LOOPBACK.has(page.hostname));
   }
 
   /**
@@ -190,6 +190,7 @@ window.__ModuleLoader__.load({ id: 'dsh-plugin-open-in-editor', factory: (requir
     extensionOf,
     absolutePathOf,
     editorTarget,
+    isLocalPage,
     install,
     createConfigReader,
   };

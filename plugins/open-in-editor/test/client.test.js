@@ -82,6 +82,16 @@ test('install: failures and remote pages fall back to the sidebar', async () => 
   }
 });
 
+test('only loopback and DSH Desktop pages count as local', () => {
+  for (const [url, local] of [
+    ['http://127.0.0.1:3080/', true],
+    ['http://[::1]:3080/', true],
+    ['dsh-app://app/', true],
+    ['https://dsh.haelp.dev/', false],
+    ['https://dsh-app/', false],
+  ]) assert.equal(client.isLocalPage(new URL(url)), local, url);
+});
+
 test('install on a prototype method restores by deleting the shadow', () => {
   class Controller { openResource() { return 'proto'; } }
   const sidebar = new Controller();
