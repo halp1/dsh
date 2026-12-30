@@ -134,6 +134,10 @@ export function apply(ctx,config) {
     validate:createToolValidator(Ajv),attachments:()=>ctx.get('attachments'),offloadedImageText,
   });
   ctx.llm.registerAdapter(['cursor'],new Adapter());
+  // DSH Desktop opens its sign-in window at launch unless a provider in this directory has a saved key.
+  ctx.llm.registerConfigurableProviders([{
+    provider:'cursor',displayName:profile().displayName??'Cursor',settingsNs:namespace,settingsPath:['providers','cursor'],
+  }]);
   ctx.llm.registerModelDiscovery(namespace,async(request,signal)=>{
     if (request.provider&&request.provider!=='cursor') throw new LlmError('Only Cursor is available','INVALID_PROVIDER');
     if (request.baseURL) throw new LlmError('Cursor SDK uses its official endpoints','UNSUPPORTED_ENDPOINT');
