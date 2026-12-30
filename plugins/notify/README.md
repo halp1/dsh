@@ -50,6 +50,8 @@ One host-wide mode, set from Settings > Notifications or from the bell at the fo
 
 In Auto, the moment the Mac becomes unattended the plugin sends one catch-up notification for whatever is already waiting: unanswered requests, and turns that ended in the last two minutes while you were still at the Mac. If there is one item you get its normal notification. If there are several you get "N sessions need you".
 
+The Android app's live status is silent, so Auto shows it at the Mac too. Only Off hides it.
+
 Lid and lock state come from `ioreg` (`AppleClamshellState` and `CGSSessionScreenIsLocked`). The plugin reads them every 3 s, but only while the mode is Auto and at least one device is subscribed. A pending event also reads them right before sending.
 
 A Mac that is actually asleep cannot send anything. On battery, closing the lid normally sleeps the Mac, and `dsh-plugin-lid-pause` holds agents in that state anyway. Auto is useful on AC with sleep prevented (Amphetamine, `caffeinate`, or clamshell mode). If the Mac sleeps within 3 s of the lid closing, the catch-up may not go out.

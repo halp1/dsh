@@ -4,16 +4,24 @@ import { mkdtempSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import webpush from 'web-push'
 import { apply, PATHS } from '../src/index.ts'
 
-test('routes: login fence, content type, and the public worker', async (t) => {
+test('routes: login fence, live status, and the public worker', async (t) => {
+  let pushed
+  const statuses = []
+  t.mock.method(webpush, 'sendNotification', async (_subscription, body) => {
+    const message = JSON.parse(body)
+    if (message.type === 'status') { statuses.push(message.running.map(run => run.sessionId)); pushed?.() }
+  })
+  const nextStatus = () => new Promise((resolve) => { pushed = resolve })
   process.env.DSH_HOME = mkdtempSync(join(tmpdir(), 'notify-home-'))
   const routes = new Map()
   const effects = []
   const ctx = {
     webServer: { register: (route) => { routes.set(route.path, route.handler); return () => routes.delete(route.path) } },
     connection: { admit: (req) => req.headers.authorization === 'ok' ? { peer: { principal: { kind: 'owner' } } } : { rejection: 401 } },
-    get: () => undefined,
+    get: name => name === 'agents' ? { list: () => [{ id: 's1', status: 'running', session: {} }] } : undefined,
     logger: () => ({ info() {}, warn() {} }),
     on() {},
     effect: (fn) => { effects.push(fn()) },
@@ -39,12 +47,21 @@ test('routes: login fence, content type, and the public worker', async (t) => {
   assert.equal(typeof state.vapidPublicKey, 'string')
 
   assert.equal((await fetch(base + PATHS.settings, { method: 'POST', headers: auth, body: '{}' })).status, 415)
-  const updated = await fetch(base + PATHS.settings, {
+  const post = (path, body) => fetch(base + path, {
     method: 'POST',
     headers: { ...auth, 'content-type': 'application/json' },
-    body: JSON.stringify({ mode: 'off' }),
+    body: JSON.stringify(body),
   })
-  assert.equal((await updated.json()).mode, 'off')
+
+  // Auto shows the live status with the Mac open and unlocked. Off withdraws it.
+  let status = nextStatus()
+  const subscription = { endpoint: 'https://push.example/x', keys: { p256dh: 'p', auth: 'a' } }
+  assert.equal((await post(PATHS.subscribe, { subscription, label: 'Phone', kind: 'app', live: true })).status, 200)
+  await status
+  status = nextStatus()
+  assert.equal((await (await post(PATHS.settings, { mode: 'off' })).json()).mode, 'off')
+  await status
+  assert.deepEqual(statuses, [['s1'], []])
 
   const worker = await fetch(base + PATHS.worker)
   assert.equal(worker.status, 200)

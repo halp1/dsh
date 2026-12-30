@@ -267,9 +267,8 @@ export function apply(ctx: Context, rawConfig?: unknown): void {
   const statusPusher = createStatusPusher({
     push: async () => {
       if (!wantsLive()) return false
-      const { mode } = store.settings()
-      const visible = mode === 'always' || (mode === 'auto' && isAway(await monitor.sample()))
-      const running = visible ? status.list() : []
+      // Silent, so Auto does not hold it back while someone is at the Mac.
+      const running = store.settings().mode === 'off' ? [] : status.list()
       if (running.length === 0 && !shown) return false
       shown = running.length > 0
       await sender.send({ app: statusPayload(running, Date.now()) }, {
@@ -300,7 +299,6 @@ export function apply(ctx: Context, rawConfig?: unknown): void {
     wanted: () => store.settings().mode === 'auto' && store.devices().length > 0,
     onChange: (next, previous) => {
       if (isAway(next) === isAway(previous)) return
-      statusPusher.changed('major')
       logger.info(`notify: ${isAway(next) ? `away (${next.lidClosed ? 'lid closed' : 'screen locked'})` : 'back at the Mac'}`)
       if (!isAway(next) || store.settings().mode !== 'auto' || observers === undefined) return
       const held = observers.held(config.catchUpWindowMs)
