@@ -135,7 +135,9 @@ function installNavigationPolicy(window) {
 }
 function loadWindow(window) {
   loadFailed = false
-  loading = window.loadURL(authenticatedURL).catch(() => {
+  // A service worker left by an earlier launch (dsh-plugin-notify registers one) makes
+  // Electron hang on the login redirect. The mini window needs no worker.
+  loading = window.webContents.session.clearStorageData({ storages: ['serviceworkers'] }).then(() => window.loadURL(authenticatedURL)).catch(() => {
     loadFailed = true
     report('Could not load DSH. Check that the parent DSH server is running; show the mini window again to retry.')
   }).finally(() => { loading = null })

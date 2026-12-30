@@ -19,7 +19,7 @@ class BrowserWindow extends EventEmitter {
   constructor(options) {
     super(); window = this; calls.windows++; this.options = options; this.bounds = Object.fromEntries(['x','y','width','height'].map(k => [k,options[k]])); this.visible = false; this.resizable = options.resizable
     const contents = new EventEmitter()
-    contents.mainFrame = { url: '' }; contents.session = { setPermissionRequestHandler() {}, setPermissionCheckHandler() {} }
+    contents.mainFrame = { url: '' }; contents.session = { setPermissionRequestHandler() {}, setPermissionCheckHandler() {}, clearStorageData: async ({ storages }) => { calls.cleared = [...(calls.cleared || []), { storages, urls: calls.urls }] } }
     contents.getURL = () => contents.mainFrame.url
     contents.send = (channel, value) => { if (channel === 'dsh-mini:command') calls.commands.push(value) }
     contents.setWindowOpenHandler = handler => { contents.popupHandler = handler }
@@ -140,6 +140,8 @@ test('native startup preloads hidden renderer, then shows the prepared window', 
   assert.equal(prepared.windows,1)
   assert.equal(prepared.window.visible,false)
   assert.equal(prepared.urls,1)
+  // Workers from an earlier launch must be gone before the first navigation.
+  assert.deepEqual(prepared.cleared,[{ storages:['serviceworkers'], urls:0 }])
   assert.equal((await peer.command('show')).ok,true)
   const inspection = (await peer.control({ action:'inspect' })).result
   assert.equal(inspection.windows,1)
