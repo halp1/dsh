@@ -36,6 +36,12 @@ Lists every plugin page in Settings alphabetically by its label, after the built
 
 A small client module wraps the slot registry's `entries` for `settings.section` only and returns copies with new positions. Registrations and page contents are unchanged.
 
+## Desktop header
+
+In the macOS app, moves the DeepSeek Harness wordmark up beside the traffic lights and hides the New Session button. The wordmark shrinks to fit a narrow sidebar. Browsers and phones keep the shipped header. Start a session with the New Session shortcut, or with the button on a workspace row.
+
+The CSS matches the `_topStrip`, `_logoRow`, `_brandIdentity`, and `_newSessionRow` class suffixes, so check it after DSH updates.
+
 ## Install
 
 ```sh
@@ -55,6 +61,7 @@ To turn a patch off, disable the plugin or set this profile override:
     mobileEnterNewline: false
     pauseIdleAnimations: false
     sortSettingsSections: false
+    compactDesktopHeader: false
 ```
 
 ## Test

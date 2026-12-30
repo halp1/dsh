@@ -23,6 +23,32 @@ const CURSOR_STATS_CSS = `
 }
 `;
 
+// On the macOS app the wordmark has its own row below the traffic lights. Lift
+// that row into the title strip, between the lights (which end at x 68) and the
+// sidebar toggle (whose box starts 36px from the edge), and shrink the 185px
+// wordmark to the room the sidebar width leaves. The row must not overlap the
+// toggle, because a later window-drag region would swallow its clicks.
+// In fullscreen the lights are gone and the toggle takes their place.
+const DESKTOP_HEADER_CSS = `
+html[data-platform="darwin"] [class*="_topStrip"] + [class*="_logoRow"] {
+  container-type: inline-size;
+  height: 50px;
+  margin: -52px 36px 0 72px;
+  padding: 0;
+}
+html[data-platform="darwin"][data-fullscreen] [class*="_topStrip"] + [class*="_logoRow"] {
+  margin-inline: 40px 4px;
+}
+html[data-platform="darwin"] [class*="_topStrip"] + [class*="_logoRow"] [class*="_brandIdentity"] {
+  flex: none;
+  transform: scale(min(1, 100cqw / 186px));
+  transform-origin: left center;
+}
+html[data-platform="darwin"] [class*="_newSessionRow"] {
+  display: none;
+}
+`;
+
 // Served by this host so remote and mobile browsers get the same face
 // without having Fira Code installed. The version keeps the URL immutable.
 export const FIRA_CODE_PATH = '/ui-patches/fonts/fira-code-6.2.woff2';
@@ -123,6 +149,7 @@ export function apply(ctx, config = {}) {
   const mobileEnterNewline = booleanOption(config, 'mobileEnterNewline');
   const pauseIdleAnimations = booleanOption(config, 'pauseIdleAnimations');
   const sortSettingsSections = booleanOption(config, 'sortSettingsSections');
+  const compactDesktopHeader = booleanOption(config, 'compactDesktopHeader');
 
   if (firaCode) {
     ctx.effect(
@@ -136,6 +163,7 @@ export function apply(ctx, config = {}) {
     hideCursorStats && CURSOR_STATS_CSS,
     firaCode && FIRA_CODE_CSS,
     pauseIdleAnimations && IDLE_ANIMATIONS_CSS,
+    compactDesktopHeader && DESKTOP_HEADER_CSS,
   ].filter(Boolean).join('');
   const rows = [
     css !== '' && { kind: 'style', text: css },
