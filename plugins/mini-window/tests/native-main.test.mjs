@@ -40,6 +40,7 @@ class BrowserWindow extends EventEmitter {
     calls.urls++; this.webContents.mainFrame.url = url
     if (process.env.FAIL_LOAD === '1' && calls.urls === 1) { process.emitWarning('NEVER_PRINT_THIS_TOKEN'); this.webContents.emit('did-fail-load',{},-102,'Failed',url,true); return Promise.reject(new Error('NEVER_PRINT_THIS_TOKEN')) }
     if (process.env.DELAY_LOAD === '1' && calls.urls === 1) return new Promise(resolve => { releaseLoad = () => { this.webContents.emit('did-finish-load'); resolve(); releaseLoad = null } })
+    this.webContents.emit('did-navigate',{},url,process.env.NOT_FOUND === '1' && calls.urls === 1 ? 404 : 200)
     this.webContents.emit('did-finish-load'); return Promise.resolve()
   }
   show() { calls.shows++; this.visible = true; this.emit('show') }
@@ -280,6 +281,14 @@ test('a failed authenticated load is retried on the next show without leaking wa
   assert.equal((await peer.control({ action:'inspect' })).result.urls,1)
   const shown = await peer.command('show')
   assert.equal(shown.ok,true)
+  assert.equal(shown.result.error,undefined)
+  assert.equal((await peer.control({ action:'inspect' })).result.urls,2)
+})
+test('an HTTP error page counts as a failed load and is retried on the next show', async t => {
+  const peer = await companion(t,{}, { NOT_FOUND:'1' })
+  await peer.waitOutput(value => value.type === 'status' && /HTTP 404/.test(value.runtime?.error || ''))
+  const shown = await peer.command('show')
+  assert.equal(shown.result.visible,true)
   assert.equal(shown.result.error,undefined)
   assert.equal((await peer.control({ action:'inspect' })).result.urls,2)
 })

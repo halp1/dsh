@@ -119,8 +119,13 @@ function installNavigationPolicy(window) {
     else window.webContents.send(channels.command, command)
   })
   installMicrophonePolicy(window, trustedOrigin, { dialog, systemPreferences, isEnabled: () => settings.enabled && !quitting, report })
+  // Electron resolves loadURL and emits did-finish-load for HTTP error responses too.
+  window.webContents.on('did-navigate', (_event, _url, status) => {
+    loadFailed = status >= 400
+    if (loadFailed) report(`DSH answered the mini window with HTTP ${status}. Show it again to retry.`)
+  })
   window.webContents.on('did-finish-load', () => {
-    if (isTrustedURL(window.webContents.getURL(), trustedOrigin)) { loadFailed = false; windowError = null }
+    if (!loadFailed && isTrustedURL(window.webContents.getURL(), trustedOrigin)) windowError = null
     publishState()
   })
   window.webContents.on('did-fail-load', (_event, code, _description, _url, isMainFrame) => {

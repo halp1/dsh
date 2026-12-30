@@ -10,6 +10,7 @@ import { MiniWindowController } from './host/controller.mjs'
 import { createRoutes } from './host/routes.mjs'
 import { MiniModels } from './host/models.mjs'
 import { launchUrl } from './host/launch-url.mjs'
+import { startupSettled } from './host/startup.mjs'
 
 export const name = 'mini-window'
 export const inject = ['connection', 'webServer', 'sessions', 'sessionPersistence', 'sessionController', 'workspaceRegistry']
@@ -54,8 +55,12 @@ export function apply(ctx: Context, config: Config = {}): void {
   for (const route of createRoutes(controller, new MiniModels(ctx, controller))) {
     ctx.effect(() => connection.fetch.register(route as ConnectionFetchRoute), `mini-window: ${route.path}`)
   }
-  ctx.effect(() => () => controller.dispose(), 'mini-window: native companion')
+  const lifetime = new AbortController()
+  ctx.effect(() => () => { lifetime.abort(); return controller.dispose() }, 'mini-window: native companion')
   // Starts hidden when enabled to register the global shortcut. Startup errors
   // live in the private authenticated snapshot; never log bootstrap credentials.
-  void controller.activate().catch(error => native.error(error))
+  const loader = ctx.get('loader') as { await(): Promise<void> } | undefined
+  void startupSettled(loader, lifetime.signal)
+    .then(ready => ready ? controller.activate() : undefined)
+    .catch(error => native.error(error))
 }
