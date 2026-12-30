@@ -28,7 +28,12 @@ The shell submits on plain Enter on every device. On mobile, a head script stops
 
 ## Idle animations
 
-Freezes the host's running-state spinners and shimmer text while the window is unfocused or hidden, and resumes them on focus. They loop at 60fps forever, and Chrome only throttles hidden tabs. So a visible DSH window behind another app kept the renderer and GPU process at a constant 15 to 30% CPU, which was the largest single battery drain on a MacBook. The frozen frame still shows which sessions are running.
+Limits endless animations such as spinners, shimmer text, and pulses, including those from other plugins. They otherwise repaint at the display's full refresh rate for as long as they are on screen.
+
+- **Unfocused or hidden window:** they freeze, and resume on focus. The frozen frame still shows which sessions are running.
+- **Focused window with no input for 30 seconds:** they advance 8 times a second until the next pointer, key, or scroll input.
+
+Animations that end, such as fades, are left alone. Streaming text still repaints as it arrives.
 
 ## Settings order
 

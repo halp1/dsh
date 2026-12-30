@@ -1,7 +1,7 @@
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { apply, FIRA_CODE_PATH, IDLE_ANIMATIONS_SCRIPT, IDLE_ATTRIBUTE, MOBILE_ENTER_NEWLINE_SCRIPT, SORT_SETTINGS_SCRIPT } from '../src/index.js';
+import { apply, FIRA_CODE_PATH, IDLE_AFTER_MS, IDLE_ANIMATIONS_SCRIPT, IDLE_STEP_MS, MOBILE_ENTER_NEWLINE_SCRIPT, SORT_SETTINGS_SCRIPT } from '../src/index.js';
 
 function load(config) {
   const table = [];
@@ -118,7 +118,6 @@ test('each patch can be disabled independently and rejects an invalid switch', (
   assert.deepEqual(scripts(), [MOBILE_ENTER_NEWLINE_SCRIPT, IDLE_ANIMATIONS_SCRIPT, SORT_SETTINGS_SCRIPT]);
   assert.deepEqual(scripts({ mobileEnterNewline: false, sortSettingsSections: false }), [IDLE_ANIMATIONS_SCRIPT]);
   assert.deepEqual(scripts({ pauseIdleAnimations: false, sortSettingsSections: false }), [MOBILE_ENTER_NEWLINE_SCRIPT]);
-  assert.doesNotMatch(indexRows({ pauseIdleAnimations: false })[0].text, new RegExp(IDLE_ATTRIBUTE));
   for (const config of [{ hideComposerPricing: 'false' }, { hideCursorStats: 'off' }, { firaCode: 1 }, { mobileEnterNewline: 'no' }, { pauseIdleAnimations: 0 }, { sortSettingsSections: 'yes' }, { compactDesktopHeader: 1 }]) {
     assert.throws(() => indexRows(config), TypeError);
   }
@@ -170,48 +169,60 @@ test('mobile Enter reaches the browser as a line break instead of the submit key
   }
 });
 
-test('running-state animations freeze only while the window is unfocused or hidden', () => {
-  // Class names match the host's hashed CSS-module output for the state dot and row shimmer.
-  const dom = new JSDOM(`<!doctype html><html><head></head><body>
-    <svg><g class="_spinnerMotion_1i3xo_42"><circle class="_spinnerArc_1i3xo_48"></circle></g></svg>
-    <span class="_sweep_1rdzk_34"><span class="_content_1rdzk_11 _highlight_1rdzk_54">Running</span></span>
-    <span class="_dot_1i3xo_2" data-state="done"></span>
-    <div class="other_spinner" style="animation: spin 1s infinite"></div>
-  </body></html>`, { runScripts: 'outside-only', pretendToBeVisual: true });
+test('endless animations freeze while unfocused, step slowly while idle, and resume on input', () => {
+  // jsdom has no Web Animations, so model the parts the script uses.
+  const animation = (iterations) => ({
+    playState: 'running',
+    currentTime: 0,
+    effect: { getComputedTiming: () => ({ iterations }) },
+    pause() { this.playState = 'paused'; },
+    play() { this.playState = 'running'; },
+  });
+  const dom = new JSDOM('<!doctype html><body></body>', { runScripts: 'outside-only' });
+  mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
   try {
     const { window } = dom;
     const { document } = window;
-    for (const row of indexRows({ hideComposerPricing: false, hideCursorStats: false, firaCode: false })) {
-      if (row.kind === 'style') {
-        const style = document.createElement('style');
-        style.textContent = row.text;
-        document.head.append(style);
-      }
-    }
+    for (const key of ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date']) window[key] = globalThis[key];
+    const spinner = animation(Infinity);
+    const entrance = animation(1);
+    const animations = [spinner, entrance];
     let focused = true;
-    let hidden = false;
-    window.document.hasFocus = () => focused;
-    Object.defineProperty(document, 'hidden', { get: () => hidden });
+    document.getAnimations = () => animations;
+    document.hasFocus = () => focused;
+    Object.defineProperty(document, 'hidden', { get: () => false });
     window.eval(IDLE_ANIMATIONS_SCRIPT);
+    const focus = (value) => {
+      focused = value;
+      window.dispatchEvent(new window.Event(value ? 'focus' : 'blur'));
+    };
 
-    const paused = (selector) => window.getComputedStyle(document.querySelector(selector)).animationPlayState === 'paused';
-    const host = ['._spinnerMotion_1i3xo_42', '._spinnerArc_1i3xo_48', '._sweep_1rdzk_34', '._highlight_1rdzk_54'];
-    const cases = [
-      ['focused and visible', true, false, false],
-      ['behind another app', false, false, true],
-      ['minimized while focused', true, true, true],
-      ['focused again', true, false, false],
-    ];
-    for (const [name, nextFocused, nextHidden, expectPaused] of cases) {
-      focused = nextFocused;
-      hidden = nextHidden;
-      window.dispatchEvent(new window.Event(nextFocused ? 'focus' : 'blur'));
-      document.dispatchEvent(new window.Event('visibilitychange'));
-      for (const selector of host) assert.equal(paused(selector), expectPaused, `${name}: ${selector}`);
-      assert.equal(paused('._dot_1i3xo_2'), false, `${name}: static dot`);
-      assert.equal(paused('.other_spinner'), false, `${name}: unrelated animation`);
-    }
+    focus(false);
+    assert.equal(spinner.playState, 'paused');
+    assert.equal(entrance.playState, 'running');
+    const late = animation(Infinity);
+    animations.push(late);
+    document.dispatchEvent(new window.Event('animationstart'));
+    assert.equal(late.playState, 'paused');
+    mock.timers.tick(IDLE_STEP_MS * 4);
+    assert.equal(spinner.currentTime, 0);
+
+    // An element removed while frozen cancels its animation, which must stay cancelled.
+    late.playState = 'idle';
+    focus(true);
+    assert.equal(spinner.playState, 'running');
+    assert.equal(late.playState, 'idle');
+
+    mock.timers.tick(IDLE_AFTER_MS - 1);
+    assert.equal(spinner.playState, 'running');
+    mock.timers.tick(1);
+    assert.equal(spinner.playState, 'paused');
+    mock.timers.tick(IDLE_STEP_MS * 4);
+    assert.equal(spinner.currentTime, IDLE_STEP_MS * 4);
+    window.dispatchEvent(new window.Event('pointermove'));
+    assert.equal(spinner.playState, 'running');
   } finally {
+    mock.timers.reset();
     dom.window.close();
   }
 });

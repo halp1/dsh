@@ -91,23 +91,55 @@ export const MOBILE_ENTER_NEWLINE_SCRIPT = `(() => {
   }, true);
 })();`;
 
-// The host's running-state spinners and shimmer text loop forever at 60fps.
-// Chrome stops animations in hidden tabs, but a visible window that is behind
-// another app keeps repainting them, which cost a constant 15-30% CPU in the
-// renderer and GPU process. Freeze them while the window is not focused. The
-// spinner and shimmer stay on screen, so running state is still visible.
-export const IDLE_ATTRIBUTE = 'data-ui-patches-idle';
-const IDLE_ANIMATIONS_CSS = `
-:root[${IDLE_ATTRIBUTE}] :is([class*="_spinnerMotion"], [class*="_spinnerRotor"], [class*="_spinnerArc"], [class*="_sweep"], [class*="_sweep"] [class*="_highlight"]) {
-  animation-play-state: paused !important;
-}
-`;
+// Endless CSS animations (spinners, shimmer text, pulses) repaint at the display's
+// full refresh rate for as long as they are on screen. Freeze them while the window
+// is unfocused or hidden, and step them slowly once a focused window has had no input
+// for a while. Only endless animations are touched, because an entrance animation
+// paused on its first frame would leave its element invisible.
+export const IDLE_AFTER_MS = 30_000;
+export const IDLE_STEP_MS = 125;
 export const IDLE_ANIMATIONS_SCRIPT = `(() => {
-  const root = document.documentElement;
-  const sync = () => root.toggleAttribute(${JSON.stringify(IDLE_ATTRIBUTE)}, document.hidden || !document.hasFocus());
-  window.addEventListener("focus", sync);
+  const held = new Set();
+  let mode = "live", lastInput = Date.now(), idleTimer, stepTimer;
+  const hold = () => {
+    for (const animation of document.getAnimations()) {
+      if (animation.playState !== "running" || animation.effect?.getComputedTiming().iterations !== Infinity) continue;
+      animation.pause();
+      held.add(animation);
+    }
+  };
+  // An animation whose element is gone is no longer paused, and playing it would restart it.
+  const release = () => {
+    for (const animation of held) if (animation.playState === "paused") animation.play();
+    held.clear();
+  };
+  const step = () => {
+    for (const animation of held) {
+      if (animation.playState === "paused") animation.currentTime += ${IDLE_STEP_MS};
+      else held.delete(animation);
+    }
+  };
+  const sync = () => {
+    const quiet = Date.now() - lastInput;
+    const next = document.hidden || !document.hasFocus() ? "frozen" : quiet >= ${IDLE_AFTER_MS} ? "slow" : "live";
+    clearTimeout(idleTimer);
+    if (next === "live") idleTimer = setTimeout(sync, ${IDLE_AFTER_MS} - quiet);
+    if (next === mode) return;
+    mode = next;
+    clearInterval(stepTimer);
+    if (mode === "live") return release();
+    hold();
+    if (mode === "slow") stepTimer = setInterval(step, ${IDLE_STEP_MS});
+  };
+  const onInput = () => {
+    lastInput = Date.now();
+    if (mode === "slow") sync();
+  };
+  for (const type of ["pointermove", "pointerdown", "keydown", "wheel"]) window.addEventListener(type, onInput, { capture: true, passive: true });
+  window.addEventListener("focus", () => { lastInput = Date.now(); sync(); });
   window.addEventListener("blur", sync);
   document.addEventListener("visibilitychange", sync);
+  document.addEventListener("animationstart", () => { if (mode !== "live") hold(); }, true);
   sync();
 })();`;
 
@@ -162,7 +194,6 @@ export function apply(ctx, config = {}) {
     hideComposerPricing && COMPOSER_PRICING_CSS,
     hideCursorStats && CURSOR_STATS_CSS,
     firaCode && FIRA_CODE_CSS,
-    pauseIdleAnimations && IDLE_ANIMATIONS_CSS,
     compactDesktopHeader && DESKTOP_HEADER_CSS,
   ].filter(Boolean).join('');
   const rows = [
