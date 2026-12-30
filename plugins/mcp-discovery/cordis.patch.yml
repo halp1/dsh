@@ -1,5 +1,7 @@
-# No transports are replaced. This plugin only controls model-facing exposure.
 - insert:
+    # Has no dependencies, so it is in place before the MCP servers connect.
+    - id: mcp-lazy-start
+      name: dsh-plugin-mcp-discovery/lazy-start
     - id: mcp-discovery
       name: dsh-plugin-mcp-discovery
       config:

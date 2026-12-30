@@ -4,7 +4,7 @@
   "description": "Session-local, on-demand native MCP tool discovery for DeepSeek Harness",
   "type": "module",
   "main": "lib/index.js",
-  "exports": { ".": "./lib/index.js", "./client": "./lib/client.js", "./package.json": "./package.json" },
+  "exports": { ".": "./lib/index.js", "./lazy-start": "./lib/lazy-start.js", "./client": "./lib/client.js", "./package.json": "./package.json" },
   "files": ["lib", "cordis.patch.yml", "README.md"],
   "license": "MIT",
   "engines": { "node": ">=22.19" },

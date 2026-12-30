@@ -14,6 +14,16 @@ Exact tool overrides win over the longest matching prefix rule. Prefix rules win
 
 These policies do not replace native permissions, approvals, scope restrictions, read-only checks, cancellation, or output validation. Turning off this plugin removes its filtering and execution guard, so this is not an independent security sandbox.
 
+## When servers start
+
+A stdio MCP server whose mode is On-demand or Blocked does not launch with DSH. It launches when a chat first calls one of its tools or reads its resources, and then stays running until DSH quits. Searching and selecting tools does not launch it. Visible servers and HTTP servers connect at startup as usual.
+
+The first time, each server runs briefly so its tool list can be saved in `DSH_HOME/plugins/mcp-discovery/catalogs`. Changing a server's command, arguments, directory, or environment makes it run once more. When a server starts, its real tool list replaces the saved one. If it fails to start, the call fails and the saved list is deleted.
+
+Mode changes affect launching from the next DSH start. Deferred servers use the older MCP handshake. A server that refuses it, or whose row uses credential templates, always launches at startup.
+
+The `mcp-lazy-start` row does this by patching the MCP SDK's `StdioClientTransport`, so check it after DSH updates. Disable that row to launch every server at startup.
+
 ## Install and build
 
 Tested with DSH `0.2.2-rc.1` and its native executor.
@@ -65,7 +75,7 @@ Selections are isolated per session, including independent child agents. Fresh f
 
 Current schemas come from the live restricted registry. Removed or revoked tools cannot be called through a stale executable closure. Policy changes are checked again during assembly and execution, including for saved selections. Lowering `maxSelectedTools` below a saved working set fails explicitly. Raise the limit before resuming and clearing that set.
 
-The plugin wraps the public `systemPrompt.assemble()` result with a lifecycle-owned filter. It preserves scoped executors and step admission, restores the method on disposal, and does not replace registrations or transport connections. Original MCP guidance is shown only while a tool from that server is exposed.
+The plugin wraps the public `systemPrompt.assemble()` result with a lifecycle-owned filter. It preserves scoped executors and step admission, restores the method on disposal, and does not replace registrations. Original MCP guidance is shown only while a tool from that server is exposed.
 
 Only native tool presentation is supported. PTC or hybrid scopes with managed tools fail rather than exposing a generated SDK. Existing messages and tool results are not erased, so use a fresh chat for the cleanest context reduction. Schema byte counts are serialized UTF-8 sizes, not exact token counts.
 
