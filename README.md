@@ -38,6 +38,7 @@ Plugins for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness),
 | --- | --- |
 | [android](apps/android) | Native Android app |
 | [heartbeat](apps/heartbeat) | Cloudflare Worker that alerts when the Mac drops off mid-run |
+| [splash](apps/splash) | Loading window shown while DSH Desktop starts |
 
 ## Develop
 
